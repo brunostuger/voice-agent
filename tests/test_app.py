@@ -1,0 +1,102 @@
+"""Tests for the web routes, with a fake database and fake secrets."""
+
+import json
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
+
+from towdemo.app import app, get_database, get_env
+from towdemo.signatures import sign_elevenlabs_payload
+
+SECRET = "test-secret"
+
+REPORT = json.dumps(
+    {
+        "type": "post_call_transcription",
+        "event_timestamp": 1_764_720_000,
+        "data": {
+            "agent_id": "agent_demo",
+            "conversation_id": "conv_123",
+            "transcript": [{"role": "agent", "message": "Bruno's Towing, how can I help?"}],
+        },
+    }
+).encode()
+
+
+@dataclass
+class FakeEnv:
+    ELEVENLABS_WEBHOOK_SECRET: str = SECRET
+    DB: object = None
+
+
+class FakeDatabase:
+    def __init__(self, reachable: bool = True) -> None:
+        self.reachable = reachable
+
+    async def is_reachable(self) -> bool:
+        return self.reachable
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    app.dependency_overrides[get_env] = lambda: FakeEnv()
+    app.dependency_overrides[get_database] = lambda: FakeDatabase()
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def post_report(client: TestClient, body: bytes, signature: str | None) -> Response:
+    headers = {"content-type": "application/json"}
+    if signature is not None:
+        headers["ElevenLabs-Signature"] = signature
+    return client.post("/after-call", content=body, headers=headers)
+
+
+def test_hello_says_which_python_runs_it(client: TestClient) -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.json()["service"] == "Bruno's Towing demo backend"
+    assert response.json()["python"].startswith("3.")
+
+
+def test_health_is_ok_when_the_database_answers(client: TestClient) -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["database"] == "ok"
+
+
+def test_health_fails_when_the_database_does_not_answer(client: TestClient) -> None:
+    app.dependency_overrides[get_database] = lambda: FakeDatabase(reachable=False)
+    assert client.get("/health").status_code == 503
+
+
+def test_after_call_accepts_a_signed_report(client: TestClient) -> None:
+    signature = sign_elevenlabs_payload(REPORT, SECRET, timestamp=int(time.time()))
+    response = post_report(client, REPORT, signature)
+    assert response.status_code == 200
+    assert response.json() == {"status": "received"}
+
+
+def test_after_call_rejects_an_unsigned_report(client: TestClient) -> None:
+    assert post_report(client, REPORT, signature=None).status_code == 401
+
+
+def test_after_call_rejects_a_forged_report(client: TestClient) -> None:
+    signature = sign_elevenlabs_payload(REPORT, "guessed-secret", timestamp=int(time.time()))
+    assert post_report(client, REPORT, signature).status_code == 401
+
+
+def test_after_call_rejects_a_signed_report_with_the_wrong_shape(client: TestClient) -> None:
+    body = b'{"hello": "world"}'
+    signature = sign_elevenlabs_payload(body, SECRET, timestamp=int(time.time()))
+    assert post_report(client, body, signature).status_code == 400
+
+
+def test_after_call_fails_loudly_when_the_secret_is_missing(client: TestClient) -> None:
+    app.dependency_overrides[get_env] = lambda: FakeEnv(ELEVENLABS_WEBHOOK_SECRET="")
+    signature = sign_elevenlabs_payload(REPORT, SECRET, timestamp=int(time.time()))
+    assert post_report(client, REPORT, signature).status_code == 500

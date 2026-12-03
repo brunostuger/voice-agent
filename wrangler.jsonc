@@ -1,0 +1,32 @@
+// Settings for Cloudflare, which runs this backend as a Python Worker.
+{
+  "name": "brunostuger-demo",
+  "main": "src/entry.py",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["python_workers"],
+
+  // The database (Cloudflare D1). The code reaches it as DB.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "brunostuger-demo-db",
+      "database_id": "238814d4-bff0-4725-b539-c5bcf796b15d"
+    }
+  ],
+
+  // At most 1 second of computing per request, so a bug or abuse can't run up the bill.
+  "limits": { "cpu_ms": 1000 },
+
+  // The web address.
+  "routes": [{ "pattern": "demo.brunostuger.com", "custom_domain": true }],
+
+  // Only the real domain serves it, not a second workers.dev address.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Keep the Worker's logs, so we can see each request in the Cloudflare dashboard.
+  "observability": { "enabled": true }
+
+  // Secrets (set with `wrangler secret put`, never written here):
+  //   ELEVENLABS_WEBHOOK_SECRET  checks that after-call reports really come from ElevenLabs
+}
