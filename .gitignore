@@ -1,0 +1,23 @@
+# Secrets never go to GitHub
+.env
+.env.*
+.dev.vars*
+
+# Made by uv, pywrangler and wrangler on this computer
+.venv/
+.venv-workers/
+python_modules/
+.wrangler/
+node_modules/
+
+# Made by Python and the checks
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Mac
+.DS_Store
+
+# Made by pywrangler for the Worker's packages
+pylock.toml
