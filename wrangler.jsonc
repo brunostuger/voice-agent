@@ -27,6 +27,10 @@
   // Keep the Worker's logs, so we can see each request in the Cloudflare dashboard.
   "observability": { "enabled": true }
 
-  // Secrets (set with `wrangler secret put`, never written here):
+  // Secrets (set with `wrangler secret put`, never written here; .env.example lists them):
   //   ELEVENLABS_WEBHOOK_SECRET  checks that after-call reports really come from ElevenLabs
+  //   TURNSTILE_SECRET_KEY       checks that a visitor passed the robot check (Cloudflare Turnstile)
+  //   OPENAI_API_KEY             the judge that scores each call
+  //   GOOGLE_MAPS_API_KEY        finds places, measures the miles and draws the maps
+  //   SLACK_WEBHOOK_URL          posts a short summary of each call in Slack
 }

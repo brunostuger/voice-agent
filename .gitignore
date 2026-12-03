@@ -3,6 +3,7 @@
 # Secrets never go to GitHub
 .env
 .env.*
+!.env.example
 .dev.vars*
 
 # Made by uv, pywrangler and wrangler on this computer

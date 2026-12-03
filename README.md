@@ -30,10 +30,11 @@ The agent's tools (finding places, quotes, bookings) and the live screen are bei
 | `src/towdemo/` | The app itself, in plain Python: the web routes, the signature check and the database. |
 | `tests/` | The automatic tests. They run without the internet. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
-| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, database and limits. |
+| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, database, limits and the names of its secrets. |
 | `pyproject.toml` | The project's settings: the packages it needs and how the checks are set up. |
 | `uv.lock` | The exact version of every package, so every computer installs the same thing. uv writes it. |
 | `.python-version` | The Python version to use: 3.14, the same one Cloudflare runs. |
+| `.env.example` | The names of the keys the backend needs, with no values. The real `.env` with the keys never goes to GitHub. |
 | `.gitignore` | Files git never saves, such as secrets and the files the tools make on each computer. |
 
 Each folder has its own short README with more detail.
@@ -48,6 +49,8 @@ uv run pytest            # run the tests
 uv run mypy              # check the types
 uv run pywrangler dev    # run the Worker locally at http://localhost:8787
 ```
+
+The tests need no keys. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys.
 
 ## Credits
 
