@@ -1,0 +1,38 @@
+# Bruno's Towing: AI dispatcher demo
+
+[![Checks](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml)
+
+The Python backend for a live demo of my AI phone dispatcher, for a made-up towing company in Los Angeles County. It runs on Cloudflare Workers at [demo.brunostuger.com](https://demo.brunostuger.com).
+
+## What it does today
+
+| Route | What it does |
+|---|---|
+| `GET /` | Says hello and which Python version runs it. |
+| `GET /health` | Checks that the database (Cloudflare D1) answers. |
+| `POST /after-call` | Receives ElevenLabs' report after each call. It checks the report's signature (HMAC-SHA256 with a shared secret, at most 30 minutes old) and answers 200. A report without a valid signature gets 401. |
+
+The agent's tools (finding places, quotes, bookings) and the live screen are being built in this repo.
+
+## How it's built
+
+- **Python 3.14** on Cloudflare Python Workers, with FastAPI and Pydantic.
+- **The logic is plain Python** in `src/towdemo/`, so it runs and gets tested on any computer. `src/entry.py` is the thin layer that connects it to Cloudflare.
+- **Secrets and the database come in from outside** (`get_env` and `get_database` in `app.py`), so the tests swap them for fakes and run without the internet.
+- **Checks on every push:** ruff (style), mypy in strict mode (types) and pytest (tests). The badge above shows the latest result.
+- **Limits:** each request gets at most 1 second of computing time.
+
+## Run it on your computer
+
+You need [uv](https://docs.astral.sh/uv/) and Node.js.
+
+```bash
+uv sync                  # install Python 3.14 and the tools
+uv run pytest            # run the tests
+uv run mypy              # check the types
+uv run pywrangler dev    # run the Worker locally at http://localhost:8787
+```
+
+## Credits
+
+I built it with the help of Claude Code, Anthropic's coding tool. I decided what it does, Claude Code helped design and write the code, and I can explain every part of it.
