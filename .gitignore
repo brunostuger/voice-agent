@@ -1,3 +1,5 @@
+# Files git never saves: secrets, and the files the tools make on each computer.
+
 # Secrets never go to GitHub
 .env
 .env.*

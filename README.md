@@ -22,6 +22,22 @@ The agent's tools (finding places, quotes, bookings) and the live screen are bei
 - **Checks on every push:** ruff (style), mypy in strict mode (types) and pytest (tests). The badge above shows the latest result.
 - **Limits:** each request gets at most 1 second of computing time.
 
+## What's in this repo
+
+| File or folder | What it is |
+|---|---|
+| `src/entry.py` | Where Cloudflare starts. It hands every request to the app. |
+| `src/towdemo/` | The app itself, in plain Python: the web routes, the signature check and the database. |
+| `tests/` | The automatic tests. They run without the internet. |
+| `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
+| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, database and limits. |
+| `pyproject.toml` | The project's settings: the packages it needs and how the checks are set up. |
+| `uv.lock` | The exact version of every package, so every computer installs the same thing. uv writes it. |
+| `.python-version` | The Python version to use: 3.14, the same one Cloudflare runs. |
+| `.gitignore` | Files git never saves, such as secrets and the files the tools make on each computer. |
+
+Each folder has its own short README with more detail.
+
 ## Run it on your computer
 
 You need [uv](https://docs.astral.sh/uv/) and Node.js.

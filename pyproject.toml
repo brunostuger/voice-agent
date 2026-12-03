@@ -1,3 +1,6 @@
+# The project's settings: its name, the Python version, the packages it needs
+# and how the style, type and test checks are set up.
+
 [project]
 name = "towdemo"
 version = "0.1.0"
