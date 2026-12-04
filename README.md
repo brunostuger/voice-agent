@@ -42,13 +42,13 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 
 - **Searches run at the same time** with `asyncio.gather`. When the caller gives the pickup and the drop-off together, both are looked up at once. A corner is searched in three spellings at once ("Sunset & Vine", "Sunset and Vine", "Vine & Sunset"), because Google answers each one differently.
 - **Every lookup has a stopwatch** (`asyncio.timeout`): 5 seconds per Google request, 8 seconds per lookup. If Google is too slow, the agent gets a plain "still looking" answer instead of silence.
-- **The answer is never faster than 4 seconds**, on purpose, so the agent's "one sec, let me look that up" is finished first. A question like "do you cover Burbank?" is answered at once.
+- **A lookup never answers in under 4 seconds**, on purpose, so the agent's "one sec, let me look that up" is finished first. A question like "do you cover Burbank?" is answered at once, and so is anything turned away without a lookup, like "my house".
 - **The price tools wait on purpose too:** a price takes at least 5 seconds (one that comes back instantly sounds made up on the phone), and the discount "hold" takes 15. Google Routes gets 8 seconds; if it's slower, the agent says "Almost there, one more second." and asks again. A whole price gets 14 seconds at most, database included.
 
 ## How the tools stay safe
 
-- **Every tool always answers.** A dropped connection, a database that doesn't answer or an odd reply from Google turns into a plain line for the agent ("my map isn't loading"), never a crashed tool.
-- **Text from outside is cleaned.** Business owners write their own names on Google Maps, and the agent reads our answers as instructions. So quote marks, line breaks and brackets are taken out of Google's text and long names are cut short. The caller's own words come back only in short, plain pieces, like the make in "And what model is the Honda?".
+- **When something fails, the tool still answers.** A dropped connection, a database that doesn't answer or an odd reply from Google turns into a plain line for the agent ("my map isn't loading"), never a crashed tool.
+- **Text from outside is cleaned.** Business owners write their own names on Google Maps, and the agent reads our answers as instructions. So Google's text keeps only letters, digits and the marks addresses use (no quote marks, line breaks or brackets), and long names are cut short. Inside the agent's instructions, the caller's own words come back only in short, plain pieces, like the make in "And what model is the Honda?".
 - **Places outside the area get no coordinates.** A pickup outside Los Angeles County never comes back from the place lookup with map coordinates, so the agent has nothing to price it with. The price tool also checks every place against a rough box around the area.
 - **Nothing extra is kept.** The saved price never includes the caller's phone number, and every free-text field is cut to 300 characters.
 - **Each call keeps its own price.** Prices are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). Anything else, like "unknown", saves nothing, so a placeholder can't mix two calls.
