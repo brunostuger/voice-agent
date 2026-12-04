@@ -1,0 +1,446 @@
+{
+  "places": [
+    {
+      "types": [
+        "warehouse_store",
+        "department_store",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "2901 Los Feliz Blvd #130b, Los Angeles, CA 90039",
+      "addressComponents": [
+        {
+          "longText": "130b",
+          "shortText": "130b",
+          "types": [
+            "subpremise"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "2901",
+          "shortText": "2901",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Feliz Boulevard",
+          "shortText": "Los Feliz Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Northeast Los Angeles",
+          "shortText": "Northeast Los Angeles",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90039",
+          "shortText": "90039",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "1502",
+          "shortText": "1502",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1290149,
+        "longitude": -118.26380850000001
+      },
+      "displayName": {
+        "text": "Costco Wholesale",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "warehouse_store",
+        "department_store",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "2207 W Commonwealth Ave, Alhambra, CA 91803",
+      "addressComponents": [
+        {
+          "longText": "2207",
+          "shortText": "2207",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "West Commonwealth Avenue",
+          "shortText": "W Commonwealth Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Alhambra",
+          "shortText": "Alhambra",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "91803",
+          "shortText": "91803",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.089830299999996,
+        "longitude": -118.14865700000001
+      },
+      "displayName": {
+        "text": "Costco Wholesale",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "warehouse_store",
+        "department_store",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "2000 Market Pl Dr, Monterey Park, CA 91755",
+      "addressComponents": [
+        {
+          "longText": "2000",
+          "shortText": "2000",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Market Place Drive",
+          "shortText": "Market Pl Dr",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "South Montebello",
+          "shortText": "South Montebello",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Monterey Park",
+          "shortText": "Monterey Park",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "91755",
+          "shortText": "91755",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "7402",
+          "shortText": "7402",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0373479,
+        "longitude": -118.10410490000001
+      },
+      "displayName": {
+        "text": "Costco Wholesale",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "warehouse_store",
+        "department_store",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "3560 W Century Blvd, Inglewood, CA 90303",
+      "addressComponents": [
+        {
+          "longText": "3560",
+          "shortText": "3560",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "West Century Boulevard",
+          "shortText": "W Century Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Inglewood",
+          "shortText": "Inglewood",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90303",
+          "shortText": "90303",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 33.9427539,
+        "longitude": -118.33340940000001
+      },
+      "displayName": {
+        "text": "Costco Wholesale",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "warehouse_store",
+        "department_store",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "1051 W Burbank Blvd, Burbank, CA 91506",
+      "addressComponents": [
+        {
+          "longText": "1051",
+          "shortText": "1051",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "West Burbank Boulevard",
+          "shortText": "W Burbank Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Burbank",
+          "shortText": "Burbank",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "91506",
+          "shortText": "91506",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1854975,
+        "longitude": -118.3238214
+      },
+      "displayName": {
+        "text": "Costco Wholesale",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

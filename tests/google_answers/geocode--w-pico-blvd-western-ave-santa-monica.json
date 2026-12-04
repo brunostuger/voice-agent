@@ -1,0 +1,85 @@
+{
+  "results": [
+    {
+      "address_components": [
+        {
+          "long_name": "West Pico Boulevard & Western Avenue",
+          "short_name": "W Pico Blvd & Western Ave",
+          "types": [
+            "intersection"
+          ]
+        },
+        {
+          "long_name": "Central LA",
+          "short_name": "Central LA",
+          "types": [
+            "neighborhood",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Los Angeles",
+          "short_name": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Los Angeles County",
+          "short_name": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ]
+        },
+        {
+          "long_name": "California",
+          "short_name": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ]
+        },
+        {
+          "long_name": "United States",
+          "short_name": "US",
+          "types": [
+            "country",
+            "political"
+          ]
+        },
+        {
+          "long_name": "90019",
+          "short_name": "90019",
+          "types": [
+            "postal_code"
+          ]
+        }
+      ],
+      "formatted_address": "W Pico Blvd & Western Ave, Los Angeles, CA 90019, USA",
+      "geometry": {
+        "location": {
+          "lat": 34.04721,
+          "lng": -118.3090622
+        },
+        "location_type": "GEOMETRIC_CENTER",
+        "viewport": {
+          "northeast": {
+            "lat": 34.0485589802915,
+            "lng": -118.3077132197085
+          },
+          "southwest": {
+            "lat": 34.0458610197085,
+            "lng": -118.3104111802915
+          }
+        }
+      },
+      "place_id": "EjVXIFBpY28gQmx2ZCAmIFdlc3Rlcm4gQXZlLCBMb3MgQW5nZWxlcywgQ0EgOTAwMTksIFVTQSJmImQKFAoSCY0MbpB8uMKAEZxTOK206sBKEhQKEgmNDG6QfLjCgBGcUzittOrAShoUChIJ67kzzAe5woAR2VjXnqBeBmYaFAoSCZOUTmJbv8KAEeHcBW-cpvQvIgoNJDFLFBVCeHu5",
+      "types": [
+        "intersection"
+      ]
+    }
+  ],
+  "status": "OK"
+}

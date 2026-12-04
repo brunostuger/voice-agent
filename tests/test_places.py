@@ -1,0 +1,255 @@
+"""Tests for find_place, replaying real Google answers saved in google_answers/."""
+
+import asyncio
+import time
+
+from saved_google import saved_google
+from towdemo.models import FindPlaceAnswer, FindPlaceRequest
+from towdemo.places import Timing, find_place
+
+NO_WAIT = Timing(least_seconds=0)
+NEAR_GRIFFITH = {"near_lat": 34.1184, "near_lng": -118.3004}
+
+
+def ask(role: str, query: str, **fields: object) -> tuple[FindPlaceAnswer, list[str]]:
+    """Runs find_place on saved Google answers. Returns the answer and what was searched."""
+    google, fake = saved_google()
+    request = FindPlaceRequest.model_validate({"role": role, "query": query, **fields})
+    answer = asyncio.run(find_place(request, google, NO_WAIT))
+    return answer, fake.searched
+
+
+# ---------------------------------------------------------------- places that are found
+
+
+def test_a_landmark_is_read_back_with_its_street_and_city_and_never_the_state() -> None:
+    answer, _ = ask("pickup", "Griffith Observatory")
+    said = "Griffith Observatory on 2800 East Observatory Road in Los Angeles"
+    assert answer.say_as == said
+    assert f'"Let me confirm with you, I have {said}. Is that correct?"' in answer.message_for_agent
+    assert answer.places and answer.places[0].lat == 34.1184341  # exactly what Google gave
+    assert ", CA" not in answer.message_for_agent
+
+
+def test_an_address_is_read_back_as_an_address() -> None:
+    answer, _ = ask("pickup", "6801 Hollywood Blvd")
+    assert answer.say_as == "6801 Hollywood Boulevard in Los Angeles"
+
+
+def test_a_chain_store_gives_the_first_match_and_names_the_others() -> None:
+    answer, _ = ask("pickup", "Costco")
+    assert answer.found == 3
+    assert answer.say_as == "Costco Wholesale on 2901 Los Feliz Boulevard in Los Angeles"
+    assert "Costco Wholesale on 2207 West Commonwealth Avenue in Alhambra" in (
+        answer.message_for_agent
+    )
+    assert "ask which one" in answer.message_for_agent
+
+
+def test_a_drop_off_says_how_far_it_is_from_the_car() -> None:
+    answer, _ = ask("dropoff", "Santa Monica Pier", **NEAR_GRIFFITH)
+    assert answer.say_as == "Santa Monica Pier in Santa Monica"
+    assert "about 14 miles from the car" in answer.message_for_agent
+    assert answer.places and answer.places[0].how_far_from_the_car == "about 14 miles"
+
+
+def test_the_closest_repair_shop_must_be_open_now_and_closest_first() -> None:
+    google, fake = saved_google()
+    request = FindPlaceRequest(
+        role="dropoff", query="auto repair shop", nearest=True, near_lat=34.1184, near_lng=-118.3004
+    )
+    answer = asyncio.run(find_place(request, google, NO_WAIT))
+    body = fake.text_search_bodies[0]
+    assert body["openNow"] is True
+    assert body["rankPreference"] == "DISTANCE"
+    assert answer.found == 3
+    assert "that's open now" in answer.message_for_agent
+    assert all(place.how_far_from_the_car for place in answer.places or [])
+
+
+# ---------------------------------------------------------------- cross streets
+
+
+def test_cross_streets_try_three_spellings_and_stay_cross_streets() -> None:
+    answer, searched = ask("pickup", "Sunset and Vine", cross_streets=True)
+    assert searched == ["Sunset & Vine", "Sunset and Vine", "Vine & Sunset"]
+    assert answer.say_as == "Sunset Boulevard and Vine Street in Los Angeles"
+    assert answer.cross_say == (
+        "you at the cross streets of Sunset Boulevard and Vine Street in Los Angeles"
+    )
+    assert "never as an address" in answer.message_for_agent
+
+
+def test_bare_street_names_get_a_second_round_with_street_types() -> None:
+    # Google only finds this corner as "W Pico Blvd & Western Ave".
+    answer, searched = ask("pickup", "Pico and Western", cross_streets=True)
+    assert "W Pico Blvd & Western Ave" in searched
+    assert answer.say_as == "West Pico Boulevard and Western Avenue in Los Angeles"
+
+
+def test_a_corner_is_read_back_in_the_city_google_found_it_in() -> None:
+    # Pico and Western is in Los Angeles, not Santa Monica: never confirm the wrong city.
+    answer, _ = ask("pickup", "Pico and Western, Santa Monica", cross_streets=True)
+    assert answer.say_as == "West Pico Boulevard and Western Avenue in Los Angeles"
+
+
+def test_a_corner_that_does_not_exist_asks_for_a_business_or_an_address() -> None:
+    answer, searched = ask("pickup", "Wigglewump and Blorp", cross_streets=True)
+    assert answer.found == 0
+    assert "Is there a business or an address right there?" in answer.message_for_agent
+    assert len(searched) == 3  # no second round: Google knew neither street
+
+
+# ---------------------------------------------------------------- the service area
+
+
+def test_a_city_in_los_angeles_county_is_covered() -> None:
+    answer, _ = ask("pickup", "Burbank")
+    assert answer.vague == "city"
+    assert answer.covered is True
+    assert '"Yes, we cover Burbank."' in answer.message_for_agent
+
+
+def test_a_city_outside_the_county_is_not_covered() -> None:
+    answer, _ = ask("pickup", "Anaheim")
+    assert answer.covered is False
+    assert "we only cover Los Angeles County" in answer.message_for_agent
+
+
+def test_a_pickup_outside_the_county_is_checked_first_and_never_priced() -> None:
+    answer, _ = ask("pickup", "Disneyland")
+    assert answer.out_of_service_area is True
+    assert "Disneyland Park in Anaheim" in answer.message_for_agent
+    assert "No price and no booking" in answer.message_for_agent
+
+
+def test_a_place_in_another_state_is_outside_the_area() -> None:
+    answer, _ = ask("pickup", "Space Needle")
+    assert answer.out_of_area is True
+    assert answer.out_of_service_area is None
+
+
+def test_a_city_as_the_drop_off_asks_where_in_that_city() -> None:
+    answer, _ = ask("dropoff", "Pasadena", **NEAR_GRIFFITH)
+    assert answer.vague == "city"
+    assert "Ask where in Pasadena it's going" in answer.message_for_agent
+
+
+# ---------------------------------------------------------------- things that aren't one place
+
+
+def test_a_whole_street_asks_for_the_house_number_or_a_cross_street() -> None:
+    # Google brings back a CVS on Sunset, but the caller only named the street.
+    answer, _ = ask("pickup", "Sunset Boulevard")
+    assert answer.vague == "street"
+    assert "CVS" not in answer.message_for_agent
+
+
+def test_an_address_must_have_the_same_house_number() -> None:
+    answer, _ = ask("pickup", "421 Wigglewump Court")
+    assert answer.found == 0
+    assert "Keep the house number" in answer.message_for_agent
+
+
+def test_a_made_up_name_is_never_confirmed_as_something_else() -> None:
+    # Google offers a toy store in La Habra (outside the county) for a name it doesn't know.
+    answer, _ = ask("pickup", "Blorptastic Wigglewump Emporium")
+    assert answer.found == 0
+    assert "La Habra" not in answer.message_for_agent
+    assert "that's not coming up for me" in answer.message_for_agent
+
+
+def test_my_house_is_not_looked_up() -> None:
+    answer, searched = ask("pickup", "my house")
+    assert answer.ok is False
+    assert searched == []
+
+
+def test_the_closest_place_needs_the_pickup_first() -> None:
+    answer, searched = ask("dropoff", "tire shop", nearest=True)
+    assert answer.ok is False
+    assert searched == []
+
+
+# ---------------------------------------------------------------- both places at once
+
+
+def test_pickup_and_drop_off_said_together_are_looked_up_together() -> None:
+    answer, searched = ask("pickup", "Dodger Stadium", dropoff_query="Santa Monica Pier")
+    assert sorted(searched) == ["Dodger Stadium", "Santa Monica Pier"]
+    assert answer.both is True
+    assert answer.say_as == {
+        "pickup": "Dodger Stadium on 1000 Vin Scully Avenue in Los Angeles",
+        "dropoff": "Santa Monica Pier in Santa Monica",
+    }
+    assert answer.dropoff and answer.dropoff.how_far_from_the_car == "about 15 miles"
+    assert "Are both of those correct?" in answer.message_for_agent
+
+
+# ---------------------------------------------------------------- deadlines (asyncio)
+
+
+def run_timed(
+    request: FindPlaceRequest, timing: Timing, **google_options: float | int
+) -> tuple[FindPlaceAnswer, float]:
+    google, _ = saved_google(**google_options)
+    started = time.monotonic()
+    answer = asyncio.run(find_place(request, google, timing))
+    return answer, time.monotonic() - started
+
+
+def test_a_slow_google_gets_a_plain_answer_before_the_deadline() -> None:
+    request = FindPlaceRequest(role="pickup", query="Griffith Observatory")
+    answer, seconds = run_timed(
+        request, Timing(lookup_seconds=0.2, least_seconds=0), delay_seconds=2.0
+    )
+    assert answer.slow is True
+    assert "Still looking" in answer.message_for_agent
+    assert seconds < 1.0
+
+
+def test_both_places_take_as_long_as_one_not_two() -> None:
+    request = FindPlaceRequest(
+        role="pickup", query="Dodger Stadium", dropoff_query="Santa Monica Pier"
+    )
+    answer, seconds = run_timed(request, NO_WAIT, delay_seconds=0.4)
+    assert answer.both is True
+    assert seconds < 0.7  # one after the other would take 0.8
+
+
+def test_the_three_corner_spellings_are_asked_at_the_same_time() -> None:
+    request = FindPlaceRequest(role="pickup", query="Sunset and Vine", cross_streets=True)
+    answer, seconds = run_timed(request, NO_WAIT, delay_seconds=0.4)
+    assert answer.found == 1
+    assert seconds < 0.7  # one after the other would take 1.2
+
+
+def test_the_answer_waits_until_the_lookup_line_is_said() -> None:
+    request = FindPlaceRequest(role="pickup", query="Griffith Observatory")
+    _, seconds = run_timed(request, Timing(least_seconds=0.3))
+    assert seconds >= 0.3
+
+
+def test_a_city_question_is_answered_at_once() -> None:
+    request = FindPlaceRequest(role="pickup", query="Burbank")
+    _, seconds = run_timed(request, Timing(least_seconds=2.0))
+    assert seconds < 1.0
+
+
+def test_google_saying_no_is_never_blamed_on_the_caller() -> None:
+    request = FindPlaceRequest(role="pickup", query="Griffith Observatory")
+    answer, _ = run_timed(request, NO_WAIT, status=403)
+    assert answer.lookup_down is True
+    assert "never blame the caller" in answer.message_for_agent
+
+
+# ---------------------------------------------------------------- the tool's contract
+
+
+def test_only_role_and_query_are_required() -> None:
+    # A new required field once stopped every lookup in the real app. Never add one
+    # without changing the tool settings in ElevenLabs first.
+    required = {
+        name for name, field in FindPlaceRequest.model_fields.items() if field.is_required()
+    }
+    assert required == {"role", "query"}

@@ -1,0 +1,428 @@
+{
+  "places": [
+    {
+      "types": [
+        "drugstore",
+        "convenience_store",
+        "cosmetics_store",
+        "liquor_store",
+        "clothing_store",
+        "food_store",
+        "health",
+        "food",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "1050 W Sunset Blvd, Los Angeles, CA 90012",
+      "addressComponents": [
+        {
+          "longText": "1050",
+          "shortText": "1050",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "West Sunset Boulevard",
+          "shortText": "W Sunset Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Downtown Los Angeles",
+          "shortText": "Downtown Los Angeles",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90012",
+          "shortText": "90012",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0643397,
+        "longitude": -118.2493274
+      },
+      "displayName": {
+        "text": "CVS",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "lodging",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "Los Angeles, CA 90012, USA",
+      "addressComponents": [
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Downtown Los Angeles",
+          "shortText": "Downtown Los Angeles",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90012",
+          "shortText": "90012",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0555611,
+        "longitude": -118.2494888
+      },
+      "displayName": {
+        "text": "Sunset Boulevard west Hollywood",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "lodging",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "Los Angeles, CA 90071, USA",
+      "addressComponents": [
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Downtown Los Angeles",
+          "shortText": "Downtown Los Angeles",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90071",
+          "shortText": "90071",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0540008,
+        "longitude": -118.25299839999998
+      },
+      "displayName": {
+        "text": "Sunset Boulevard west Hollywood",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "wholesaler",
+        "farm",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "4368 Sunset Blvd, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "4368",
+          "shortText": "4368",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Sunset Boulevard",
+          "shortText": "Sunset Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "2196",
+          "shortText": "2196",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.096029,
+        "longitude": -118.28492899999999
+      },
+      "displayName": {
+        "text": "Sunset Boulevard Nursery",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "mexican_restaurant",
+        "latin_american_restaurant",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "1261 Sunset Blvd, Los Angeles, CA 90026",
+      "addressComponents": [
+        {
+          "longText": "1261",
+          "shortText": "1261",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Sunset Boulevard",
+          "shortText": "Sunset Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Echo Park",
+          "shortText": "Echo Park",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90026",
+          "shortText": "90026",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0702213,
+        "longitude": -118.25028730000001
+      },
+      "displayName": {
+        "text": "Guisados",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

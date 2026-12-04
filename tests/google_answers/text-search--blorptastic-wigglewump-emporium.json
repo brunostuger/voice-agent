@@ -1,0 +1,185 @@
+{
+  "places": [
+    {
+      "types": [
+        "toy_store",
+        "gift_shop",
+        "child_care_agency",
+        "book_store",
+        "clothing_store",
+        "home_goods_store",
+        "point_of_interest",
+        "service",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "816 E Whittier Blvd, La Habra, CA 90631",
+      "addressComponents": [
+        {
+          "longText": "816",
+          "shortText": "816",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Whittier Boulevard",
+          "shortText": "E Whittier Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "La Habra",
+          "shortText": "La Habra",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Orange County",
+          "shortText": "Orange County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90631",
+          "shortText": "90631",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 33.9387969,
+        "longitude": -117.93795769999998
+      },
+      "displayName": {
+        "text": "The Wonder Emporium",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "clothing_store",
+        "point_of_interest",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "4376 Atlantic Ave, Long Beach, CA 90807",
+      "addressComponents": [
+        {
+          "longText": "4376",
+          "shortText": "4376",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Atlantic Avenue",
+          "shortText": "Atlantic Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Bixby Knolls",
+          "shortText": "Bixby Knolls",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Long Beach",
+          "shortText": "Long Beach",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90807",
+          "shortText": "90807",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "2818",
+          "shortText": "2818",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 33.8362342,
+        "longitude": -118.18477189999999
+      },
+      "displayName": {
+        "text": "Eclipsed Emporium",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

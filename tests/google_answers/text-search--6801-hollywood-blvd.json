@@ -1,0 +1,89 @@
+{
+  "places": [
+    {
+      "types": [
+        "premise",
+        "street_address"
+      ],
+      "formattedAddress": "6801 Hollywood Blvd, Hollywood, CA 90028",
+      "addressComponents": [
+        {
+          "longText": "6801",
+          "shortText": "6801",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Hollywood Boulevard",
+          "shortText": "Hollywood Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Hollywood",
+          "shortText": "Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90028",
+          "shortText": "90028",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1024501,
+        "longitude": -118.33998530000001
+      },
+      "displayName": {
+        "text": "6801 Hollywood Blvd"
+      }
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "places": [
+    {
+      "types": [
+        "locality",
+        "political"
+      ],
+      "formattedAddress": "Anaheim, CA",
+      "addressComponents": [
+        {
+          "longText": "Anaheim",
+          "shortText": "Anaheim",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Orange County",
+          "shortText": "Orange County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 33.836593199999996,
+        "longitude": -117.9143012
+      },
+      "displayName": {
+        "text": "Anaheim",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

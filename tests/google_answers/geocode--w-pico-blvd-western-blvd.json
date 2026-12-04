@@ -1,0 +1,81 @@
+{
+  "results": [
+    {
+      "address_components": [
+        {
+          "long_name": "West Pico Boulevard",
+          "short_name": "W Pico Blvd",
+          "types": [
+            "route"
+          ]
+        },
+        {
+          "long_name": "Los Angeles",
+          "short_name": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Los Angeles County",
+          "short_name": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ]
+        },
+        {
+          "long_name": "California",
+          "short_name": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ]
+        },
+        {
+          "long_name": "United States",
+          "short_name": "US",
+          "types": [
+            "country",
+            "political"
+          ]
+        }
+      ],
+      "formatted_address": "W Pico Blvd, Los Angeles, CA, USA",
+      "geometry": {
+        "bounds": {
+          "northeast": {
+            "lat": 34.0642803,
+            "lng": -118.2526623
+          },
+          "southwest": {
+            "lat": 34.0247442,
+            "lng": -118.4571974
+          }
+        },
+        "location": {
+          "lat": 34.0484036,
+          "lng": -118.3557448
+        },
+        "location_type": "GEOMETRIC_CENTER",
+        "viewport": {
+          "northeast": {
+            "lat": 34.0642803,
+            "lng": -118.2526623
+          },
+          "southwest": {
+            "lat": 34.0247442,
+            "lng": -118.4571974
+          }
+        }
+      },
+      "partial_match": true,
+      "place_id": "ChIJ67kzzAe5woAR2VjXnqBeBmY",
+      "types": [
+        "route"
+      ]
+    }
+  ],
+  "status": "OK"
+}

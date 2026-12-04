@@ -1,0 +1,93 @@
+{
+  "results": [
+    {
+      "address_components": [
+        {
+          "long_name": "150",
+          "short_name": "150",
+          "types": [
+            "street_number"
+          ]
+        },
+        {
+          "long_name": "Sunset Drive",
+          "short_name": "Sunset Dr",
+          "types": [
+            "route"
+          ]
+        },
+        {
+          "long_name": "Blowing Rock",
+          "short_name": "Blowing Rock",
+          "types": [
+            "locality",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Watauga County",
+          "short_name": "Watauga County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ]
+        },
+        {
+          "long_name": "North Carolina",
+          "short_name": "NC",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ]
+        },
+        {
+          "long_name": "United States",
+          "short_name": "US",
+          "types": [
+            "country",
+            "political"
+          ]
+        },
+        {
+          "long_name": "28605",
+          "short_name": "28605",
+          "types": [
+            "postal_code"
+          ]
+        }
+      ],
+      "formatted_address": "150 Sunset Dr, Blowing Rock, NC 28605, USA",
+      "geometry": {
+        "location": {
+          "lat": 36.1328647,
+          "lng": -81.6777826
+        },
+        "location_type": "ROOFTOP",
+        "viewport": {
+          "northeast": {
+            "lat": 36.1343022302915,
+            "lng": -81.6762578197085
+          },
+          "southwest": {
+            "lat": 36.1316042697085,
+            "lng": -81.6789557802915
+          }
+        }
+      },
+      "partial_match": true,
+      "place_id": "ChIJQRHo8ETlUIgRPMmHYNV9oAY",
+      "plus_code": {
+        "compound_code": "48MC+4V Blowing Rock, NC",
+        "global_code": "868W48MC+4V"
+      },
+      "types": [
+        "establishment",
+        "food",
+        "liquor_store",
+        "point_of_interest",
+        "store"
+      ]
+    }
+  ],
+  "status": "OK"
+}

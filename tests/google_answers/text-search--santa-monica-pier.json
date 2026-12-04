@@ -1,0 +1,90 @@
+{
+  "places": [
+    {
+      "types": [
+        "fishing_pier",
+        "historical_landmark",
+        "visitor_center",
+        "tourist_information_center",
+        "tourist_attraction",
+        "tour_agency",
+        "travel_agency",
+        "historical_place",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "200 Santa Monica Pier, Santa Monica, CA 90401",
+      "addressComponents": [
+        {
+          "longText": "200",
+          "shortText": "200",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Santa Monica Pier",
+          "shortText": "Santa Monica Pier",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Santa Monica",
+          "shortText": "Santa Monica",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90401",
+          "shortText": "90401",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.008282099999995,
+        "longitude": -118.4987585
+      },
+      "displayName": {
+        "text": "Santa Monica Pier",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

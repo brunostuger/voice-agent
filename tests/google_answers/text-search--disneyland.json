@@ -1,0 +1,77 @@
+{
+  "places": [
+    {
+      "types": [
+        "tourist_attraction",
+        "amusement_center",
+        "amusement_park",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "Anaheim, CA 92802",
+      "addressComponents": [
+        {
+          "longText": "Anaheim",
+          "shortText": "Anaheim",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Anaheim Resort",
+          "shortText": "Anaheim Resort",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Orange County",
+          "shortText": "Orange County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "92802",
+          "shortText": "92802",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 33.8120918,
+        "longitude": -117.91897420000001
+      },
+      "displayName": {
+        "text": "Disneyland Park",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

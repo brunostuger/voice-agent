@@ -1,0 +1,85 @@
+{
+  "results": [
+    {
+      "address_components": [
+        {
+          "long_name": "Sunset Boulevard & Vine Street",
+          "short_name": "Sunset Blvd & Vine St",
+          "types": [
+            "intersection"
+          ]
+        },
+        {
+          "long_name": "Central LA",
+          "short_name": "Central LA",
+          "types": [
+            "neighborhood",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Los Angeles",
+          "short_name": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Los Angeles County",
+          "short_name": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ]
+        },
+        {
+          "long_name": "California",
+          "short_name": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ]
+        },
+        {
+          "long_name": "United States",
+          "short_name": "US",
+          "types": [
+            "country",
+            "political"
+          ]
+        },
+        {
+          "long_name": "90028",
+          "short_name": "90028",
+          "types": [
+            "postal_code"
+          ]
+        }
+      ],
+      "formatted_address": "Sunset Blvd & Vine St, Los Angeles, CA 90028, USA",
+      "geometry": {
+        "location": {
+          "lat": 34.0980066,
+          "lng": -118.3266805
+        },
+        "location_type": "GEOMETRIC_CENTER",
+        "viewport": {
+          "northeast": {
+            "lat": 34.0993555802915,
+            "lng": -118.3253315197085
+          },
+          "southwest": {
+            "lat": 34.0966576197085,
+            "lng": -118.3280294802915
+          }
+        }
+      },
+      "place_id": "EjFTdW5zZXQgQmx2ZCAmIFZpbmUgU3QsIExvcyBBbmdlbGVzLCBDQSA5MDAyOCwgVVNBImYiZAoUChIJMQJYZDe_woARTdArLYF08kASFAoSCTECWGQ3v8KAEU3QKy2BdPJAGhQKEgnPyEQ8CrzCgBHJWmKjJBAvIBoUChIJsdL2Qzq_woARBcelejKP8HAiCg1i8VIUFQvIeLk",
+      "types": [
+        "intersection"
+      ]
+    }
+  ],
+  "status": "OK"
+}

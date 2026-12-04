@@ -1,0 +1,57 @@
+{
+  "places": [
+    {
+      "types": [
+        "locality",
+        "political"
+      ],
+      "formattedAddress": "Burbank, CA",
+      "addressComponents": [
+        {
+          "longText": "Burbank",
+          "shortText": "Burbank",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1820605,
+        "longitude": -118.3074827
+      },
+      "displayName": {
+        "text": "Burbank",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

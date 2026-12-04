@@ -1,0 +1,957 @@
+{
+  "places": [
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "1622 N Western Ave Ste A, Los Angeles, CA 90027",
+      "addressComponents": [
+        {
+          "longText": "Suite A",
+          "shortText": "Ste A",
+          "types": [
+            "subpremise"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "1622",
+          "shortText": "1622",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "North Western Avenue",
+          "shortText": "N Western Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90027",
+          "shortText": "90027",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1003015,
+        "longitude": -118.308945
+      },
+      "displayName": {
+        "text": "C & R Auto Repair Center inc",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "5700 Hollywood Blvd, Los Angeles, CA 90028",
+      "addressComponents": [
+        {
+          "longText": "5700",
+          "shortText": "5700",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Hollywood Boulevard",
+          "shortText": "Hollywood Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Central LA",
+          "shortText": "Central LA",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90028",
+          "shortText": "90028",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "6706",
+          "shortText": "6706",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1012923,
+        "longitude": -118.31409449999998
+      },
+      "displayName": {
+        "text": "Hollywood Mobil Auto Service",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "5280 Sunset Blvd, Los Angeles, CA 90027",
+      "addressComponents": [
+        {
+          "longText": "5280",
+          "shortText": "5280",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Sunset Boulevard",
+          "shortText": "Sunset Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90027",
+          "shortText": "90027",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "5710",
+          "shortText": "5710",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.097718900000004,
+        "longitude": -118.30540889999999
+      },
+      "displayName": {
+        "text": "Sunset Auto Repair",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "tire_shop",
+        "auto_parts_store",
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "5639 Sunset Blvd, Hollywood, CA 90028",
+      "addressComponents": [
+        {
+          "longText": "5639",
+          "shortText": "5639",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Sunset Boulevard",
+          "shortText": "Sunset Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Hollywood",
+          "shortText": "Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90028",
+          "shortText": "90028",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0982718,
+        "longitude": -118.3128612
+      },
+      "displayName": {
+        "text": "RDB LA Auto Center",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "tire_shop",
+        "auto_parts_store",
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "1250 Normandie Ave, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "1250",
+          "shortText": "1250",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Normandie Avenue",
+          "shortText": "Normandie Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "1420",
+          "shortText": "1420",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0947768,
+        "longitude": -118.30009729999999
+      },
+      "displayName": {
+        "text": "A-1 Auto",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "4557 Fountain Ave #1912, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "1912",
+          "shortText": "1912",
+          "types": [
+            "subpremise"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "4557",
+          "shortText": "4557",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Fountain Avenue",
+          "shortText": "Fountain Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "1912",
+          "shortText": "1912",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0960616,
+        "longitude": -118.2882226
+      },
+      "displayName": {
+        "text": "MFAST AUTO REPAIR",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "5255 Santa Monica Blvd, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "5255",
+          "shortText": "5255",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Santa Monica Boulevard",
+          "shortText": "Santa Monica Blvd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "1209",
+          "shortText": "1209",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.091069499999996,
+        "longitude": -118.30435639999999
+      },
+      "displayName": {
+        "text": "Hobart Auto Center",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "1037 Heliotrope Dr, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "1037",
+          "shortText": "1037",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Heliotrope Drive",
+          "shortText": "Heliotrope Dr",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Hollywood",
+          "shortText": "East Hollywood",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.0905167,
+        "longitude": -118.2952306
+      },
+      "displayName": {
+        "text": "Auto Repair Specialists",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "establishment"
+      ],
+      "formattedAddress": "4120 Fountain Ave, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "4120",
+          "shortText": "4120",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Fountain Avenue",
+          "shortText": "Fountain Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Central LA",
+          "shortText": "Central LA",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.095562099999995,
+        "longitude": -118.28022310000001
+      },
+      "displayName": {
+        "text": "5 Speed Motors Auto Repair",
+        "languageCode": "en"
+      }
+    },
+    {
+      "types": [
+        "tire_shop",
+        "auto_parts_store",
+        "car_repair",
+        "point_of_interest",
+        "service",
+        "store",
+        "establishment"
+      ],
+      "formattedAddress": "4000 Fountain Ave, Los Angeles, CA 90029",
+      "addressComponents": [
+        {
+          "longText": "4000",
+          "shortText": "4000",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Fountain Avenue",
+          "shortText": "Fountain Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Central LA",
+          "shortText": "Central LA",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90029",
+          "shortText": "90029",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "2220",
+          "shortText": "2220",
+          "types": [
+            "postal_code_suffix"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.095610799999996,
+        "longitude": -118.27880909999999
+      },
+      "displayName": {
+        "text": "Hi Tech Automotive",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

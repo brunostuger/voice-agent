@@ -1,0 +1,80 @@
+{
+  "results": [
+    {
+      "address_components": [
+        {
+          "long_name": "West Pico Boulevard",
+          "short_name": "W Pico Blvd",
+          "types": [
+            "route"
+          ]
+        },
+        {
+          "long_name": "Santa Monica",
+          "short_name": "Santa Monica",
+          "types": [
+            "locality",
+            "political"
+          ]
+        },
+        {
+          "long_name": "Los Angeles County",
+          "short_name": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ]
+        },
+        {
+          "long_name": "California",
+          "short_name": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ]
+        },
+        {
+          "long_name": "United States",
+          "short_name": "US",
+          "types": [
+            "country",
+            "political"
+          ]
+        }
+      ],
+      "formatted_address": "W Pico Blvd, Santa Monica, CA, USA",
+      "geometry": {
+        "bounds": {
+          "northeast": {
+            "lat": 34.03284470000003,
+            "lng": -118.4433149
+          },
+          "southwest": {
+            "lat": 34.02801129999997,
+            "lng": -118.4530173
+          }
+        },
+        "location": {
+          "lat": 34.0303473,
+          "lng": -118.4482938
+        },
+        "location_type": "GEOMETRIC_CENTER",
+        "viewport": {
+          "northeast": {
+            "lat": 34.03284470000003,
+            "lng": -118.4433149
+          },
+          "southwest": {
+            "lat": 34.02801129999997,
+            "lng": -118.4530173
+          }
+        }
+      },
+      "place_id": "EiJXIFBpY28gQmx2ZCwgU2FudGEgTW9uaWNhLCBDQSwgVVNBIi4qLAoUChIJ67kzzAe5woAR2VjXnqBeBmYSFAoSCRkAkcLOpMKAEav1I_-1Che0",
+      "types": [
+        "route"
+      ]
+    }
+  ],
+  "status": "OK"
+}

@@ -1,0 +1,93 @@
+{
+  "places": [
+    {
+      "types": [
+        "tourist_attraction",
+        "planetarium",
+        "museum",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "2800 E Observatory Rd, Los Angeles, CA 90027",
+      "addressComponents": [
+        {
+          "longText": "2800",
+          "shortText": "2800",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "East Observatory Road",
+          "shortText": "E Observatory Rd",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Griffith Park",
+          "shortText": "Griffith Park",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90027",
+          "shortText": "90027",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.1184341,
+        "longitude": -118.30039350000001
+      },
+      "displayName": {
+        "text": "Griffith Observatory",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

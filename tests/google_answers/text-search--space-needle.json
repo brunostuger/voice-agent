@@ -1,0 +1,92 @@
+{
+  "places": [
+    {
+      "types": [
+        "observation_deck",
+        "tourist_attraction",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "400 Broad St, Seattle, WA 98109",
+      "addressComponents": [
+        {
+          "longText": "400",
+          "shortText": "400",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Broad Street",
+          "shortText": "Broad St",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Uptown",
+          "shortText": "Uptown",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Seattle",
+          "shortText": "Seattle",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "King County",
+          "shortText": "King County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Washington",
+          "shortText": "WA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "98109",
+          "shortText": "98109",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 47.6205063,
+        "longitude": -122.3492774
+      },
+      "displayName": {
+        "text": "Space Needle",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

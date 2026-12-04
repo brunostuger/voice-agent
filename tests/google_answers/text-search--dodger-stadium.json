@@ -1,0 +1,96 @@
+{
+  "places": [
+    {
+      "types": [
+        "stadium",
+        "tourist_attraction",
+        "athletic_field",
+        "sports_complex",
+        "event_venue",
+        "sports_activity_location",
+        "point_of_interest",
+        "establishment"
+      ],
+      "formattedAddress": "1000 Vin Scully Ave, Los Angeles, CA 90012",
+      "addressComponents": [
+        {
+          "longText": "1000",
+          "shortText": "1000",
+          "types": [
+            "street_number"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Vin Scully Ave",
+          "shortText": "Vin Scully Ave",
+          "types": [
+            "route"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Elysian Park",
+          "shortText": "Elysian Park",
+          "types": [
+            "neighborhood",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles",
+          "shortText": "Los Angeles",
+          "types": [
+            "locality",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "Los Angeles County",
+          "shortText": "Los Angeles County",
+          "types": [
+            "administrative_area_level_2",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "California",
+          "shortText": "CA",
+          "types": [
+            "administrative_area_level_1",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "United States",
+          "shortText": "US",
+          "types": [
+            "country",
+            "political"
+          ],
+          "languageCode": "en"
+        },
+        {
+          "longText": "90012",
+          "shortText": "90012",
+          "types": [
+            "postal_code"
+          ],
+          "languageCode": "en"
+        }
+      ],
+      "location": {
+        "latitude": 34.073851,
+        "longitude": -118.2399583
+      },
+      "displayName": {
+        "text": "Dodger Stadium",
+        "languageCode": "en"
+      }
+    }
+  ]
+}

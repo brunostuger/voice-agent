@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "address_components": [
+        {
+          "long_name": "United States",
+          "short_name": "US",
+          "types": [
+            "country",
+            "political"
+          ]
+        }
+      ],
+      "formatted_address": "United States",
+      "geometry": {
+        "bounds": {
+          "northeast": {
+            "lat": 74.071038,
+            "lng": -66.885417
+          },
+          "southwest": {
+            "lat": 18.7763,
+            "lng": 166.9999999
+          }
+        },
+        "location": {
+          "lat": 38.7945952,
+          "lng": -106.5348379
+        },
+        "location_type": "APPROXIMATE",
+        "viewport": {
+          "northeast": {
+            "lat": 72.7087158,
+            "lng": -66.3193754
+          },
+          "southwest": {
+            "lat": 15.7760139,
+            "lng": -173.2992296
+          }
+        }
+      },
+      "partial_match": true,
+      "place_id": "ChIJCzYy5IS16lQRQrfeQ5K5Oxw",
+      "types": [
+        "country",
+        "political"
+      ]
+    }
+  ],
+  "status": "OK"
+}

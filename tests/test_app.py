@@ -9,10 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from towdemo.app import app, get_database, get_env
+from saved_google import saved_google
+from towdemo.app import app, get_database, get_env, get_google
 from towdemo.signatures import sign_elevenlabs_payload
 
 SECRET = "test-secret"
+TOOL_SECRET = "test-tool-secret"
 
 REPORT = json.dumps(
     {
@@ -30,6 +32,8 @@ REPORT = json.dumps(
 @dataclass
 class FakeEnv:
     ELEVENLABS_WEBHOOK_SECRET: str = SECRET
+    AGENT_TOOL_SECRET: str = TOOL_SECRET
+    GOOGLE_MAPS_API_KEY: str = "test-key"
     DB: object = None
 
 
@@ -45,6 +49,7 @@ class FakeDatabase:
 def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_env] = lambda: FakeEnv()
     app.dependency_overrides[get_database] = lambda: FakeDatabase()
+    app.dependency_overrides[get_google] = lambda: saved_google()[0]
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -100,3 +105,34 @@ def test_after_call_fails_loudly_when_the_secret_is_missing(client: TestClient) 
     app.dependency_overrides[get_env] = lambda: FakeEnv(ELEVENLABS_WEBHOOK_SECRET="")
     signature = sign_elevenlabs_payload(REPORT, SECRET, timestamp=int(time.time()))
     assert post_report(client, REPORT, signature).status_code == 500
+
+
+def find_place(client: TestClient, secret: str | None) -> Response:
+    headers = {"X-Tool-Secret": secret} if secret is not None else {}
+    body = {"role": "pickup", "query": "Burbank", "conversation_id": "conv_123"}
+    return client.post("/agent/find-place", json=body, headers=headers)
+
+
+def test_find_place_answers_the_agent(client: TestClient) -> None:
+    response = find_place(client, TOOL_SECRET)
+    assert response.status_code == 200
+    assert response.json()["covered"] is True
+    # Fields that don't apply are left out, so the agent reads only what matters.
+    assert None not in response.json().values()
+
+
+def test_find_place_turns_away_requests_without_the_secret(client: TestClient) -> None:
+    assert find_place(client, secret=None).status_code == 401
+    assert find_place(client, secret="guessed").status_code == 401
+
+
+def test_find_place_stays_locked_until_the_secret_is_set(client: TestClient) -> None:
+    app.dependency_overrides[get_env] = lambda: FakeEnv(AGENT_TOOL_SECRET="")
+    assert find_place(client, secret="").status_code == 503
+
+
+def test_find_place_needs_a_role_and_a_query(client: TestClient) -> None:
+    response = client.post(
+        "/agent/find-place", json={"query": "Burbank"}, headers={"X-Tool-Secret": TOOL_SECRET}
+    )
+    assert response.status_code == 422
