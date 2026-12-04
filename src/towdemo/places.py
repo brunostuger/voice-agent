@@ -558,14 +558,15 @@ def single_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAns
 def _for_pickup(lookup: Lookup) -> Lookup:
     """A pickup corner found in several cities: only the ones in the service area count.
 
-    One left is the corner. None left gets the outside-the-area answer.
+    Still in more than one city: ask which. All in one city: the closest is the corner.
+    None left gets the outside-the-area answer.
     """
     if lookup.outcome != "several_corners":
         return lookup
     inside = tuple(place for place in lookup.places if in_service_area(place))
-    if len(inside) > 1:
+    if len({place.city for place in inside}) > 1:
         return Lookup("several_corners", inside, kind="corner")
-    return Lookup("found", inside or lookup.places[:1], kind="corner")
+    return Lookup("found", inside[:1] or lookup.places[:1], kind="corner")
 
 
 def _found_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAnswer:
@@ -735,6 +736,8 @@ def both_answer(pickup: Lookup, dropoff: Lookup) -> FindPlaceAnswer:
     # Anything else (several matches, a different name, outside the area) is settled first.
     inside = [place for place in pickup.places if in_service_area(place)]
     if pickup.outcome != "found" or len(inside) != 1:
+        if pickup_answer.out_of_area or pickup_answer.out_of_service_area:
+            return pickup_answer  # no drop-off to look up for a place we don't serve
         pickup_answer.message_for_agent += (
             " About the drop-off: once the pickup is confirmed, look the drop-off up with "
             "find_place (role dropoff, with the pickup's near_lat and near_lng)."

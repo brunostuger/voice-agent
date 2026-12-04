@@ -751,7 +751,7 @@ async def test_no_road_route_asks_to_check_the_places() -> None:
 async def test_a_vw_bus_or_a_car_with_a_box_is_not_a_heavy_truck() -> None:
     bus = await Desk().quote(tow(vehicle_make="Volkswagen", vehicle_model="Bus"))
     assert bus.transfer is None
-    assert bus.price == 160
+    assert bus.price == 185  # a VW bus is a van
     element = await Desk().quote(tow(vehicle_make="Honda", vehicle_model="Element box"))
     assert element.transfer is None
 
@@ -773,3 +773,58 @@ async def test_true_and_false_answers_are_never_lost() -> None:
 
 def test_a_number_too_big_to_be_real_counts_as_not_known() -> None:
     assert tow(pickup_lat=10**400).pickup_lat is None
+
+
+@pytest.mark.parametrize(
+    ("field", "said", "price"),
+    [
+        ("accident", "Yes.", 200),  # $160 plus $40 for the crash
+        ("needs_winching", "y", 220),  # plus $60 for winching it out
+        ("accident", "No!", 160),
+    ],
+)
+async def test_yes_and_no_are_read_the_same_way_in_every_field(
+    field: str, said: str, price: int
+) -> None:
+    fields: dict[str, Any] = {field: said, "full_coverage": "No."}
+    answer = await Desk().quote(tow(**fields))
+    assert answer.price == price
+
+
+@pytest.mark.parametrize("nothing", ["None.", "N/A.", "null.", "nothing", "no change"])
+async def test_no_change_said_any_way_never_blocks_a_price(nothing: str) -> None:
+    assert (await Desk().quote(tow(change_of=nothing))).ok
+
+
+async def test_a_broken_character_never_crashes_the_price() -> None:
+    request = tow(pickup_address="Dodger Stadium \ud83d", vehicle_color="gray \ud83d")
+    answer = await Desk().quote(request)
+    assert answer.ok
+    assert answer.model_dump_json()  # the answer can be sent back to the agent
+
+
+async def test_a_crash_description_never_makes_a_car_a_heavy_truck() -> None:
+    answer = await Desk().quote(tow(reason="Accident", vehicle_said="a bus rear-ended it"))
+    assert answer.transfer is None
+
+
+@pytest.mark.parametrize("model", ["U-Haul", "5500HD", "dump truck", "moving truck"])
+async def test_moving_and_work_trucks_go_to_a_person(model: str) -> None:
+    answer = await Desk().quote(tow(vehicle_make="Chevrolet", vehicle_model=model))
+    assert answer.transfer is True
+
+
+async def test_an_island_pickup_goes_to_a_person_before_any_question() -> None:
+    answer = await Desk().quote(tow(AVALON, vehicle_year=None, vehicle_color=None))
+    assert answer.transfer is True
+
+
+def test_a_huge_count_with_a_decimal_point_counts_as_not_known() -> None:
+    assert tow(weight_class=1e20).weight_class is None
+
+
+async def test_a_placeholder_favor_answer_is_not_an_answer() -> None:
+    desk = Desk()
+    await desk.quote(tow())
+    assert (await desk.discount(favor="unknown")).need == "favor"
+    assert (await desk.discount(favor="No.")).need != "favor"

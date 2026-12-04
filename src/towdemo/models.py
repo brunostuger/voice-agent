@@ -97,53 +97,62 @@ def _number_or_none(value: object) -> object:
     return None
 
 
-def _bool_or_none(value: object) -> object:
-    if isinstance(value, bool) or value is None:
-        return value
-    said = str(value).strip().lower()
-    if said in ("true", "yes", "1"):
-        return True
-    if said in ("false", "no", "0"):
-        return False
-    return None
-
-
 def _whole_or_none(value: object) -> object:
     """Like _number_or_none, for counts: a number with a fraction (2.5) counts as not known."""
     number = _number_or_none(value)
     if isinstance(number, float):
-        return int(number) if number.is_integer() else None
+        number = int(number) if number.is_integer() else None
+    if isinstance(number, int) and abs(number) > 2**53:
+        return None
     return number
 
 
 def _text(value: object) -> str:
-    """Free text, at most 300 characters. A number becomes text; true or false is not text."""
+    """Free text, at most 300 characters. A number becomes text; true or false is not text.
+    Broken characters (a lone half of an emoji) are dropped: the answer couldn't be sent."""
     if value is None or isinstance(value, bool):
         return ""
-    return str(value)[:300]
+    return re.sub(r"[\ud800-\udfff]", "", str(value))[:300]
 
 
-NOT_SAID = {"unknown", "none", "null", "n/a", "na", "no", "false", "undefined", "nil", "-", "0"}
-"""Words the agent uses for "nothing here" in a field it doesn't need."""
+# Every short answer is compared the same way, through _plain: "No.", "no " and "NO" are one answer.
+YES = {"yes", "y", "true", "1"}
+NO = {"no", "n", "false", "0"}
+NOT_SAID = {"", "unknown", "none", "null", "n/a", "na", "undefined", "nil", "-", "nothing"}
+"""Words the agent uses for "nothing here"."""
 
 
-def _text_or_nothing(value: object) -> str:
-    """Free text where a placeholder like "none" means nothing was said."""
-    if value is True:
-        return "yes"
-    text = _text(value)
-    return "" if text.strip().lower() in NOT_SAID else text
+def _plain(value: object) -> str:
+    """A short answer, written one way: lowercase, with no spaces or end punctuation around it."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return _text(value).strip().lower().rstrip(".!? ")
+
+
+def _bool_or_none(value: object) -> object:
+    """Yes or no. Anything else ("unknown", "maybe") counts as not known."""
+    if isinstance(value, bool) or value is None:
+        return value
+    said = _plain(value)
+    return True if said in YES else False if said in NO else None
 
 
 def _said(value: object) -> str:
-    """A short answer like "yes" or "no", written one way: "No.", "no", "n" and false
-    are the same answer."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    said = str(value).strip().lower().rstrip(".!? ")[:300]
-    return {"true": "yes", "y": "yes", "false": "no", "n": "no"}.get(said, said)
+    """A short answer like "yes", "no" or "unknown", written one way."""
+    said = _plain(value)
+    return "yes" if said in YES else "no" if said in NO else said
+
+
+def _answer(value: object) -> str:
+    """Any real answer, even "no". A placeholder like "unknown" means nothing was answered."""
+    said = _said(value)
+    return "" if said in NOT_SAID else said
+
+
+def _change(value: object) -> str:
+    """Which booking to change. A placeholder, a "no" or "no change" means there is none."""
+    said = _plain(value)
+    return "" if said in NOT_SAID or said in NO or said == "no change" else said
 
 
 def _call_id(value: object) -> str:
@@ -169,7 +178,8 @@ MaybeBool = Annotated[bool | None, BeforeValidator(_bool_or_none)]
 Said = Annotated[str, BeforeValidator(_said)]
 Text = Annotated[str, BeforeValidator(_text)]
 """Free text from the agent, at most 300 characters (a year said as 2015 becomes "2015")."""
-TextOrNothing = Annotated[str, BeforeValidator(_text_or_nothing)]
+Answer = Annotated[str, BeforeValidator(_answer)]
+Change = Annotated[str, BeforeValidator(_change)]
 CallId = Annotated[str, BeforeValidator(_call_id)]
 
 
@@ -255,7 +265,7 @@ class GetQuoteRequest(BaseModel):
     scheduled_at: Text = ""
     what_if: MaybeBool = None
     job: MaybeJob = None
-    change_of: TextOrNothing = ""
+    change_of: Change = ""
     said_so_far: Text = ""
 
 
@@ -300,7 +310,7 @@ class ApplyDiscountRequest(BaseModel):
     conversation_id: CallId = ""
     caller_phone: Text = ""
     job: MaybeJob = None
-    favor_answer: Said = ""
+    favor_answer: Answer = ""
 
 
 class ApplyDiscountAnswer(BaseModel):
