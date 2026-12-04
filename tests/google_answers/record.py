@@ -1,8 +1,9 @@
 """Saves Google's real answers for the test places, so the tests can replay them offline.
 
 Run it again only when the searches change:  uv run python tests/google_answers/record.py
+Only the drives (Google Routes):             uv run python tests/google_answers/record.py --routes
 It needs GOOGLE_MAPS_API_KEY in .env (the key is read, never printed or saved).
-It makes about 35 Google requests, well inside the free monthly amount.
+It makes about 40 Google requests, well inside the free monthly amount.
 """
 
 import asyncio
@@ -15,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from saved_google import answer_file  # noqa: E402
-from towdemo.google import GEOCODE_URL, GoogleMaps, JsonObject  # noqa: E402
+from saved_google import answer_file, route_words  # noqa: E402
+from towdemo.google import GEOCODE_URL, ROUTES_URL, GoogleMaps, JsonObject, Point  # noqa: E402
 from towdemo.models import FindPlaceRequest  # noqa: E402
 from towdemo.places import Timing, find_place  # noqa: E402
 
@@ -48,6 +49,20 @@ SEARCHES = [
     FindPlaceRequest(role="pickup", query="Dodger Stadium", dropoff_query="Santa Monica Pier"),
 ]
 
+# Every drive the get_quote tests measure, with Google Routes.
+DODGER_STADIUM = Point(34.073851, -118.2399583)
+SANTA_MONICA_PIER = Point(34.0082821, -118.4987585)
+GRIFFITH_OBSERVATORY = Point(34.1184341, -118.3003935)
+HOLLYWOOD_BLVD = Point(34.1024501, -118.3399853)
+PASADENA = Point(34.1476527, -118.144302)
+YARD = Point(34.0013, -118.2148)
+ROUTES = [
+    [DODGER_STADIUM, SANTA_MONICA_PIER],
+    [GRIFFITH_OBSERVATORY, HOLLYWOOD_BLVD, SANTA_MONICA_PIER],
+    [DODGER_STADIUM, YARD],
+    [GRIFFITH_OBSERVATORY, PASADENA],
+]
+
 
 class RecordingHttpClient:
     """Sends real requests from this computer and saves each answer next to this file."""
@@ -65,7 +80,7 @@ class RecordingHttpClient:
             method="POST",
         )
         answer = _send(request)
-        _save(url, str(body["textQuery"]), answer)
+        _save(url, route_words(body) if url == ROUTES_URL else str(body["textQuery"]), answer)
         return answer
 
 
@@ -79,7 +94,7 @@ def _send(request: urllib.request.Request) -> JsonObject:
 def _save(url: str, searched: str, answer: JsonObject) -> None:
     path = answer_file(url, searched)
     path.write_text(json.dumps(answer, indent=2, ensure_ascii=False) + "\n")
-    kind = "Geocoding" if url == GEOCODE_URL else "Text Search"
+    kind = {GEOCODE_URL: "Geocoding", ROUTES_URL: "Routes"}.get(url, "Text Search")
     print(f"saved {kind}: {searched!r} -> {path.relative_to(ROOT)}")
 
 
@@ -93,9 +108,13 @@ def _read_key() -> str:
 
 async def main() -> None:
     google = GoogleMaps(RecordingHttpClient(), _read_key())
-    for search in SEARCHES:
+    # "--routes" records only the drives, leaving the place searches as they are.
+    for search in [] if "--routes" in sys.argv else SEARCHES:
         answer = await find_place(search, google, Timing(least_seconds=0))
         print(f"   find_place found={answer.found}: {answer.message_for_agent[:90]}...")
+    for points in ROUTES:
+        meters = await google.driving_meters(points)
+        print(f"   driving_meters: {meters}")
 
 
 if __name__ == "__main__":

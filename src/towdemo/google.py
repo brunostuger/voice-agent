@@ -1,7 +1,8 @@
-"""Google Maps Platform, the two services find_place uses.
+"""Google Maps Platform, the three services the agent's tools use.
 
 - Places API (New) Text Search: finds a business, a landmark, an address or a city.
 - Geocoding API: finds a corner (two streets that cross).
+- Routes API: measures the driving distance of a tow, for get_quote.
 
 Every request goes through `HttpClient`, a tiny interface. On Cloudflare it's the
 Worker's own fetch (workers_fetch.py); in the tests it's a fake that answers with
@@ -19,6 +20,12 @@ JsonObject = dict[str, Any]
 
 TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+
+# Only the total distance. No traffic, and at most 10 stops on the way, keeps every
+# route in Google's cheapest "Essentials" price level.
+ROUTE_FIELD_MASK = "routes.distanceMeters"
+MAX_STOPS = 10
 
 # Only fields from Google's "Text Search Pro" price level. Asking for opening
 # hours would move every search to the pricier "Enterprise" level, which has a
@@ -153,6 +160,37 @@ class GoogleMaps:
         if status != "OK":
             raise GoogleRefusedError(f"Geocoding said {status}")
         return [_place_from_geocode(item) for item in answer.get("results", [])]
+
+    async def driving_meters(self, points: list[Point]) -> int | None:
+        """Routes API: the driving distance from the first point to the last, through the
+        ones in between, in meters. None when Google finds no road route."""
+        if len(points) < 2:
+            raise ValueError("A route needs a start and an end")
+        stops = points[1:-1][:MAX_STOPS]
+        body: JsonObject = {
+            "origin": _waypoint(points[0]),
+            "destination": _waypoint(points[-1]),
+            "travelMode": "DRIVE",
+            "routingPreference": "TRAFFIC_UNAWARE",
+        }
+        if stops:
+            body["intermediates"] = [_waypoint(point) for point in stops]
+        headers = {"X-Goog-Api-Key": self._api_key, "X-Goog-FieldMask": ROUTE_FIELD_MASK}
+        try:
+            async with asyncio.timeout(REQUEST_SECONDS):
+                answer = await self._http.post_json(ROUTES_URL, body, headers)
+        except HttpError as error:
+            if error.status in (400, 401, 403, 429):
+                raise GoogleRefusedError(str(error)) from error
+            raise
+        routes = answer.get("routes", [])
+        if not routes or "distanceMeters" not in routes[0]:
+            return None
+        return int(routes[0]["distanceMeters"])
+
+
+def _waypoint(point: Point) -> JsonObject:
+    return {"location": {"latLng": {"latitude": point.lat, "longitude": point.lng}}}
 
 
 def _place_from_text_search(item: JsonObject) -> Place:
