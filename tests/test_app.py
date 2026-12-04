@@ -1,5 +1,6 @@
 """Tests for the web routes, with a fake database and fake secrets."""
 
+import asyncio
 import json
 import time
 from collections.abc import Iterator
@@ -10,7 +11,9 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from saved_google import saved_google
+from sqlite_d1 import SqliteD1
 from towdemo.app import app, get_database, get_env, get_google
+from towdemo.database import D1Database
 from towdemo.signatures import sign_elevenlabs_payload
 
 SECRET = "test-secret"
@@ -136,3 +139,34 @@ def test_find_place_needs_a_role_and_a_query(client: TestClient) -> None:
         "/agent/find-place", json={"query": "Burbank"}, headers={"X-Tool-Secret": TOOL_SECRET}
     )
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/agent/quote", "/agent/discount"])
+def test_the_price_tools_turn_away_requests_without_the_secret(
+    client: TestClient, path: str
+) -> None:
+    body = {"reason": "Tow", "pickup_address": "", "pickup_lat": 0, "pickup_lng": 0}
+    assert client.post(path, json=body).status_code == 401
+    assert client.post(path, json=body, headers={"X-Tool-Secret": "guessed"}).status_code == 401
+
+
+def test_get_quote_answers_the_agent(client: TestClient) -> None:
+    app.dependency_overrides[get_database] = lambda: D1Database(SqliteD1())
+    # Nothing known yet, so it answers at once with the first question.
+    body = {"reason": "Tow", "pickup_address": "", "pickup_lat": "", "pickup_lng": ""}
+    response = client.post("/agent/quote", json=body, headers={"X-Tool-Secret": TOOL_SECRET})
+    assert response.status_code == 200
+    assert response.json()["need"] == "pickup"
+    assert None not in response.json().values()
+
+
+def test_apply_discount_answers_the_agent(client: TestClient) -> None:
+    app.dependency_overrides[get_database] = lambda: D1Database(SqliteD1())
+    body = {"conversation_id": "conv_123", "favor_answer": ""}
+    response = client.post("/agent/discount", json=body, headers={"X-Tool-Secret": TOOL_SECRET})
+    assert response.status_code == 200
+    assert response.json()["need"] == "favor"
+
+
+def test_the_health_check_runs_real_sql() -> None:
+    assert asyncio.run(D1Database(SqliteD1()).is_reachable())

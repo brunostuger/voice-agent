@@ -1,0 +1,764 @@
+"""get_quote and apply_discount: the dispatcher's two price tools.
+
+get_quote, in order:
+1. If something the price needs is missing, tell the dispatcher the next question,
+   with no price. The questions come in the order a dispatcher asks them.
+2. Turn away what Bruno's Towing doesn't do (RVs, trailers, off-road vehicles) and
+   pass heavy work trucks to a person.
+3. Measure the drive with Google Routes, through any stops, with a deadline.
+4. Price it (pricing.py), remember it for apply_discount, and write the dispatcher's
+   price line in `message_for_agent`.
+
+apply_discount takes the one-time discount off the last price get_quote gave in
+this call. It never trusts a number from the agent: it reads the price it saved.
+
+Both tools take a few seconds on purpose. A price that comes back instantly sounds
+made up on the phone, and the discount "hold" is part of the sales step.
+"""
+
+import asyncio
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from towdemo.database import Database
+from towdemo.google import GoogleMaps, GoogleRefusedError, HttpError, Point
+from towdemo.models import (
+    ApplyDiscountAnswer,
+    ApplyDiscountRequest,
+    GetQuoteAnswer,
+    GetQuoteRequest,
+    Insurance,
+    Stop,
+)
+from towdemo.pricing import (
+    PRICES,
+    TOW_SERVICES,
+    Cents,
+    Job,
+    Service,
+    VehicleSize,
+    discount,
+    dollars,
+    price,
+)
+from towdemo.spoken import distance_words
+
+logger = logging.getLogger(__name__)
+
+LOS_ANGELES = ZoneInfo("America/Los_Angeles")
+
+ETA = "30 to 45 minutes"
+"""How soon a driver gets there. Must match the agent's {{eta}} value."""
+
+YARD = Point(34.0013, -118.2148)
+"""Bruno's Towing's made-up yard, in the industrial area south of downtown LA."""
+YARD_NAME = "our yard in Vernon"
+
+FUEL_GALLONS = 2
+
+# Rough boxes around Los Angeles County and California. A place outside them didn't
+# come from find_place (which checks the county exactly), so it gets looked up again.
+LA_COUNTY_BOX = (33.70, -118.95, 34.82, -117.64)
+CALIFORNIA_BOX = (32.53, -124.42, 42.01, -114.13)
+
+FAVOR = (
+    "Let me see what I can do for you on the price. Just a quick favor though: if you "
+    "still call around after this discount and another company matches our price, give "
+    "us a call back before you go with them. Alright?"
+)
+CALL_BACK_GOODBYE = (
+    "No problem at all. If you need us, just call us back at this number. Have a good one."
+)
+IN_THEIR_LANGUAGE = " The quoted lines are English examples: say them in the caller's language."
+
+DEMO_ONLY_NEW_JOBS = (
+    "Say: \"This demo line only books new jobs, so I can't change that booking here. "
+    "I can get you a price for a new tow, though.\" Don't use get_quote with change_of again."
+)
+
+
+@dataclass(frozen=True)
+class Timing:
+    price_seconds: float = 5.0
+    """A price takes at least this long, so it doesn't sound made up."""
+    question_seconds: float = 3.0
+    """"Not yet, ask this first" answers take at least this long."""
+    route_seconds: float = 8.0
+    """The longest the Google Routes lookup may take."""
+    discount_seconds: float = 15.0
+    """The discount hold: the caller hears silence, then good news."""
+    no_discount_seconds: float = 5.0
+
+
+# ---------------------------------------------------------------- get_quote
+
+
+async def get_quote(
+    request: GetQuoteRequest,
+    google: GoogleMaps,
+    database: Database,
+    timing: Timing | None = None,
+    now: datetime | None = None,
+) -> GetQuoteAnswer:
+    timing = timing or Timing()
+    started = time.monotonic()
+    answer, wait = await _quote(request, google, database, timing, now)
+    logger.info(
+        "get_quote reason=%s ok=%s need=%s price=%s ms=%d",
+        request.reason,
+        answer.ok,
+        answer.need,
+        answer.price,
+        (time.monotonic() - started) * 1000,
+    )
+    await _wait_until(started + wait)
+    if any(mark in answer.message_for_agent for mark in ('"', "“")):
+        answer.message_for_agent += IN_THEIR_LANGUAGE
+    return answer
+
+
+async def _quote(
+    request: GetQuoteRequest,
+    google: GoogleMaps,
+    database: Database,
+    timing: Timing,
+    now: datetime | None,
+) -> tuple[GetQuoteAnswer, float]:
+    """The answer, and the least number of seconds it should take."""
+    if request.change_of.strip():
+        return GetQuoteAnswer(ok=False, need="change", message_for_agent=DEMO_ONLY_NEW_JOBS), 0
+
+    job_number = request.job or 1
+    if request.what_if and request.conversation_id:
+        saved = await database.last_quote(request.conversation_id, job_number)
+        if saved:
+            request = _fill_from(saved.details, request)
+
+    nothing_known = not (request.pickup_lat or request.vehicle_make or request.vehicle_type)
+    blocked = (
+        refuse(request)
+        or missing_answer(request)
+        or vehicle_size_question(request)
+        or bad_places(request)
+    )
+    if blocked:
+        wait = 0.0 if nothing_known or blocked.decline else timing.question_seconds
+        return blocked, wait
+
+    points = _route_points(request)
+    try:
+        async with asyncio.timeout(timing.route_seconds):
+            meters = await google.driving_meters(points) if _is_tow(request) else 0
+    except TimeoutError:
+        logger.warning("get_quote: Google Routes was too slow")
+        return _slow_answer(), 0
+    except (GoogleRefusedError, HttpError) as error:
+        logger.warning("get_quote: Google Routes refused or failed: %s", error)
+        return _down_answer(), timing.question_seconds
+    if meters is None:
+        return _no_route_answer(), timing.question_seconds
+
+    when = scheduled_time(request.scheduled_at, now)
+    job = Job(
+        service=_service(request),
+        meters=meters,
+        size=vehicle_size(request),
+        accident=is_crash(request),
+        winching=bool(request.needs_winching),
+        no_neutral=request.goes_into_neutral == "no" and needs_neutral(request),
+        loaded=bool(request.is_loaded),
+        after_hours=after_hours(when or _now(now)),
+        storage_days=_storage_days(request),
+    )
+    quote = price(job)
+    discounted = bool(request.conversation_id) and await database.discount_given(
+        request.conversation_id
+    )
+    off = discount(quote.total) if discounted else None
+
+    if request.what_if:
+        return _what_if_answer(request, quote.total, off), timing.price_seconds
+
+    if request.conversation_id:
+        await database.save_quote(
+            request.conversation_id, job_number, _details(request), quote.total, off
+        )
+    return _price_answer(request, quote.total, quote.miles, off, when), timing.price_seconds
+
+
+# ---------------------------------------------------------------- what's missing
+
+
+VEHICLES_WE_DONT_TOW = {
+    "rv": "an RV or motorhome",
+    "trailer": "a trailer",
+    "container": "a container",
+    "offroad": "an off-road vehicle",
+}
+
+
+def refuse(request: GetQuoteRequest) -> GetQuoteAnswer | None:
+    """Bruno's Towing tows cars, SUVs, pickups, vans and motorcycles, nothing bigger."""
+    kind = request.vehicle_type.strip().lower()
+    if kind in VEHICLES_WE_DONT_TOW:
+        return GetQuoteAnswer(
+            ok=False,
+            decline=True,
+            message_for_agent=(
+                "Don't give a price. Say once, plainly: \"I'm sorry, we only work on cars, "
+                f"SUVs, pickups, vans and motorcycles, so we can't help with "
+                f"{VEHICLES_WE_DONT_TOW[kind]}.\" Then ask if there's anything else you "
+                "can help with."
+            ),
+        )
+    return None
+
+
+@dataclass(frozen=True)
+class Question:
+    need: str
+    words: str
+    hint: str = ""
+
+
+def missing(request: GetQuoteRequest) -> list[Question]:
+    """Everything get_quote still needs, in the order a dispatcher asks for it."""
+    questions: list[Question] = []
+    if not (request.pickup_lat and request.pickup_lng):
+        if request.pickup_address.strip() and request.pickup_address.lower() != "unknown":
+            questions.append(
+                Question("pickup", "", "look up the pickup with find_place and confirm it")
+            )
+        else:
+            questions.append(Question("pickup", "Where's the car right now?"))
+    crash = is_crash(request)
+    if (
+        crash
+        and request.full_coverage is None
+        and not request.crash_long_ago
+        and not request.what_if
+    ):
+        questions.append(Question("insurance", "Do you have full coverage insurance?"))
+    if _is_tow(request) and not _goes_to_yard(request) and not request.what_if:
+        if not request.dropoff_address.strip():
+            questions.append(Question("dropoff", "And where are we taking it?"))
+        elif not (request.dropoff_lat and request.dropoff_lng):
+            questions.append(
+                Question("dropoff", "", "look up the drop-off with find_place and confirm it")
+            )
+    kind = request.vehicle_type.strip().lower()
+    if kind == "motorcycle":
+        if not (request.vehicle_said or request.vehicle_make):
+            questions.append(Question("vehicle", "What kind of motorcycle is it?"))
+    elif not request.vehicle_make.strip() and not request.vehicle_model.strip():
+        questions.append(Question("vehicle", "What's the year, make and model of the vehicle?"))
+    elif not request.vehicle_model.strip():
+        make = request.vehicle_make.strip()
+        questions.append(Question("vehicle", f"And what model is the {make}?"))
+    elif not request.vehicle_year.strip():
+        questions.append(Question("year", "Do you know what year it is?", "a rough year is fine"))
+    if not request.vehicle_color.strip() and not request.what_if:
+        questions.append(Question("color", "And what color is it?"))
+    issue_known = request.vehicle_issue.strip() or request.issue_said.strip()
+    if request.reason == "Tow" and not crash and request.drivable != "yes" and not issue_known:
+        questions.append(Question("issue", "Can you tell me what's wrong with the vehicle?"))
+    if needs_neutral(request) and not request.goes_into_neutral and not request.what_if:
+        questions.append(Question("neutral", "Does it go into neutral, do you know?"))
+    if request.reason == "Tire Service" and request.has_usable_spare is None:
+        questions.append(Question("spare", "Do you have a spare tire in good shape?"))
+    return questions
+
+
+def missing_answer(request: GetQuoteRequest) -> GetQuoteAnswer | None:
+    questions = missing(request)
+    if not questions:
+        return None
+    steps = []
+    for number, question in enumerate(questions, start=1):
+        if question.words:
+            hint = f" ({question.hint})" if question.hint else ""
+            steps.append(f'{number}) ask "{question.words}"{hint}')
+        else:
+            steps.append(f"{number}) {question.hint}")
+    return GetQuoteAnswer(
+        ok=False,
+        need=questions[0].need,
+        message_for_agent=(
+            "Don't give a price yet and don't mention it. Still missing, in this order: "
+            + "; ".join(steps)
+            + ". One question per turn, skipping anything the caller already told you. "
+            "Don't use get_quote again until you have all of it."
+        ),
+    )
+
+
+def vehicle_size_question(request: GetQuoteRequest) -> GetQuoteAnswer | None:
+    """Pickups come in two sizes. A regular one costs a little more than a car; a
+    heavier work truck needs a bigger tow truck, so a person takes it from there."""
+    if not _is_tow(request) or not is_pickup(request):
+        return None
+    if request.weight_class is None or request.weight_class not in (2, 3):
+        return GetQuoteAnswer(
+            ok=False,
+            need="weight_class",
+            vehicle_question=True,
+            message_for_agent=(
+                "Don't give a price yet. Ask: \"Is it a regular pickup, or a heavier work "
+                'truck?" and "Is it carrying a load right now, like cargo or equipment?" '
+                "Then use get_quote again with weight_class (2 for a regular pickup, 3 for a "
+                "heavier work truck) and is_loaded."
+            ),
+        )
+    if request.weight_class == 3:
+        return GetQuoteAnswer(
+            ok=False,
+            transfer=True,
+            weight_class=3,
+            message_for_agent=(
+                "Don't give a price. Say: \"For a heavier work truck we send a bigger tow "
+                "truck, so I'll have our heavy-duty dispatcher call you right back with the "
+                'price." Then take their name and number to pass it on.'
+            ),
+        )
+    if request.is_loaded is None:
+        return GetQuoteAnswer(
+            ok=False,
+            need="loaded",
+            vehicle_question=True,
+            message_for_agent=(
+                "Don't give a price yet. Ask: \"Is it carrying a load right now, like cargo "
+                'or equipment?" Then use get_quote again with is_loaded.'
+            ),
+        )
+    return None
+
+
+def bad_places(request: GetQuoteRequest) -> GetQuoteAnswer | None:
+    """Every place must come from find_place. A point far outside the area didn't."""
+    checks = [("pickup", request.pickup_lat, request.pickup_lng, LA_COUNTY_BOX)]
+    if _is_tow(request) and not _goes_to_yard(request):
+        checks.append(("dropoff", request.dropoff_lat, request.dropoff_lng, CALIFORNIA_BOX))
+    checks += [("stop", stop.lat, stop.lng, CALIFORNIA_BOX) for stop in _stops(request)]
+    for role, lat, lng, box in checks:
+        if lat is None or lng is None or not _inside(lat, lng, box):
+            return GetQuoteAnswer(
+                ok=False,
+                need=role,
+                message_for_agent=(
+                    f"Don't give a price. That {role} didn't come from find_place. Look it "
+                    "up with find_place, confirm it with the caller, then use get_quote again "
+                    "with exactly the latitude and longitude it gives."
+                ),
+            )
+    return None
+
+
+# ---------------------------------------------------------------- the vehicle
+
+
+PICKUP_WORDS = {
+    "f150", "f250", "f350", "silverado", "sierra", "ram", "tundra", "tacoma", "titan",
+    "frontier", "colorado", "canyon", "ranger", "ridgeline", "gladiator", "maverick",
+    "cybertruck", "pickup",
+}  # fmt: skip
+VAN_WORDS = {
+    "transit", "sprinter", "promaster", "express", "savana", "econoline", "nv200", "nv2500",
+    "nv3500", "metris", "van",
+}  # fmt: skip
+ELECTRIC_MAKES = {"tesla", "rivian", "lucid", "polestar"}
+
+
+def _vehicle_words(request: GetQuoteRequest) -> set[str]:
+    said = f"{request.vehicle_make} {request.vehicle_model} {request.vehicle_said}"
+    return set(re.sub(r"[^a-z0-9 ]", "", said.lower().replace("-", "")).split())
+
+
+def is_pickup(request: GetQuoteRequest) -> bool:
+    words = _vehicle_words(request)
+    # "Santa Cruz" is Hyundai's pickup; "Cruz" alone is a Chevy car.
+    return bool(words & PICKUP_WORDS) or {"santa", "cruz"} <= words
+
+
+def vehicle_size(request: GetQuoteRequest) -> VehicleSize:
+    if request.vehicle_type.strip().lower() == "motorcycle":
+        return "motorcycle"
+    if is_pickup(request) or _vehicle_words(request) & VAN_WORDS:
+        return "pickup_or_van"
+    return "car"
+
+
+def is_crash(request: GetQuoteRequest) -> bool:
+    return request.reason == "Accident" or (request.reason == "Tow" and bool(request.accident))
+
+
+NO_NEUTRAL_NEEDED = {"damaged_tire_or_suspension", "no_key_for_vehicle", "car_accident"}
+
+
+def needs_neutral(request: GetQuoteRequest) -> bool:
+    """Only a tow of a car that doesn't drive, unless neutral can't matter: a tire
+    problem, no key, a crash, a motorcycle or an electric car."""
+    return (
+        request.reason == "Tow"
+        and not is_crash(request)
+        and request.drivable != "yes"
+        and request.vehicle_issue not in NO_NEUTRAL_NEEDED
+        and request.vehicle_type.strip().lower() != "motorcycle"
+        and not (_vehicle_words(request) & ELECTRIC_MAKES)
+    )
+
+
+# ---------------------------------------------------------------- time
+
+
+def scheduled_time(scheduled_at: str, now: datetime | None) -> datetime | None:
+    """A tow wanted later, like "2026-10-30T09:00", read as Los Angeles time.
+
+    Only a time from now to 60 days ahead counts; anything else is treated as "now".
+    """
+    if not scheduled_at.strip():
+        return None
+    try:
+        when = datetime.fromisoformat(scheduled_at.strip())
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=LOS_ANGELES)
+    current = _now(now)
+    if current <= when <= current + timedelta(days=60):
+        return when.astimezone(LOS_ANGELES)
+    return None
+
+
+def after_hours(moment: datetime) -> bool:
+    """Nights from 8 pm to 6 am, and all of Saturday and Sunday, Los Angeles time."""
+    local = moment.astimezone(LOS_ANGELES)
+    return local.weekday() >= 5 or local.hour >= 20 or local.hour < 6
+
+
+def say_when(moment: datetime) -> str:
+    """'Friday, October 30 at 9 AM' or 'at 9:30 AM'."""
+    local = moment.astimezone(LOS_ANGELES)
+    hour = local.hour % 12 or 12
+    minutes = f":{local.minute:02d}" if local.minute else ""
+    half = "AM" if local.hour < 12 else "PM"
+    return f"{local:%A}, {local:%B} {local.day} at {hour}{minutes} {half}"
+
+
+def _now(now: datetime | None) -> datetime:
+    return now or datetime.now(LOS_ANGELES)
+
+
+# ---------------------------------------------------------------- the answers
+
+
+def _price_answer(
+    request: GetQuoteRequest,
+    total: Cents,
+    miles: int,
+    off: Cents | None,
+    when: datetime | None,
+) -> GetQuoteAnswer:
+    said_price = dollars(total)
+    stops = _stops(request)
+    extras = ""
+    if stops:
+        extras += (
+            ", and that covers the stop"
+            if len(stops) == 1
+            else (f", and that covers all {len(stops)} stops")
+        )
+        extras += " on the way"
+    days = _storage_days(request)
+    if days:
+        extras += (
+            f", and that includes {days} {'day' if days == 1 else 'days'} of storage at "
+            f"our yard, at {dollars(PRICES.storage_per_day)} a day"
+        )
+    if request.reason == "Fuel Delivery":
+        extras += f", and that includes {FUEL_GALLONS} gallons of gas"
+    arrival = (
+        f"We'll have a driver there {say_when(when)}."
+        if when
+        else f"I can have a driver there in about {ETA}."
+    )
+
+    answer = GetQuoteAnswer(
+        ok=True,
+        message_for_agent="",
+        price=whole_dollars(total),
+        price_text=said_price,
+        price_cents=total,
+        trip_distance=distance_words(miles) if miles else None,
+        weight_class=request.weight_class,
+        pickup_address=request.pickup_address,
+        dropoff_address=_dropoff_name(request) if _is_tow(request) else None,
+        stops=[stop.address for stop in stops] or None,
+        fuel_gallons=FUEL_GALLONS if request.reason == "Fuel Delivery" else None,
+    )
+
+    if _insurance_pays(request):
+        answer.insurance = Insurance(customer_pays=0, bill_insurance=whole_dollars(total))
+        answer.message_for_agent = (
+            "Don't say a price: their insurance pays. Say: \"Good news, with full coverage "
+            "we take it to our yard and bill your insurance directly, so there's nothing for "
+            f'you to pay today. {arrival}" and straight on: "Would you like me to get a '
+            'driver out there?" If they want it taken somewhere else instead, use get_quote '
+            "again with own_dropoff_anyway true and their place as the drop-off."
+        )
+        return answer
+
+    if off is not None:
+        answer.new_price = whole_dollars(total - off)
+        line = (
+            f"So with that it comes out to {said_price}, and with the same discount, "
+            f"{dollars(total - off)}{extras}. {arrival}"
+        )
+    else:
+        line = f"So it's going to be {said_price}{extras}. {arrival}"
+    own_place = ""
+    if request.own_dropoff_anyway and is_crash(request):
+        own_place = (
+            " If they ask about insurance: they pay us, and their insurance can pay them "
+            "back with our receipt."
+        )
+    answer.message_for_agent = (
+        f'Say: "{line}" and straight on: "Would you like me to get this going for you?" '
+        "If they push back on the price, ask your favor first (the discount step). If they "
+        f'say no or want to think about it, say inside end_call: "{CALL_BACK_GOODBYE}"' + own_place
+    )
+    return answer
+
+
+def _what_if_answer(request: GetQuoteRequest, total: Cents, off: Cents | None) -> GetQuoteAnswer:
+    if off is not None:
+        line = f"So that one would be {dollars(total)}, and with the same discount, " + dollars(
+            total - off
+        )
+    else:
+        line = f"So that one would be {dollars(total)}"
+    return GetQuoteAnswer(
+        ok=True,
+        what_if=True,
+        price=whole_dollars(total),
+        price_text=dollars(total),
+        price_cents=total,
+        new_price=whole_dollars(total - off) if off is not None else None,
+        message_for_agent=(
+            f'Say: "{line}. Which one are we going with?" Nothing about their job changed. '
+            "If they switch, use get_quote again with the new details and without what_if."
+        ),
+    )
+
+
+def _slow_answer() -> GetQuoteAnswer:
+    return GetQuoteAnswer(
+        ok=False,
+        slow=True,
+        message_for_agent=(
+            'Say: "Almost there, one more second." and use get_quote again with the same '
+            "details. If it's slow a second time, offer to have a dispatcher call them back "
+            "with the price."
+        ),
+    )
+
+
+def _down_answer() -> GetQuoteAnswer:
+    return GetQuoteAnswer(
+        ok=False,
+        lookup_down=True,
+        message_for_agent=(
+            "Don't give a price. Say: \"I'm sorry, our pricing system isn't answering right "
+            'now. Can I have a dispatcher call you right back with the price?"'
+        ),
+    )
+
+
+def _no_route_answer() -> GetQuoteAnswer:
+    return GetQuoteAnswer(
+        ok=False,
+        need="route",
+        message_for_agent=(
+            "Don't give a price. I couldn't measure the drive between those places. Confirm "
+            "both addresses with the caller and look up whichever one is wrong with find_place."
+        ),
+    )
+
+
+# ---------------------------------------------------------------- small helpers
+
+
+def whole_dollars(cents: Cents) -> int:
+    """The agent's answer fields are whole dollars, as its tool settings expect. Every price here
+    is whole dollars (the random-trip tests check it), so nothing is ever rounded away."""
+    dollars_part, rest = divmod(cents, 100)
+    if rest:
+        raise ValueError(f"{cents} cents is not a whole number of dollars")
+    return dollars_part
+
+
+def _is_tow(request: GetQuoteRequest) -> bool:
+    return request.reason in TOW_SERVICES
+
+
+def _service(request: GetQuoteRequest) -> Service:
+    return "Accident" if is_crash(request) else request.reason
+
+
+def _insurance_pays(request: GetQuoteRequest) -> bool:
+    return (
+        is_crash(request)
+        and bool(request.full_coverage)
+        and not request.crash_long_ago
+        and not request.own_dropoff_anyway
+    )
+
+
+def _goes_to_yard(request: GetQuoteRequest) -> bool:
+    return bool(request.dropoff_is_our_yard) or _insurance_pays(request)
+
+
+def _dropoff_name(request: GetQuoteRequest) -> str:
+    return YARD_NAME if _goes_to_yard(request) else request.dropoff_address
+
+
+def _storage_days(request: GetQuoteRequest) -> int:
+    if not (_is_tow(request) and request.dropoff_is_our_yard):
+        return 0
+    return max(1, min(request.storage_days or 1, 60))
+
+
+def _stops(request: GetQuoteRequest) -> list[Stop]:
+    return list(request.stops or [])[:5] if _is_tow(request) else []
+
+
+def _route_points(request: GetQuoteRequest) -> list[Point]:
+    pickup = Point(request.pickup_lat or 0.0, request.pickup_lng or 0.0)
+    if not _is_tow(request):
+        return [pickup, pickup]
+    stops = [Point(stop.lat or 0.0, stop.lng or 0.0) for stop in _stops(request)]
+    if _goes_to_yard(request):
+        end = YARD
+    else:
+        end = Point(request.dropoff_lat or 0.0, request.dropoff_lng or 0.0)
+    return [pickup, *stops, end]
+
+
+def _inside(lat: float, lng: float, box: tuple[float, float, float, float]) -> bool:
+    south, west, north, east = box
+    return south <= lat <= north and west <= lng <= east
+
+
+def _details(request: GetQuoteRequest) -> str:
+    """What get_quote was asked, without the conversation so far (it can be long)."""
+    return request.model_dump_json(exclude={"said_so_far", "what_if"}, exclude_none=True)
+
+
+def _fill_from(saved_details: str, request: GetQuoteRequest) -> GetQuoteRequest:
+    """A what-if sends only what changes. Everything else comes from the saved job."""
+    saved = json.loads(saved_details)
+    sent = request.model_dump(exclude_unset=True, exclude_none=True)
+    changed = {name: value for name, value in sent.items() if value != ""}
+    # A new place without its own coordinates must not keep the old place's ones.
+    for place in ("pickup", "dropoff"):
+        new_address = changed.get(f"{place}_address")
+        if new_address and new_address != saved.get(f"{place}_address"):
+            saved.pop(f"{place}_lat", None)
+            saved.pop(f"{place}_lng", None)
+    return GetQuoteRequest.model_validate({**saved, **changed})
+
+
+async def _wait_until(moment: float) -> None:
+    remaining = moment - time.monotonic()
+    if remaining > 0:
+        await asyncio.sleep(remaining)
+
+
+# ---------------------------------------------------------------- apply_discount
+
+
+async def apply_discount(
+    request: ApplyDiscountRequest, database: Database, timing: Timing | None = None
+) -> ApplyDiscountAnswer:
+    timing = timing or Timing()
+    started = time.monotonic()
+    answer, wait = await _discount(request, database, timing)
+    logger.info(
+        "apply_discount ok=%s need=%s off=%s", answer.ok, answer.need, answer.discount_amount
+    )
+    await _wait_until(started + wait)
+    return answer
+
+
+async def _discount(
+    request: ApplyDiscountRequest, database: Database, timing: Timing
+) -> tuple[ApplyDiscountAnswer, float]:
+    if not request.favor_answer.strip():
+        return ApplyDiscountAnswer(
+            ok=False,
+            need="favor",
+            message_for_agent=(
+                "Nothing came off yet. First ask your favor as its own reply, with no tool, "
+                f'and wait for their answer: "{FAVOR}" Then use apply_discount again with '
+                "what they answered in favor_answer."
+            ),
+        ), 0
+    saved = (
+        await database.last_quote(request.conversation_id, request.job or 1)
+        if request.conversation_id
+        else None
+    )
+    if saved is None:
+        return ApplyDiscountAnswer(
+            ok=False,
+            need="quote",
+            message_for_agent="There's no price to discount yet. Get a price with get_quote first.",
+        ), 0
+
+    first = saved.price_cents
+    if saved.discount_cents is not None:
+        off = saved.discount_cents
+        return _discount_answer(first, off, already=True), timing.no_discount_seconds
+
+    off = discount(first)
+    job = request.job or 1
+    if off > 0 and await database.give_discount(request.conversation_id, job, off):
+        return _discount_answer(first, off, already=False), timing.discount_seconds
+    # Two requests at once (a retry): the other one just gave it, so say the same numbers.
+    again = await database.last_quote(request.conversation_id, job)
+    if again and again.discount_cents is not None and again.price_cents == first:
+        return _discount_answer(first, again.discount_cents, already=False), timing.discount_seconds
+    return ApplyDiscountAnswer(
+        ok=True,
+        discount=False,
+        first_price=whole_dollars(first),
+        new_price=whole_dollars(first),
+        message_for_agent=(
+            'First say "Hey, you still there?" and wait for them. Then say: "Thanks for '
+            f"holding. That's the best price I can do on this one, {dollars(first)}. "
+            'Would you like me to dispatch a driver?" Never say "good news" here.'
+        ),
+    ), timing.no_discount_seconds
+
+
+def _discount_answer(first: Cents, off: Cents, already: bool) -> ApplyDiscountAnswer:
+    line = (
+        f"Good news. I was able to take off {dollars(off)}, so that brings it from "
+        f"{dollars(first)} down to {dollars(first - off)}. Would you like me to dispatch a driver?"
+    )
+    note = " This price was already discounted once; it can't go lower." if already else ""
+    return ApplyDiscountAnswer(
+        ok=True,
+        discount=True,
+        first_price=whole_dollars(first),
+        new_price=whole_dollars(first - off),
+        discount_amount=whole_dollars(off),
+        message_for_agent=(
+            'First say "Hey, you still there?" (with their name if you have it) and wait for '
+            f'them. Then say: "{line}"{note}{IN_THEIR_LANGUAGE}'
+        ),
+    )
