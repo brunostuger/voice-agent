@@ -18,13 +18,18 @@ from towdemo.database import D1Database, Database
 from towdemo.google import GoogleMaps
 from towdemo.models import (
     AfterCallEvent,
+    ApplyDiscountAnswer,
+    ApplyDiscountRequest,
     FindPlaceAnswer,
     FindPlaceRequest,
+    GetQuoteAnswer,
+    GetQuoteRequest,
     Health,
     Hello,
     Received,
 )
 from towdemo.places import find_place
+from towdemo.quotes import apply_discount, get_quote
 from towdemo.signatures import InvalidSignatureError, verify_elevenlabs_signature
 
 logger = logging.getLogger(__name__)
@@ -138,3 +143,23 @@ async def after_call(request: Request, env: Env) -> Received:
 async def agent_find_place(request: FindPlaceRequest, google: Google) -> FindPlaceAnswer:
     """The agent's find_place tool: turns what the caller said into a checked place."""
     return await find_place(request, google)
+
+
+@app.post(
+    "/agent/quote",
+    dependencies=[Depends(check_tool_secret)],
+    response_model_exclude_none=True,
+)
+async def agent_get_quote(request: GetQuoteRequest, google: Google, database: Db) -> GetQuoteAnswer:
+    """The agent's get_quote tool: the price, or the next question to ask first."""
+    return await get_quote(request, google, database)
+
+
+@app.post(
+    "/agent/discount",
+    dependencies=[Depends(check_tool_secret)],
+    response_model_exclude_none=True,
+)
+async def agent_apply_discount(request: ApplyDiscountRequest, database: Db) -> ApplyDiscountAnswer:
+    """The agent's apply_discount tool: the one-time discount on this call's last price."""
+    return await apply_discount(request, database)
