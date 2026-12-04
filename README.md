@@ -36,7 +36,7 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 | File or folder | What it is |
 |---|---|
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app. |
-| `src/towdemo/` | The app itself, in plain Python: the web routes, the signature check and the database. |
+| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the signature check and the database. |
 | `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
 | `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, database, limits and the names of its secrets. |
