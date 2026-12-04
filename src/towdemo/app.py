@@ -1,20 +1,30 @@
 """The web routes of the demo backend (FastAPI).
 
-Cloudflare hands every request to `app` (see src/entry.py). Secrets and the
-database come in through `get_env` and `get_database`, so the tests can swap
-them for fakes.
+Cloudflare hands every request to `app` (see src/entry.py). Secrets, the
+database and Google come in through `get_env`, `get_database` and `get_google`,
+so the tests can swap them for fakes.
 """
 
+import hmac
 import logging
 import platform
 import time
 from typing import Annotated, Any, Protocol, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import ValidationError
 
 from towdemo.database import D1Database, Database
-from towdemo.models import AfterCallEvent, Health, Hello, Received
+from towdemo.google import GoogleMaps
+from towdemo.models import (
+    AfterCallEvent,
+    FindPlaceAnswer,
+    FindPlaceRequest,
+    Health,
+    Hello,
+    Received,
+)
+from towdemo.places import find_place
 from towdemo.signatures import InvalidSignatureError, verify_elevenlabs_signature
 
 logger = logging.getLogger(__name__)
@@ -26,6 +36,8 @@ class WorkerEnv(Protocol):
     """What Cloudflare hands the Worker on every request: its secrets and services."""
 
     ELEVENLABS_WEBHOOK_SECRET: str
+    AGENT_TOOL_SECRET: str
+    GOOGLE_MAPS_API_KEY: str
     DB: Any
 
 
@@ -37,8 +49,32 @@ def get_database(env: Annotated[WorkerEnv, Depends(get_env)]) -> Database:
     return D1Database(env.DB)
 
 
+def get_google(env: Annotated[WorkerEnv, Depends(get_env)]) -> GoogleMaps:
+    # Imported here because Cloudflare's fetch only exists on Cloudflare, not in the tests.
+    from towdemo.workers_fetch import WorkersHttpClient
+
+    return GoogleMaps(WorkersHttpClient(), getattr(env, "GOOGLE_MAPS_API_KEY", ""))
+
+
+def check_tool_secret(
+    env: Annotated[WorkerEnv, Depends(get_env)],
+    x_tool_secret: Annotated[str, Header()] = "",
+) -> None:
+    """Only the voice agent may use its tools: every request must carry the shared secret.
+
+    With no secret set on the server, every request is turned away (locked by default).
+    """
+    secret = getattr(env, "AGENT_TOOL_SECRET", "")
+    if not secret:
+        logger.error("AGENT_TOOL_SECRET is not set, so the agent's tools are locked")
+        raise HTTPException(status_code=503, detail="Tools are not set up")
+    if not hmac.compare_digest(x_tool_secret.encode(), secret.encode()):
+        raise HTTPException(status_code=401, detail="Missing or wrong tool secret")
+
+
 Env = Annotated[WorkerEnv, Depends(get_env)]
 Db = Annotated[Database, Depends(get_database)]
+Google = Annotated[GoogleMaps, Depends(get_google)]
 
 
 @app.get("/")
@@ -92,3 +128,13 @@ async def after_call(request: Request, env: Env) -> Received:
         event.data.agent_id,
     )
     return Received()
+
+
+@app.post(
+    "/agent/find-place",
+    dependencies=[Depends(check_tool_secret)],
+    response_model_exclude_none=True,
+)
+async def agent_find_place(request: FindPlaceRequest, google: Google) -> FindPlaceAnswer:
+    """The agent's find_place tool: turns what the caller said into a checked place."""
+    return await find_place(request, google)
