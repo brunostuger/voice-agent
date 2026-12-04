@@ -36,7 +36,7 @@ The first one prints a $135 tow: $95 for the first 5 miles, then 8 more miles at
 - **The discount can't be given twice.** The last price of each call is saved in the database. One SQL statement checks and marks the discount at the same time, so even two requests arriving together get it only once.
 - **The agent never does the math.** The discount comes off the price the backend saved, never a number the agent sends.
 
-## How find_place stays fast
+## How the tools stay fast
 
 The agent waits at most 20 seconds for a tool. Google usually answers in under half a second, but not always, so:
 
