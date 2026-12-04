@@ -91,8 +91,9 @@ DEMO_ONLY_NEW_JOBS = (
 class Timing:
     price_seconds: float = 5.0
     """A price takes at least this long, so it doesn't sound made up."""
-    question_seconds: float = 3.0
-    """"Not yet, ask this first" answers take at least this long."""
+    problem_seconds: float = 3.0
+    """An answer that something went wrong (no route, pricing down) takes at least this long.
+    A "not yet, ask this first" answer comes back at once."""
     route_seconds: float = 8.0
     """The longest the Google Routes lookup may take."""
     tool_seconds: float = 14.0
@@ -122,7 +123,7 @@ async def get_quote(
     except Exception:
         # A database or lookup failure must still give the dispatcher her next words.
         logger.exception("get_quote failed")
-        answer, wait = _down_answer(), timing.question_seconds
+        answer, wait = _down_answer(), timing.problem_seconds
     logger.info(
         "get_quote reason=%s ok=%s need=%s price=%s ms=%d",
         request.reason,
@@ -154,7 +155,6 @@ async def _quote(
         if saved:
             request = _fill_from(saved.details, request)
 
-    nothing_known = not (request.pickup_lat or request.vehicle_make or request.vehicle_type)
     blocked = (
         refuse(request)
         or too_heavy(request)
@@ -164,8 +164,9 @@ async def _quote(
         or bad_places(request)
     )
     if blocked:
-        wait = 0.0 if nothing_known or blocked.decline else timing.question_seconds
-        return blocked, wait
+        # No wait: the agent comes back after every answer, and the caller would hear
+        # the silence each time.
+        return blocked, 0.0
 
     points = _route_points(request)
     try:
@@ -176,12 +177,12 @@ async def _quote(
         return _slow_answer(), 0
     except (GoogleRefusedError, HttpError) as error:
         logger.warning("get_quote: Google Routes refused or failed: %s", error)
-        return _down_answer(), timing.question_seconds
+        return _down_answer(), timing.problem_seconds
     except Exception:
         logger.exception("get_quote: the Google Routes lookup failed")
-        return _down_answer(), timing.question_seconds
+        return _down_answer(), timing.problem_seconds
     if meters is None:
-        return _no_route_answer(), timing.question_seconds
+        return _no_route_answer(), timing.problem_seconds
 
     when = scheduled_time(request.scheduled_at, now)
     job = Job(
@@ -298,25 +299,31 @@ def missing(request: GetQuoteRequest) -> list[Question]:
 
 
 def missing_answer(request: GetQuoteRequest) -> GetQuoteAnswer | None:
+    """Only the first missing thing, never the whole list.
+
+    The agent asks its own questions and uses get_quote once it has everything; this
+    answer is the safety net for when it comes too early. Given a list here, it worked
+    down the list and asked again for things the caller had already said. With one
+    thing at a time, the next answer is worked out from what it filled in, so anything
+    already said is skipped in code.
+    """
     questions = missing(request)
     if not questions:
         return None
-    steps = []
-    for number, question in enumerate(questions, start=1):
-        if question.words:
-            hint = f" ({question.hint})" if question.hint else ""
-            steps.append(f'{number}) ask "{question.words}"{hint}')
-        else:
-            steps.append(f"{number}) {question.hint}")
+    first = questions[0]
+    if first.words:
+        hint = f" ({first.hint})" if first.hint else ""
+        step = (
+            f'Still missing: "{first.words}"{hint}. If the caller already told you that, '
+            "never ask it again: use get_quote again right away with their answer filled in. "
+            "If not, ask only that, and after their answer use get_quote again with it added."
+        )
+    else:
+        step = f"First {first.hint}, then use get_quote again."
     return GetQuoteAnswer(
         ok=False,
-        need=questions[0].need,
-        message_for_agent=(
-            "Don't give a price yet and don't mention it. Still missing, in this order: "
-            + "; ".join(steps)
-            + ". One question per turn, skipping anything the caller already told you. "
-            "Don't use get_quote again until you have all of it."
-        ),
+        need=first.need,
+        message_for_agent="Don't give a price yet and don't mention it. " + step,
     )
 
 

@@ -39,7 +39,7 @@ GRIFFITH = {"address": "Griffith Observatory", "lat": 34.1184341, "lng": -118.30
 HOLLYWOOD_BLVD = {"address": "6801 Hollywood Boulevard", "lat": 34.1024501, "lng": -118.3399853}
 PASADENA = {"address": "Pasadena", "lat": 34.1476527, "lng": -118.144302}
 
-NO_WAITING = Timing(price_seconds=0, question_seconds=0, discount_seconds=0, no_discount_seconds=0)
+NO_WAITING = Timing(price_seconds=0, problem_seconds=0, discount_seconds=0, no_discount_seconds=0)
 WEDNESDAY_10_AM = datetime(2026, 12, 2, 10, 0, tzinfo=LOS_ANGELES)
 WEDNESDAY_10_PM = datetime(2026, 12, 2, 22, 0, tzinfo=LOS_ANGELES)
 
@@ -169,7 +169,17 @@ def test_times_are_said_like_a_person_would() -> None:
 # ---------------------------------------------------------------- what's missing
 
 
-async def test_with_only_a_pickup_it_lists_the_questions_in_order() -> None:
+QUESTIONS = {
+    "dropoff": "And where are we taking it?",
+    "vehicle": "What's the year, make and model",
+    "color": "And what color is it?",
+    "issue": "what's wrong with the vehicle?",
+    "neutral": "Does it go into neutral",
+}
+
+
+async def test_with_only_a_pickup_it_asks_only_the_first_question() -> None:
+    # A list made the agent work down it and ask again for things the caller already said.
     request = GetQuoteRequest(
         reason="Tow",
         pickup_address="Dodger Stadium",
@@ -182,16 +192,44 @@ async def test_with_only_a_pickup_it_lists_the_questions_in_order() -> None:
     assert answer.need == "dropoff"
     message = answer.message_for_agent
     assert message.startswith("Don't give a price yet")
-    order = [
-        "And where are we taking it?",
-        "What's the year, make and model",
-        "And what color is it?",
-        "what's wrong with the vehicle?",
-        "Does it go into neutral",
+    assert QUESTIONS["dropoff"] in message
+    for need, question in QUESTIONS.items():
+        if need != "dropoff":
+            assert question not in message
+    assert "use get_quote again" in message
+
+
+async def test_each_answer_moves_to_the_next_question_and_skips_what_was_said() -> None:
+    # The agent comes back after every answer; what it filled in is never asked again.
+    steps = [
+        ({"vehicle_make": None, "vehicle_model": None, "vehicle_year": None}, "vehicle"),
+        ({"vehicle_color": None}, "color"),
+        ({"vehicle_issue": None}, "issue"),
+        ({"goes_into_neutral": None}, "neutral"),
     ]
-    assert [message.index(question) for question in order] == sorted(
-        message.index(question) for question in order
-    )
+    desk = Desk()
+    for number, (_, need) in enumerate(steps):
+        still_missing: dict[str, Any] = {}
+        for fields, _ in steps[number:]:
+            still_missing.update(fields)
+        answer = await desk.quote(tow(**still_missing))
+        assert answer.need == need
+        assert QUESTIONS[need] in answer.message_for_agent
+        others = [question for other, question in QUESTIONS.items() if other != need]
+        assert not any(question in answer.message_for_agent for question in others)
+    # A caller who said the car and the problem in one go is only asked what's left.
+    said_it_all = await desk.quote(tow(vehicle_color=None, goes_into_neutral=None))
+    assert said_it_all.need == "color"
+    assert QUESTIONS["vehicle"] not in said_it_all.message_for_agent
+
+
+async def test_a_question_comes_back_at_once() -> None:
+    # The agent calls get_quote after every answer, so a question must not add silence.
+    slow = Timing(price_seconds=0, problem_seconds=5, discount_seconds=0, no_discount_seconds=0)
+    started = time.monotonic()
+    answer = await Desk().quote(tow(vehicle_color=None), slow)
+    assert answer.need == "color"
+    assert time.monotonic() - started < 1
 
 
 async def test_without_a_pickup_it_asks_where_the_car_is() -> None:
@@ -295,8 +333,10 @@ async def test_after_a_crash_insurance_comes_before_the_drop_off() -> None:
     request = tow(reason="Accident", dropoff_address=None, dropoff_lat=None, dropoff_lng=None)
     answer = await Desk().quote(request)
     assert answer.need == "insurance"
-    message = answer.message_for_agent
-    assert message.index("full coverage") < message.index("where are we taking it")
+    assert "full coverage" in answer.message_for_agent
+    assert "where are we taking it" not in answer.message_for_agent  # one question at a time
+    no_coverage = await Desk().quote(request.model_copy(update={"full_coverage": False}))
+    assert no_coverage.need == "dropoff"
 
 
 async def test_with_full_coverage_the_insurance_pays_and_no_price_is_said() -> None:
@@ -624,7 +664,7 @@ class HangingDatabase:
 
 async def test_a_database_that_never_answers_cannot_keep_the_caller_waiting() -> None:
     desk = Desk()
-    quick = Timing(price_seconds=0, question_seconds=0, tool_seconds=0.05, database_seconds=0.05)
+    quick = Timing(price_seconds=0, problem_seconds=0, tool_seconds=0.05, database_seconds=0.05)
     answer = await get_quote(tow(), desk.google, HangingDatabase(), quick, desk.now)
     assert answer.lookup_down is True
     request = ApplyDiscountRequest(conversation_id="conv_test", favor_answer="sure")

@@ -445,20 +445,23 @@ async def _wait_until(moment: float) -> None:
 
 # ---------------------------------------------------------------- the dispatcher's next words
 
+# No list of questions here: given a list, the agent worked down it and asked again for
+# things the caller had already said. Its script says what to ask and in what order.
+NEXT_DETAIL = (
+    "go on to the next detail you don't have yet. Anything the caller already said, "
+    "anywhere in the call (their first sentence too), is answered: never ask it again. "
+    "When nothing is missing, use get_quote."
+)
+
 NEXT_STEP = {
     "pickup": (
         "After their yes: only a Tow or an Accident has a drop-off. If they already said "
         "where it's going, look that up now with find_place (role dropoff, near_lat and "
         "near_lng from this place), with a short line in the same reply. If they haven't, "
         'your next question is where it\'s going, like "And where are we taking it?". '
-        "Any other service has no drop-off: ask for the year, make and model next, unless "
-        "they already said it."
+        "Any other service has no drop-off: " + NEXT_DETAIL
     ),
-    "dropoff": (
-        "After their yes: ask for what they haven't told you yet, one thing per turn: the "
-        "year, make and model, the color, and for a Tow what's wrong and whether it goes "
-        "into neutral. get_quote only after all of that."
-    ),
+    "dropoff": "After their yes: " + NEXT_DETAIL,
     "stop": (
         "After their yes: keep this stop, in order, for get_quote and save_call_details. "
         "Then look up the final drop-off (role dropoff) if it isn't looked up yet, or ask "

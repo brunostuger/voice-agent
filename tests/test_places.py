@@ -187,6 +187,21 @@ def test_pickup_and_drop_off_said_together_are_looked_up_together() -> None:
     assert "Are both of those correct?" in answer.message_for_agent
 
 
+QUESTION_WORDS = ("year", "make and model", "color", "neutral", "what's wrong")
+
+
+def test_a_confirmed_place_never_lists_the_questions_to_ask_next() -> None:
+    # A list here made the agent ask again for things the caller had already said.
+    both, _ = ask("pickup", "Dodger Stadium", dropoff_query="Santa Monica Pier")
+    one, _ = ask("dropoff", "Santa Monica Pier", **NEAR_GRIFFITH)
+    nearest, _ = ask("dropoff", "auto repair shop", nearest=True, **NEAR_GRIFFITH)
+    pickup, _ = ask("pickup", "Griffith Observatory")
+    for answer in (both, one, nearest, pickup):
+        assert "go on to the next detail you don't have yet" in answer.message_for_agent
+        assert "never ask it again" in answer.message_for_agent
+        assert not any(word in answer.message_for_agent for word in QUESTION_WORDS)
+
+
 # ---------------------------------------------------------------- deadlines (asyncio)
 
 
