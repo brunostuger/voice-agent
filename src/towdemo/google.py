@@ -24,7 +24,7 @@ GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
 # Only the total distance. No traffic, and at most 10 stops on the way, keeps every
-# route in Google's cheapest "Essentials" price level.
+# route in Google's cheapest "Essentials" price level. (get_quote sends at most 5.)
 ROUTE_FIELD_MASK = "routes.distanceMeters"
 MAX_STOPS = 10
 
@@ -198,10 +198,11 @@ def clean_text(text: object, longest: int = 100) -> str:
     """Text from Google, made safe to put in the agent's instructions.
 
     Business owners write their own names on Google Maps, so a name could hold quote
-    marks, line breaks or a whole sentence meant for the agent. Quote marks, brackets
-    and control characters go, spaces are tidied, and the length is capped.
+    marks, line breaks or a whole sentence meant for the agent. Only letters, digits,
+    spaces and the marks names and addresses use (& , . # ( ) / - and both kinds of
+    apostrophe, as in Denny's) are kept, spaces are tidied, and the length is capped.
     """
-    kept = re.sub(r"[\x00-\x1f\x7f\"\u201c\u201d\u00ab\u00bb`<>{}\[\]\\]", " ", str(text))
+    kept = re.sub(r"[^\w\s&'\u2019,.#()/-]", " ", str(text))
     return " ".join(kept.split())[:longest].strip()
 
 

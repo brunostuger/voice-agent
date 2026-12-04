@@ -158,10 +158,10 @@ async def _quote(
     blocked = (
         refuse(request)
         or too_heavy(request)
+        or on_an_island(request)
         or missing_answer(request)
         or vehicle_size_question(request)
         or bad_places(request)
-        or on_an_island(request)
     )
     if blocked:
         wait = 0.0 if nothing_known or blocked.decline else timing.question_seconds
@@ -417,13 +417,15 @@ PICKUP_WORDS = {
 }  # fmt: skip
 VAN_WORDS = {
     "transit", "sprinter", "promaster", "express", "savana", "econoline", "nv200", "nv2500",
-    "nv3500", "metris", "van",
+    "nv3500", "metris", "van", "bus",
 }  # fmt: skip
+"""Vans, and a VW bus (any other bus goes to a person, see HEAVY_WORDS)."""
 ELECTRIC_MAKES = {"tesla", "rivian", "lucid", "polestar"}
 HEAVY_WORDS = {
     "f450", "f550", "f650", "f750", "npr", "nqr", "nrr", "hino", "freightliner", "kenworth",
     "peterbilt", "mack", "semi", "semitruck", "18wheeler", "bigrig", "tractor", "boxtruck", "e450",
-    "bus", "schoolbus", "shuttlebus",
+    "bus", "schoolbus", "shuttlebus", "uhaul", "movingtruck", "dumptruck", "ram4500", "ram5500",
+    "4500hd", "5500hd", "6500hd",
 }  # fmt: skip
 """Trucks too heavy for our tow trucks: a person takes these, like a heavier work truck."""
 VOLKSWAGEN = {"vw", "volkswagen"}
@@ -432,11 +434,14 @@ VOLKSWAGEN = {"vw", "volkswagen"}
 
 def _vehicle_words(request: GetQuoteRequest) -> set[str]:
     """The words said about the vehicle, plus each pair joined, so "F 450" and
-    "box truck" match "f450" and "boxtruck"."""
-    said = (
-        f"{request.vehicle_make} {request.vehicle_model} {request.vehicle_said} "
-        f"{request.vehicle_type}"
+    "box truck" match "f450" and "boxtruck".
+
+    What the caller said in their own words counts only when there's no make or model:
+    in a crash call it often describes the other car ("a bus rear-ended it")."""
+    own_words = (
+        "" if (request.vehicle_make or request.vehicle_model).strip() else request.vehicle_said
     )
+    said = f"{request.vehicle_make} {request.vehicle_model} {own_words} {request.vehicle_type}"
     words = re.sub(r"[^a-z0-9 ]", "", said.lower().replace("-", "")).split()
     return set(words) | {first + second for first, second in pairwise(words)}
 
