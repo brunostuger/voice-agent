@@ -196,11 +196,13 @@ async def test_with_only_a_pickup_it_asks_only_the_first_question() -> None:
     for need, question in QUESTIONS.items():
         if need != "dropoff":
             assert question not in message
-    assert "use get_quote again" in message
+    # A place is looked up and confirmed first, never sent straight to get_quote.
+    assert "find_place (role dropoff, with near_lat and near_lng from the pickup)" in message
+    assert "use get_quote again right away" not in message
 
 
 async def test_each_answer_moves_to_the_next_question_and_skips_what_was_said() -> None:
-    # The agent comes back after every answer; what it filled in is never asked again.
+    # Each time the agent comes back, what it filled in is never asked again.
     steps = [
         ({"vehicle_make": None, "vehicle_model": None, "vehicle_year": None}, "vehicle"),
         ({"vehicle_color": None}, "color"),
@@ -224,12 +226,107 @@ async def test_each_answer_moves_to_the_next_question_and_skips_what_was_said() 
 
 
 async def test_a_question_comes_back_at_once() -> None:
-    # The agent calls get_quote after every answer, so a question must not add silence.
+    # When the agent asks for a price too early, it comes back after each answer,
+    # so a question must not add silence.
     slow = Timing(price_seconds=0, problem_seconds=5, discount_seconds=0, no_discount_seconds=0)
     started = time.monotonic()
     answer = await Desk().quote(tow(vehicle_color=None), slow)
     assert answer.need == "color"
     assert time.monotonic() - started < 1
+
+
+DONT_KNOW = [
+    # (what's left out, the question asked, what the agent sends for "I don't know")
+    ({"vehicle_make": None, "vehicle_model": None, "vehicle_year": None}, "vehicle",
+     {"vehicle_year": "unknown", "vehicle_make": "unknown", "vehicle_model": "unknown"}),
+    ({"vehicle_model": None}, "vehicle", {"vehicle_model": "unknown"}),
+    ({"vehicle_year": None}, "year", {"vehicle_year": "unknown"}),
+    ({"vehicle_color": None}, "color", {"vehicle_color": "unknown"}),
+    ({"vehicle_issue": None}, "issue", {"vehicle_issue": "unknown"}),
+    ({"goes_into_neutral": None}, "neutral", {"goes_into_neutral": "not_sure"}),
+    ({"reason": "Accident"}, "insurance", {"full_coverage": False}),
+    ({"reason": "Tire Service"}, "spare", {"has_usable_spare": False}),
+    ({"vehicle_type": "motorcycle", "vehicle_make": None, "vehicle_model": None}, "vehicle",
+     {"vehicle_said": "unknown"}),
+    ({"vehicle_make": "Ford", "vehicle_model": "F-150"}, "weight_class", {"weight_class": 2}),
+    ({"vehicle_make": "Ford", "vehicle_model": "F-150", "weight_class": 2}, "loaded",
+     {"is_loaded": False}),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("left_out", "need", "dont_know"), DONT_KNOW)
+async def test_an_i_dont_know_is_an_answer_and_is_never_asked_again(
+    left_out: dict[str, Any], need: str, dont_know: dict[str, Any]
+) -> None:
+    # Without a way to send "I don't know", get_quote asked again, and the agent was told
+    # to come straight back: a loop of "One second for the quote." with no wait.
+    desk = Desk()
+    asked = await desk.quote(tow(**left_out))
+    assert asked.need == need
+    assert "if they said they don't know" in asked.message_for_agent
+    assert all(field in asked.message_for_agent for field in dont_know)
+    # Values without quote marks, so they're never taken as words to translate.
+    assert '"unknown"' not in asked.message_for_agent
+    answered = await desk.quote(tow(**{**left_out, **dont_know}))
+    assert answered.need != need
+
+
+async def test_no_good_spare_turns_a_tire_change_into_a_tow_with_no_price() -> None:
+    # Bruno's Towing carries no spare tires, so a $75 tire change can't happen.
+    request = tow(reason="Tire Service", has_usable_spare=False)
+    answer = await Desk().quote(request)
+    assert answer.price is None
+    assert answer.need == "tow"
+    assert "we can tow it" in answer.message_for_agent
+    assert "reason Tow and vehicle_issue damaged_tire_or_suspension" in answer.message_for_agent
+    with_spare = await Desk().quote(request.model_copy(update={"has_usable_spare": True}))
+    assert with_spare.price == 75
+
+
+async def test_a_caller_who_doesnt_know_the_car_is_not_asked_its_year() -> None:
+    unknown: dict[str, Any] = {
+        "vehicle_year": "unknown",
+        "vehicle_make": "unknown",
+        "vehicle_model": "unknown",
+    }
+    answer = await Desk().quote(tow(**unknown))
+    assert answer.need not in ("vehicle", "year")
+    assert answer.price == 160
+
+
+async def test_each_question_names_the_field_its_answer_goes_in() -> None:
+    # Without the field name, the agent can fill another field, get_quote asks again,
+    # and the agent comes straight back.
+    color = await Desk().quote(tow(vehicle_color=None))
+    assert "Their answer goes in vehicle_color" in color.message_for_agent
+    year = await Desk().quote(tow(vehicle_year=None))
+    assert "Their answer goes in vehicle_year" in year.message_for_agent
+    assert "only once they couldn't give even a rough year" in year.message_for_agent
+
+
+async def test_fields_the_agent_may_fill_instead_still_count() -> None:
+    # A motorcycle named only by its model, and a light truck (weight_class 1).
+    motorcycle = tow(vehicle_type="motorcycle", vehicle_make=None, vehicle_model="Ninja")
+    assert (await Desk().quote(motorcycle)).need != "vehicle"
+    light = tow(vehicle_make="Ford", vehicle_model="F-150", weight_class=1)
+    assert (await Desk().quote(light)).need == "loaded"
+
+
+async def test_an_unknown_make_is_never_repeated_back_as_a_make() -> None:
+    answer = await Desk().quote(tow(vehicle_make="unknown", vehicle_model=None))
+    assert "And what model is the vehicle?" in answer.message_for_agent
+    assert "the unknown" not in answer.message_for_agent
+
+
+async def test_the_pickup_size_and_its_load_are_asked_one_at_a_time() -> None:
+    pickup = tow(vehicle_make="Ford", vehicle_model="F-150")
+    size = await Desk().quote(pickup)
+    assert "regular pickup, or a heavier work truck" in size.message_for_agent
+    assert "carrying a load right now" not in size.message_for_agent
+    load = await Desk().quote(pickup.model_copy(update={"weight_class": 2}))
+    assert load.need == "loaded"
+    assert "carrying a load right now" in load.message_for_agent
+    assert "regular pickup, or a heavier work truck" not in load.message_for_agent
 
 
 async def test_without_a_pickup_it_asks_where_the_car_is() -> None:

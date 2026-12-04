@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 from towdemo.database import Database
 from towdemo.google import GoogleMaps, GoogleRefusedError, HttpError, Point
 from towdemo.models import (
+    NOT_SAID,
     ApplyDiscountAnswer,
     ApplyDiscountRequest,
     GetQuoteAnswer,
@@ -93,7 +94,7 @@ class Timing:
     """A price takes at least this long, so it doesn't sound made up."""
     problem_seconds: float = 3.0
     """An answer that something went wrong (no route, pricing down) takes at least this long.
-    A "not yet, ask this first" answer comes back at once."""
+    Every other answer without a price (a question, a refusal) comes back at once."""
     route_seconds: float = 8.0
     """The longest the Google Routes lookup may take."""
     tool_seconds: float = 14.0
@@ -159,13 +160,15 @@ async def _quote(
         refuse(request)
         or too_heavy(request)
         or on_an_island(request)
+        or no_spare(request)
         or missing_answer(request)
         or vehicle_size_question(request)
         or bad_places(request)
     )
     if blocked:
-        # No wait: the agent comes back after every answer, and the caller would hear
-        # the silence each time.
+        # No wait for an answer without a price (a question, a refusal, a hand-off to a
+        # person): when the agent asked too early, it comes back after each answer, and
+        # the caller would hear the silence every time.
         return blocked, 0.0
 
     points = _route_points(request)
@@ -248,7 +251,13 @@ def refuse(request: GetQuoteRequest) -> GetQuoteAnswer | None:
 class Question:
     need: str
     words: str
+    fields: str = ""
+    """Where the answer goes, by field name, so the agent fills the field get_quote reads."""
+    dont_know: str = ""
+    """What to send when the caller doesn't know, so get_quote never asks it again."""
     hint: str = ""
+    lookup: str = ""
+    """For a place ("pickup" or "dropoff"): it goes through find_place, never straight here."""
 
 
 def missing(request: GetQuoteRequest) -> list[Question]:
@@ -256,11 +265,9 @@ def missing(request: GetQuoteRequest) -> list[Question]:
     questions: list[Question] = []
     if not (request.pickup_lat and request.pickup_lng):
         if request.pickup_address.strip() and request.pickup_address.lower() != "unknown":
-            questions.append(
-                Question("pickup", "", "look up the pickup with find_place and confirm it")
-            )
+            questions.append(Question("pickup", "", lookup="pickup"))
         else:
-            questions.append(Question("pickup", "Where's the car right now?"))
+            questions.append(Question("pickup", "Where's the car right now?", lookup="pickup"))
     crash = is_crash(request)
     if (
         crash
@@ -268,33 +275,90 @@ def missing(request: GetQuoteRequest) -> list[Question]:
         and not request.crash_long_ago
         and not request.what_if
     ):
-        questions.append(Question("insurance", "Do you have full coverage insurance?"))
+        questions.append(
+            Question(
+                "insurance",
+                "Do you have full coverage insurance?",
+                fields="full_coverage",
+                dont_know="false",
+            )
+        )
     if _is_tow(request) and not _goes_to_yard(request) and not request.what_if:
         if not request.dropoff_address.strip():
-            questions.append(Question("dropoff", "And where are we taking it?"))
+            questions.append(Question("dropoff", "And where are we taking it?", lookup="dropoff"))
         elif not (request.dropoff_lat and request.dropoff_lng):
-            questions.append(
-                Question("dropoff", "", "look up the drop-off with find_place and confirm it")
-            )
+            questions.append(Question("dropoff", "", lookup="dropoff"))
     kind = request.vehicle_type.strip().lower()
     if kind == "motorcycle":
-        if not (request.vehicle_said or request.vehicle_make):
-            questions.append(Question("vehicle", "What kind of motorcycle is it?"))
+        if not (request.vehicle_said or request.vehicle_make or request.vehicle_model):
+            questions.append(
+                Question(
+                    "vehicle",
+                    "What kind of motorcycle is it?",
+                    fields="vehicle_said",
+                    dont_know="unknown",
+                )
+            )
     elif not request.vehicle_make.strip() and not request.vehicle_model.strip():
-        questions.append(Question("vehicle", "What's the year, make and model of the vehicle?"))
+        questions.append(
+            Question(
+                "vehicle",
+                "What's the year, make and model of the vehicle?",
+                fields="vehicle_year, vehicle_make and vehicle_model",
+                dont_know="unknown in each one they don't know",
+            )
+        )
     elif not request.vehicle_model.strip():
-        questions.append(Question("vehicle", f"And what model is the {_make_said(request)}?"))
+        questions.append(
+            Question(
+                "vehicle",
+                f"And what model is the {_make_said(request)}?",
+                fields="vehicle_model",
+                dont_know="unknown",
+            )
+        )
     elif not request.vehicle_year.strip():
-        questions.append(Question("year", "Do you know what year it is?", "a rough year is fine"))
+        questions.append(
+            Question(
+                "year",
+                "Do you know what year it is?",
+                fields="vehicle_year",
+                dont_know="unknown, but only once they couldn't give even a rough year",
+                hint="a rough year is fine",
+            )
+        )
     if not request.vehicle_color.strip() and not request.what_if:
-        questions.append(Question("color", "And what color is it?"))
+        questions.append(
+            Question("color", "And what color is it?", fields="vehicle_color", dont_know="unknown")
+        )
     issue_known = request.vehicle_issue.strip() or request.issue_said.strip()
     if request.reason == "Tow" and not crash and request.drivable != "yes" and not issue_known:
-        questions.append(Question("issue", "Can you tell me what's wrong with the vehicle?"))
+        questions.append(
+            Question(
+                "issue",
+                "Can you tell me what's wrong with the vehicle?",
+                fields="vehicle_issue, with their own words in issue_said",
+                dont_know="unknown",
+            )
+        )
     if needs_neutral(request) and not request.goes_into_neutral and not request.what_if:
-        questions.append(Question("neutral", "Does it go into neutral, do you know?"))
+        questions.append(
+            Question(
+                "neutral",
+                "Does it go into neutral, do you know?",
+                fields="goes_into_neutral",
+                dont_know="not_sure",
+            )
+        )
     if request.reason == "Tire Service" and request.has_usable_spare is None:
-        questions.append(Question("spare", "Do you have a spare tire in good shape?"))
+        questions.append(
+            Question(
+                "spare",
+                "Do you have a spare tire in good shape?",
+                fields="has_usable_spare",
+                dont_know="false",
+            )
+        )
     return questions
 
 
@@ -310,20 +374,61 @@ def missing_answer(request: GetQuoteRequest) -> GetQuoteAnswer | None:
     questions = missing(request)
     if not questions:
         return None
-    first = questions[0]
-    if first.words:
-        hint = f" ({first.hint})" if first.hint else ""
-        step = (
-            f'Still missing: "{first.words}"{hint}. If the caller already told you that, '
-            "never ask it again: use get_quote again right away with their answer filled in. "
-            "If not, ask only that, and after their answer use get_quote again with it added."
-        )
-    else:
-        step = f"First {first.hint}, then use get_quote again."
     return GetQuoteAnswer(
         ok=False,
-        need=first.need,
-        message_for_agent="Don't give a price yet and don't mention it. " + step,
+        need=questions[0].need,
+        message_for_agent="Don't give a price yet and don't mention it. " + ask_one(questions[0]),
+    )
+
+
+def ask_one(question: Question) -> str:
+    """The agent's words for one missing thing.
+
+    It names the field the answer goes in, and what to send for "I don't know": without
+    those, get_quote would ask the same thing again and the agent would come straight
+    back, over and over. A place goes to find_place first, never straight to get_quote.
+    Field values are written without quote marks, so they aren't taken as words to say
+    in the caller's language."""
+    if question.lookup:
+        near = (
+            ", with near_lat and near_lng from the pickup" if question.lookup == "dropoff" else ""
+        )
+        place = "pickup" if question.lookup == "pickup" else "drop-off"
+        look = f"look up the {place} with find_place (role {question.lookup}{near}) and confirm it"
+        if not question.words:
+            return f"First {look}, then use get_quote again."
+        return (
+            f'Still missing: "{question.words}" If the caller already told you, never ask it '
+            f"again; if not, ask only that. Then {look}, and use get_quote again."
+        )
+    hint = f" ({question.hint})" if question.hint else ""
+    dont_know = (
+        f", or {question.dont_know} if they said they don't know" if question.dont_know else ""
+    )
+    return (
+        f'Still missing: "{question.words}"{hint}. Their answer goes in {question.fields}'
+        f"{dont_know}. If the caller already told you, never ask it again: use get_quote again "
+        "right away with it filled in. If not, ask only that, and after their answer use "
+        "get_quote again with it added."
+    )
+
+
+def no_spare(request: GetQuoteRequest) -> GetQuoteAnswer | None:
+    """Bruno's Towing carries no spare tires: without a good spare, a tire change is a tow."""
+    if request.reason != "Tire Service" or request.has_usable_spare is not False:
+        return None
+    return GetQuoteAnswer(
+        ok=False,
+        need="tow",
+        message_for_agent=(
+            "Don't give a price: we don't carry spare tires, so without a good spare it's a "
+            "tow. Offer it and ask where it's going, like \"No worries, we can tow it to get it "
+            "fixed. Do you have a place in mind, or want me to find the closest tire shop "
+            "that's open?\" Once the pickup is confirmed, look up their place with find_place "
+            "(role dropoff, with near_lat and near_lng from the pickup; nearest true for the "
+            "closest tire shop), confirm it, then use get_quote again with reason Tow and "
+            "vehicle_issue damaged_tire_or_suspension."
+        ),
     )
 
 
@@ -332,29 +437,38 @@ def vehicle_size_question(request: GetQuoteRequest) -> GetQuoteAnswer | None:
     heavier work truck needs a bigger tow truck, so a person takes it from there."""
     if not _is_tow(request) or not is_pickup(request):
         return None
-    if request.weight_class is None or request.weight_class not in (2, 3):
+    # One question at a time, like missing_answer: the size first, then the load.
+    # A light truck (1) is priced like a regular pickup (2).
+    if request.weight_class not in (1, 2, 3):
+        size = Question(
+            "weight_class",
+            "Is it a regular pickup, or a heavier work truck?",
+            fields=(
+                "weight_class (2 for a regular pickup, 3 for a heavier work truck; and "
+                "is_loaded too if they said whether it's carrying a load)"
+            ),
+            dont_know="2",
+        )
         return GetQuoteAnswer(
             ok=False,
             need="weight_class",
             vehicle_question=True,
-            message_for_agent=(
-                "Don't give a price yet. Ask: \"Is it a regular pickup, or a heavier work "
-                'truck?" and "Is it carrying a load right now, like cargo or equipment?" '
-                "Then use get_quote again with weight_class (2 for a regular pickup, 3 for a "
-                "heavier work truck) and is_loaded."
-            ),
+            message_for_agent="Don't give a price yet. " + ask_one(size),
         )
     if request.weight_class == 3:
         return _heavy_truck_answer()
     if request.is_loaded is None:
+        load = Question(
+            "loaded",
+            "Is it carrying a load right now, like cargo or equipment?",
+            fields="is_loaded (true or false)",
+            dont_know="false",
+        )
         return GetQuoteAnswer(
             ok=False,
             need="loaded",
             vehicle_question=True,
-            message_for_agent=(
-                "Don't give a price yet. Ask: \"Is it carrying a load right now, like cargo "
-                'or equipment?" Then use get_quote again with is_loaded.'
-            ),
+            message_for_agent="Don't give a price yet. " + ask_one(load),
         )
     return None
 
@@ -743,8 +857,9 @@ def _inside(lat: float, lng: float, boxes: Boxes) -> bool:
 
 def _make_said(request: GetQuoteRequest) -> str:
     """The make, as the dispatcher repeats it: plain words only and kept short, because
-    this text goes into the agent's instructions."""
-    return plain_words(request.vehicle_make, longest=30) or "vehicle"
+    this text goes into the agent's instructions. "unknown" and the like is no make."""
+    make = plain_words(request.vehicle_make, longest=30)
+    return make if make and make.lower() not in NOT_SAID else "vehicle"
 
 
 def _details(request: GetQuoteRequest) -> str:
