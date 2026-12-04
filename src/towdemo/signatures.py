@@ -36,10 +36,11 @@ def verify_elevenlabs_signature(
         raise InvalidSignatureError("missing signature header")
 
     timestamp, signature = _parse_header(header)
-    try:
-        sent_at = int(timestamp)
-    except ValueError as error:
-        raise InvalidSignatureError("timestamp is not a whole number") from error
+    # Plain digits only, and no longer than a real time: a huge number would crash the
+    # subtraction below instead of being refused.
+    if not (timestamp.isascii() and timestamp.isdigit() and len(timestamp) <= 12):
+        raise InvalidSignatureError("timestamp is not a whole number of seconds")
+    sent_at = int(timestamp)
 
     if abs(now - sent_at) > MAX_AGE_SECONDS:
         raise InvalidSignatureError("timestamp is more than 30 minutes from now")
