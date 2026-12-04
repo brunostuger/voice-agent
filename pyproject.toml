@@ -8,8 +8,11 @@ description = "Backend for the Bruno's Towing AI dispatcher demo, on Cloudflare 
 readme = "README.md"
 requires-python = ">=3.14"
 # Only these go up to Cloudflare with the Worker.
+# tzdata is the world's time zones: Cloudflare's Python doesn't include them, and
+# get_quote needs Los Angeles time for the night and weekend price.
 dependencies = [
     "fastapi",
+    "tzdata>=2026.6",
 ]
 
 # Tools for this computer only: running the Worker locally, tests and checks.
@@ -21,6 +24,7 @@ dev = [
     "pytest",
     "ruff",
     "httpx2>=2.17.1",
+    "hypothesis>=6.170.28",
 ]
 
 # ruff: style and common mistakes
@@ -34,7 +38,7 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "N"]
 # mypy: strict type checks on everything
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "quote.py"]
 mypy_path = "src"
 
 # pytest: the tests
