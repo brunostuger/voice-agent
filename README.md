@@ -11,9 +11,30 @@ The Python backend for a live demo of my AI phone dispatcher, for a made-up towi
 | `GET /` | Says hello and which Python version runs it. |
 | `GET /health` | Checks that the database (Cloudflare D1) answers. |
 | `POST /after-call` | Receives ElevenLabs' report after each call. It checks the report's signature (HMAC-SHA256 with a shared secret, at most 30 minutes old) and answers 200. A report without a valid signature gets 401. |
-| `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). Only the agent can use it: every request needs the tool secret. |
+| `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). |
+| `POST /agent/quote` | The agent's price tool. Until it knows enough, it tells the agent the next question to ask ("Does it go into neutral, do you know?"). Then it measures the drive with Google Routes, works out the price from the made-up price list, and gives the agent the exact sentence to say ("So it's going to be $160."). |
+| `POST /agent/discount` | The one-time discount after the caller pushes back on the price. It takes 10% off the last price it gave in this call, rounded down to whole dollars, and only once per call. |
 
-The other tools (quotes, bookings) and the live screen are being built in this repo.
+Only the agent can use the `/agent/` tools: every request needs the tool secret. The booking tool and the live screen are being built in this repo.
+
+## Try a price yourself
+
+No accounts or keys needed. You give the miles instead of asking Google:
+
+```bash
+uv run quote.py tow --miles 12.4
+uv run quote.py tow --miles 30 --pickup-or-van --accident --night
+uv run quote.py jump-start
+```
+
+The first one prints a $135 tow: $95 for the first 5 miles, then 8 more miles at $5. Every price in this repo is made up for the demo.
+
+## How prices stay exact
+
+- **Money is whole cents, never decimals.** $185 is kept as `18500`. A decimal like 0.1 can't be stored exactly in a computer (in Python, `0.1 + 0.2` is `0.30000000000000004`), and money that's off by a fraction of a cent is still wrong. Whole numbers add up exactly. Miles are rounded up with whole-number math too.
+- **Random-trip tests.** Besides the usual examples, [Hypothesis](https://hypothesis.readthedocs.io/) invents 1,000 random jobs per rule and checks that the rule holds every time: a longer trip never costs less, an extra never makes it cheaper, every price is whole dollars, the discount never takes off more than 10%. When a rule breaks, it shrinks the job to the smallest one that still breaks it.
+- **The discount can't be given twice.** The last price of each call is saved in the database. One SQL statement checks and marks the discount at the same time, so even two requests arriving together get it only once.
+- **The agent never does the math.** The discount comes off the price the backend saved, never a number the agent sends.
 
 ## How find_place stays fast
 
@@ -22,6 +43,7 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 - **Searches run at the same time** with `asyncio.gather`. When the caller gives the pickup and the drop-off together, both are looked up at once. A corner is searched in three spellings at once ("Sunset & Vine", "Sunset and Vine", "Vine & Sunset"), because Google answers each one differently.
 - **Every lookup has a stopwatch** (`asyncio.timeout`): 5 seconds per Google request, 8 seconds per lookup. If Google is too slow, the agent gets a plain "still looking" answer instead of silence.
 - **The answer is never faster than 4 seconds**, on purpose, so the agent's "one sec, let me look that up" is finished first. A question like "do you cover Burbank?" is answered at once.
+- **The price tools wait on purpose too:** a price takes at least 5 seconds (one that comes back instantly sounds made up on the phone), and the discount "hold" takes 15. Google Routes gets 8 seconds; if it's slower, the agent says "Almost there, one more second." and asks again.
 
 ## How it's built
 
@@ -36,8 +58,10 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 | File or folder | What it is |
 |---|---|
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app. |
-| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the signature check and the database. |
+| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the signature check and the database. |
 | `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. |
+| `migrations/` | The SQL that makes the database tables, one numbered file per change. |
+| `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
 | `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, database, limits and the names of its secrets. |
 | `pyproject.toml` | The project's settings: the packages it needs and how the checks are set up. |
@@ -56,10 +80,12 @@ You need [uv](https://docs.astral.sh/uv/) and Node.js.
 uv sync                  # install Python 3.14 and the tools
 uv run pytest            # run the tests
 uv run mypy              # check the types
+uv run quote.py tow --miles 12   # print a price
+uv run pywrangler d1 migrations apply brunostuger-demo-db --local   # make the local database
 uv run pywrangler dev    # run the Worker locally at http://localhost:8787
 ```
 
-The tests need no keys. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys.
+The tests and `quote.py` need no keys. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys.
 
 ## Credits
 
