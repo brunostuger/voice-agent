@@ -13,6 +13,7 @@ raises TimeoutError instead of keeping the caller waiting.
 """
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -145,7 +146,7 @@ class GoogleMaps:
     async def geocode(self, address: str) -> list[Place]:
         """Geocoding API, limited to the US and nudged toward LA County."""
         params = {
-            "address": address,
+            "address": address[:200],
             "components": "country:US",
             "bounds": LA_COUNTY_BOUNDS,
             "region": "us",
@@ -193,12 +194,23 @@ def _waypoint(point: Point) -> JsonObject:
     return {"location": {"latLng": {"latitude": point.lat, "longitude": point.lng}}}
 
 
+def clean_text(text: object, longest: int = 100) -> str:
+    """Text from Google, made safe to put in the agent's instructions.
+
+    Business owners write their own names on Google Maps, so a name could hold quote
+    marks, line breaks or a whole sentence meant for the agent. Quote marks, brackets
+    and control characters go, spaces are tidied, and the length is capped.
+    """
+    kept = re.sub(r"[\x00-\x1f\x7f\"\u201c\u201d\u00ab\u00bb`<>{}\[\]\\]", " ", str(text))
+    return " ".join(kept.split())[:longest].strip()
+
+
 def _place_from_text_search(item: JsonObject) -> Place:
     parts = _parts(item.get("addressComponents", []), "longText", "shortText")
     location = item.get("location", {})
     return Place(
-        name=item.get("displayName", {}).get("text", ""),
-        address=item.get("formattedAddress", ""),
+        name=clean_text(item.get("displayName", {}).get("text", "")),
+        address=clean_text(item.get("formattedAddress", ""), longest=200),
         lat=float(location.get("latitude", 0.0)),
         lng=float(location.get("longitude", 0.0)),
         types=tuple(item.get("types", [])),
@@ -209,7 +221,7 @@ def _place_from_text_search(item: JsonObject) -> Place:
 def _place_from_geocode(item: JsonObject) -> Place:
     parts = _parts(item.get("address_components", []), "long_name", "short_name")
     location = item.get("geometry", {}).get("location", {})
-    address = item.get("formatted_address", "")
+    address = clean_text(item.get("formatted_address", ""), longest=200)
     return Place(
         name=address.split(",")[0],
         address=address,
@@ -238,9 +250,9 @@ def _parts(components: list[JsonObject], long_key: str, short_key: str) -> dict[
         for kind in component.get("types", []):
             if kind in wanted:
                 field, key = wanted[kind]
-                found.setdefault(field, str(component.get(key, "")))
+                found.setdefault(field, clean_text(component.get(key, "")))
     areas = [
-        str(component.get(long_key, ""))
+        clean_text(component.get(long_key, ""))
         for component in components
         if any(kind in AREA_TYPES for kind in component.get("types", []))
     ]

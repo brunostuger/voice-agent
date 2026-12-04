@@ -37,13 +37,22 @@ class Database(Protocol):
         job: int,
         details: str,
         price_cents: int,
-        discount_cents: int | None,
-    ) -> None:
-        """Keeps this job's newest price, replacing the one before."""
+        discount_if_given: int,
+    ) -> int | None:
+        """Keeps this job's newest price, replacing the one before.
+
+        If the call already got its discount (on any job), the new price keeps it:
+        `discount_if_given` is saved with it and returned. Otherwise it returns None.
+        The check and the write are one SQL statement, so a discount given a moment
+        earlier is never wiped out by a new price.
+        """
         ...
 
-    async def give_discount(self, conversation_id: str, job: int, discount_cents: int) -> bool:
-        """Marks the discount as given. False if this call already had it.
+    async def give_discount(
+        self, conversation_id: str, job: int, price_cents: int, discount_cents: int
+    ) -> bool:
+        """Marks the discount as given on the price it was worked out from. False if this
+        call already had it, or if that job's price changed in the meantime.
 
         One SQL statement checks and writes at the same time, so even two requests
         arriving together can't both get the discount.
@@ -87,30 +96,40 @@ class D1Database:
         job: int,
         details: str,
         price_cents: int,
-        discount_cents: int | None,
-    ) -> None:
-        # NULL is written into the SQL itself: Cloudflare can't receive Python's None
-        # as a value (it arrives as JavaScript's "undefined", which D1 refuses).
-        discount_sql = "NULL" if discount_cents is None else "?"
-        values: list[Any] = [conversation_id, job, details, price_cents]
-        if discount_cents is not None:
-            values.append(discount_cents)
+        discount_if_given: int,
+    ) -> int | None:
+        # The new values are worked out before the old row is replaced, so EXISTS still
+        # sees a discount given on this very job. NULL is written in the SQL itself:
+        # Cloudflare can't receive Python's None (D1 refuses JavaScript's "undefined").
         await self._run(
             "INSERT OR REPLACE INTO quotes"
             " (conversation_id, job, details, price_cents, discount_cents)"
-            f" VALUES (?, ?, ?, ?, {discount_sql})",
-            *values,
+            " VALUES (?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM quotes"
+            "   WHERE conversation_id = ? AND discount_cents IS NOT NULL) THEN ? ELSE NULL END)",
+            conversation_id,
+            job,
+            details,
+            price_cents,
+            conversation_id,
+            discount_if_given,
         )
+        # The statement saved either the discount it was given or nothing at all.
+        saved = await self.last_quote(conversation_id, job)
+        return discount_if_given if saved and saved.discount_cents is not None else None
 
-    async def give_discount(self, conversation_id: str, job: int, discount_cents: int) -> bool:
+    async def give_discount(
+        self, conversation_id: str, job: int, price_cents: int, discount_cents: int
+    ) -> bool:
         changed = await self._run(
             "UPDATE quotes SET discount_cents = ?"
-            " WHERE conversation_id = ? AND job = ? AND discount_cents IS NULL"
+            " WHERE conversation_id = ? AND job = ? AND price_cents = ?"
+            " AND discount_cents IS NULL"
             " AND NOT EXISTS (SELECT 1 FROM quotes"
             "   WHERE conversation_id = ? AND discount_cents IS NOT NULL)",
             discount_cents,
             conversation_id,
             job,
+            price_cents,
             conversation_id,
         )
         return changed == 1

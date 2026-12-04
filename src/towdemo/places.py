@@ -28,6 +28,7 @@ from towdemo.spoken import (
     distance_words,
     is_corner,
     miles_between,
+    plain_words,
     say_place,
     spell_out,
 )
@@ -94,7 +95,7 @@ async def find_place(
         answer = nearest_answer(lookup, request.query, near)
     elif request.role == "pickup" and request.dropoff_query.strip():
         # Both at the same time: the slower of the two sets the waiting time, not their sum.
-        pickup_search = _search(google, request.query, request.cross_streets, HOME_BASE)
+        pickup_search = _search(google, request.query, bool(request.cross_streets), HOME_BASE)
         dropoff_search = _search(google, request.dropoff_query, False, HOME_BASE)
         pickup, dropoff = await asyncio.gather(
             _with_deadline(pickup_search, timing), _with_deadline(dropoff_search, timing)
@@ -102,7 +103,8 @@ async def find_place(
         answer = both_answer(pickup, dropoff)
     else:
         lookup = await _with_deadline(
-            _search(google, request.query, request.cross_streets, near or HOME_BASE), timing
+            _search(google, request.query, bool(request.cross_streets), near or HOME_BASE),
+            timing,
         )
         answer = single_answer(request.role, lookup, near)
 
@@ -173,6 +175,11 @@ async def _with_deadline(search: Awaitable[Lookup], timing: Timing) -> Lookup:
         return Lookup("slow")
     except (GoogleRefusedError, HttpError) as error:
         logger.warning("find_place: Google refused or failed: %s", error)
+        return Lookup("down")
+    except Exception:
+        # Anything else (a dropped connection, an answer in an odd shape) is "down" too,
+        # so the dispatcher always gets her next words instead of a crashed tool.
+        logger.exception("find_place: the lookup failed")
         return Lookup("down")
 
 
@@ -427,8 +434,6 @@ def _near_point(request: FindPlaceRequest) -> Point | None:
     """A stop or drop-off is searched around the confirmed pickup. A pickup never is."""
     if request.role == "pickup" or request.near_lat is None or request.near_lng is None:
         return None
-    if request.near_lat == 0 and request.near_lng == 0:
-        return None
     return Point(request.near_lat, request.near_lng)
 
 
@@ -463,14 +468,16 @@ NEXT_STEP = {
 
 
 def single_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAnswer:
+    if role == "pickup":
+        lookup = _for_pickup(lookup)
     if lookup.outcome == "found":
         return _found_answer(role, lookup, near)
     if lookup.outcome == "city":
         return _city_answer(role, lookup.places[0])
     if lookup.outcome == "street":
         place = lookup.places[0]
-        if lookup.street_said:
-            street = f"{spell_out(lookup.street_said)} in {place.city}"
+        if plain_words(lookup.street_said):
+            street = f"{spell_out(plain_words(lookup.street_said))} in {place.city}"
         else:
             street = say_place(place)
         return FindPlaceAnswer(
@@ -548,6 +555,19 @@ def single_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAns
     return _miss_answer(lookup)
 
 
+def _for_pickup(lookup: Lookup) -> Lookup:
+    """A pickup corner found in several cities: only the ones in the service area count.
+
+    One left is the corner. None left gets the outside-the-area answer.
+    """
+    if lookup.outcome != "several_corners":
+        return lookup
+    inside = tuple(place for place in lookup.places if in_service_area(place))
+    if len(inside) > 1:
+        return Lookup("several_corners", inside, kind="corner")
+    return Lookup("found", inside or lookup.places[:1], kind="corner")
+
+
 def _found_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAnswer:
     places = list(lookup.places)
     if role == "pickup":
@@ -598,7 +618,7 @@ def _outside_answer(place: Place) -> FindPlaceAnswer:
         found=0,
         out_of_area=True,
         out_of_service_area=True,
-        places=[_found(place, None)],
+        # No coordinates: a place we don't serve must never reach get_quote.
         say_as=said,
         message_for_agent=(
             "That place is outside Los Angeles County, the only area Bruno's Towing picks up "
@@ -685,8 +705,9 @@ def nearest_answer(lookup: Lookup, what: str, near: Point) -> FindPlaceAnswer:
     said = say_place(first)
     away = distance_words(miles_between(near, first.point))
     open_now = " that's open now" if needs_open_now(what) else ""
+    # The caller's own words are never repeated here: this text is the agent's instructions.
     message = (
-        f'The closest {what}{open_now} is {said}, {away} from the car. Offer it: "The closest '
+        f'The closest match{open_now} is {said}, {away} from the car. Offer it: "The closest '
         f"one I'm showing is {said}, {away} away. Want it taken there?\" Their yes is the "
         "confirmed drop-off."
     )
@@ -708,16 +729,19 @@ def nearest_answer(lookup: Lookup, what: str, near: Point) -> FindPlaceAnswer:
 
 def both_answer(pickup: Lookup, dropoff: Lookup) -> FindPlaceAnswer:
     """The caller gave both places at once, and both were looked up at the same time."""
+    pickup = _for_pickup(pickup)
     pickup_answer = single_answer("pickup", pickup, None)
-    pickup_is_clear = pickup_answer.places and pickup_answer.found > 0
-    if not pickup_is_clear:
+    # Only one clear place in the service area can be read back together with the drop-off.
+    # Anything else (several matches, a different name, outside the area) is settled first.
+    inside = [place for place in pickup.places if in_service_area(place)]
+    if pickup.outcome != "found" or len(inside) != 1:
         pickup_answer.message_for_agent += (
             " About the drop-off: once the pickup is confirmed, look the drop-off up with "
             "find_place (role dropoff, with the pickup's near_lat and near_lng)."
         )
         return pickup_answer
 
-    start = next(place for place in pickup.places if in_service_area(place))
+    start = inside[0]
     if dropoff.outcome != "found":
         pickup_answer.message_for_agent += (
             " About the drop-off: it didn't come up as one clear place. After their yes to "
