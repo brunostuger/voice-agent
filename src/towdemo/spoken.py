@@ -41,6 +41,13 @@ COMPASS_WORDS = {
 UNIT = re.compile(r"\s*(#\s*\w+|\b(ste|suite|unit|apt)\.?\s+\w+)\s*$", re.IGNORECASE)
 
 
+def plain_words(text: str, longest: int = 40) -> str:
+    """The caller's own words, made safe to repeat in the agent's instructions: letters,
+    digits, spaces, hyphens and apostrophes only, and kept short."""
+    kept = re.sub(r"[^A-Za-z0-9 '-]", " ", text)
+    return " ".join(kept.split())[:longest].strip()
+
+
 def spell_out(street: str) -> str:
     """'W Burbank Blvd' -> 'West Burbank Boulevard', 'St Andrews Pl' -> 'Saint Andrews Place'."""
     words = UNIT.sub("", street).replace(".", "").split()

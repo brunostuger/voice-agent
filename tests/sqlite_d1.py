@@ -5,6 +5,7 @@ tables made by migrations/. Only the few D1 calls the app uses are copied:
 prepare(), bind(), all() and run().
 """
 
+import asyncio
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,10 +39,12 @@ class Statement:
         return Statement(self._connection, self._sql, values)
 
     async def all(self) -> SimpleNamespace:
+        await asyncio.sleep(0)  # Lets other requests run in between, as a real database would.
         rows = self._connection.execute(self._sql, self._values).fetchall()
         return SimpleNamespace(results=[dict(row) for row in rows])
 
     async def run(self) -> SimpleNamespace:
+        await asyncio.sleep(0)
         cursor = self._connection.execute(self._sql, self._values)
         self._connection.commit()
         return SimpleNamespace(meta=SimpleNamespace(changes=cursor.rowcount))

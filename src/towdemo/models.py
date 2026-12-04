@@ -4,9 +4,11 @@ Pydantic checks every request against these shapes, so the rest of the code
 can trust what it gets.
 """
 
+import math
+import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator
+from pydantic import AfterValidator, BaseModel, BeforeValidator
 
 
 class Hello(BaseModel):
@@ -35,24 +37,6 @@ class AfterCallEvent(BaseModel):
     type: str
     event_timestamp: int
     data: AfterCallData
-
-
-class FindPlaceRequest(BaseModel):
-    """What the agent sends to find_place. Same fields as the agent's tool settings.
-
-    Only `role` and `query` are required, like in the tool settings. A new required
-    field here would make every lookup fail until the tool settings change too.
-    """
-
-    role: Literal["pickup", "stop", "dropoff"]
-    query: str
-    conversation_id: str = ""
-    caller_phone: str = ""
-    cross_streets: bool = False
-    dropoff_query: str = ""
-    near_lat: float | None = None
-    near_lng: float | None = None
-    nearest: bool = False
 
 
 class FoundPlace(BaseModel):
@@ -95,17 +79,21 @@ def _number_or_none(value: object) -> object:
     """The agent sometimes sends "", "unknown" or 0 for a number it doesn't have yet.
 
     Those become None (not known), so the tool asks for it instead of failing.
+    So do "not a number" and infinity, which no real place or count can be.
     """
     if isinstance(value, bool) or value is None:
         return None
-    if isinstance(value, int | float):
-        return value if value != 0 else None
     if isinstance(value, str):
         try:
-            number = float(value)
+            value = float(value)
         except ValueError:
             return None
-        return number if number != 0 else None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, int) and abs(value) > 2**53:
+        return None  # bigger than any real number here, and too big to be a float
+    if isinstance(value, int | float):
+        return value if value != 0 else None
     return None
 
 
@@ -120,9 +108,90 @@ def _bool_or_none(value: object) -> object:
     return None
 
 
+def _whole_or_none(value: object) -> object:
+    """Like _number_or_none, for counts: a number with a fraction (2.5) counts as not known."""
+    number = _number_or_none(value)
+    if isinstance(number, float):
+        return int(number) if number.is_integer() else None
+    return number
+
+
+def _text(value: object) -> str:
+    """Free text, at most 300 characters. A number becomes text; true or false is not text."""
+    if value is None or isinstance(value, bool):
+        return ""
+    return str(value)[:300]
+
+
+NOT_SAID = {"unknown", "none", "null", "n/a", "na", "no", "false", "undefined", "nil", "-", "0"}
+"""Words the agent uses for "nothing here" in a field it doesn't need."""
+
+
+def _text_or_nothing(value: object) -> str:
+    """Free text where a placeholder like "none" means nothing was said."""
+    if value is True:
+        return "yes"
+    text = _text(value)
+    return "" if text.strip().lower() in NOT_SAID else text
+
+
+def _said(value: object) -> str:
+    """A short answer like "yes" or "no", written one way: "No.", "no", "n" and false
+    are the same answer."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    said = str(value).strip().lower().rstrip(".!? ")[:300]
+    return {"true": "yes", "y": "yes", "false": "no", "n": "no"}.get(said, said)
+
+
+def _call_id(value: object) -> str:
+    """The call's id from ElevenLabs: "conv_" and then letters and digits. Anything else
+    (a placeholder like "unknown" or "undefined") counts as no id: then nothing is saved,
+    so two calls never share one saved price or one discount."""
+    said = "" if value is None else str(value).strip()
+    return said if re.fullmatch(r"conv_[A-Za-z0-9]{4,64}", said) else ""
+
+
+MAX_JOBS = 9
+"""The most jobs one call can price. Any other job number counts as not known (job 1)."""
+
+
+def _job_or_none(job: int | None) -> int | None:
+    return job if job is not None and 1 <= job <= MAX_JOBS else None
+
+
 MaybeNumber = Annotated[float | None, BeforeValidator(_number_or_none)]
-MaybeWhole = Annotated[int | None, BeforeValidator(_number_or_none)]
+MaybeWhole = Annotated[int | None, BeforeValidator(_whole_or_none)]
+MaybeJob = Annotated[int | None, BeforeValidator(_whole_or_none), AfterValidator(_job_or_none)]
 MaybeBool = Annotated[bool | None, BeforeValidator(_bool_or_none)]
+Said = Annotated[str, BeforeValidator(_said)]
+Text = Annotated[str, BeforeValidator(_text)]
+"""Free text from the agent, at most 300 characters (a year said as 2015 becomes "2015")."""
+TextOrNothing = Annotated[str, BeforeValidator(_text_or_nothing)]
+CallId = Annotated[str, BeforeValidator(_call_id)]
+
+
+class FindPlaceRequest(BaseModel):
+    """What the agent sends to find_place. Same fields as the agent's tool settings.
+
+    Only `role` and `query` are required, like in the tool settings. A new required
+    field here would make every lookup fail until the tool settings change too.
+    Numbers and yes/no answers the agent doesn't have ("unknown", "") count as not known,
+    as in get_quote.
+    """
+
+    role: Literal["pickup", "stop", "dropoff"]
+    query: Text
+    conversation_id: CallId = ""
+    caller_phone: Text = ""
+    cross_streets: MaybeBool = False
+    dropoff_query: Text = ""
+    near_lat: MaybeNumber = None
+    near_lng: MaybeNumber = None
+    nearest: MaybeBool = False
+
 
 Reason = Literal[
     "Tow", "Accident", "Winch Out", "Tire Service", "Fuel Delivery", "Lock-Out", "Jump Start"
@@ -130,9 +199,17 @@ Reason = Literal[
 
 
 class Stop(BaseModel):
-    address: str = ""
+    address: Text = ""
     lat: MaybeNumber = None
     lng: MaybeNumber = None
+
+
+MAX_STOPS = 5
+"""The most stops on the way that a tow can have. Any more are left out."""
+
+
+def _first_stops(stops: list[Stop] | None) -> list[Stop] | None:
+    return stops[:MAX_STOPS] if stops else stops
 
 
 class GetQuoteRequest(BaseModel):
@@ -144,29 +221,29 @@ class GetQuoteRequest(BaseModel):
     """
 
     reason: Reason
-    pickup_address: str
+    pickup_address: Text
     pickup_lat: MaybeNumber
     pickup_lng: MaybeNumber
-    conversation_id: str = ""
-    caller_phone: str = ""
-    dropoff_address: str = ""
+    conversation_id: CallId = ""
+    caller_phone: Text = ""
+    dropoff_address: Text = ""
     dropoff_lat: MaybeNumber = None
     dropoff_lng: MaybeNumber = None
-    stops: list[Stop] | None = None
-    vehicle_year: str = ""
-    vehicle_make: str = ""
-    vehicle_model: str = ""
-    vehicle_color: str = ""
-    vehicle_said: str = ""
+    stops: Annotated[list[Stop] | None, AfterValidator(_first_stops)] = None
+    vehicle_year: Text = ""
+    vehicle_make: Text = ""
+    vehicle_model: Text = ""
+    vehicle_color: Text = ""
+    vehicle_said: Text = ""
     make_confirmed: MaybeBool = None
-    vehicle_type: str = ""
+    vehicle_type: Text = ""
     length_ft: MaybeNumber = None
     weight_class: MaybeWhole = None
     is_loaded: MaybeBool = None
-    drivable: str = ""
-    vehicle_issue: str = ""
-    issue_said: str = ""
-    goes_into_neutral: str = ""
+    drivable: Said = ""
+    vehicle_issue: Said = ""
+    issue_said: Text = ""
+    goes_into_neutral: Said = ""
     accident: MaybeBool = None
     full_coverage: MaybeBool = None
     crash_long_ago: MaybeBool = None
@@ -175,11 +252,11 @@ class GetQuoteRequest(BaseModel):
     has_usable_spare: MaybeBool = None
     storage_days: MaybeWhole = None
     dropoff_is_our_yard: MaybeBool = None
-    scheduled_at: str = ""
+    scheduled_at: Text = ""
     what_if: MaybeBool = None
-    job: MaybeWhole = None
-    change_of: str = ""
-    said_so_far: str = ""
+    job: MaybeJob = None
+    change_of: TextOrNothing = ""
+    said_so_far: Text = ""
 
 
 class Insurance(BaseModel):
@@ -220,10 +297,10 @@ class GetQuoteAnswer(BaseModel):
 class ApplyDiscountRequest(BaseModel):
     """What the agent sends to apply_discount. Nothing is required, like in the tool settings."""
 
-    conversation_id: str = ""
-    caller_phone: str = ""
-    job: MaybeWhole = None
-    favor_answer: str = ""
+    conversation_id: CallId = ""
+    caller_phone: Text = ""
+    job: MaybeJob = None
+    favor_answer: Said = ""
 
 
 class ApplyDiscountAnswer(BaseModel):
