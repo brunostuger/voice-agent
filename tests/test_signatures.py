@@ -67,3 +67,9 @@ def test_refuses_to_check_without_a_secret() -> None:
     header = sign_elevenlabs_payload(BODY, "", timestamp=NOW)
     with pytest.raises(InvalidSignatureError, match="no secret"):
         verify_elevenlabs_signature(BODY, header, "", now=NOW)
+
+
+def test_a_huge_timestamp_is_refused_not_crashed_on() -> None:
+    header = f"t={'9' * 400},v0=00"
+    with pytest.raises(InvalidSignatureError):
+        verify_elevenlabs_signature(BODY, header, SECRET, now=NOW)
