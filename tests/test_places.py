@@ -202,6 +202,15 @@ def test_a_confirmed_place_never_lists_the_questions_to_ask_next() -> None:
         assert not any(word in answer.message_for_agent for word in QUESTION_WORDS)
 
 
+def test_after_a_crash_pickup_the_insurance_question_comes_before_the_drop_off() -> None:
+    # The script and get_quote ask a fresh crash about full coverage first; with full
+    # coverage the car goes to our yard, so the drop-off question would be wasted.
+    answer, _ = ask("pickup", "Griffith Observatory")
+    message = answer.message_for_agent
+    assert "a fresh Accident gets the full coverage question first" in message
+    assert message.index("full coverage") < message.index("where it's going")
+
+
 # ---------------------------------------------------------------- deadlines (asyncio)
 
 
