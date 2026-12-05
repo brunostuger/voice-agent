@@ -39,7 +39,13 @@ GRIFFITH = {"address": "Griffith Observatory", "lat": 34.1184341, "lng": -118.30
 HOLLYWOOD_BLVD = {"address": "6801 Hollywood Boulevard", "lat": 34.1024501, "lng": -118.3399853}
 PASADENA = {"address": "Pasadena", "lat": 34.1476527, "lng": -118.144302}
 
-NO_WAITING = Timing(price_seconds=0, problem_seconds=0, discount_seconds=0, no_discount_seconds=0)
+NO_WAITING = Timing(
+    price_seconds=0,
+    question_seconds=0,
+    problem_seconds=0,
+    discount_seconds=0,
+    no_discount_seconds=0,
+)
 WEDNESDAY_10_AM = datetime(2026, 12, 2, 10, 0, tzinfo=LOS_ANGELES)
 WEDNESDAY_10_PM = datetime(2026, 12, 2, 22, 0, tzinfo=LOS_ANGELES)
 
@@ -202,7 +208,7 @@ async def test_with_only_a_pickup_it_asks_only_the_first_question() -> None:
 
 
 async def test_each_answer_moves_to_the_next_question_and_skips_what_was_said() -> None:
-    # Each time the agent comes back, what it filled in is never asked again.
+    # Whenever the agent comes back, what it filled in is never asked again.
     steps = [
         ({"vehicle_make": None, "vehicle_model": None, "vehicle_year": None}, "vehicle"),
         ({"vehicle_color": None}, "color"),
@@ -225,14 +231,24 @@ async def test_each_answer_moves_to_the_next_question_and_skips_what_was_said() 
     assert QUESTIONS["vehicle"] not in said_it_all.message_for_agent
 
 
-async def test_a_question_comes_back_at_once() -> None:
-    # When the agent asks for a price too early, it comes back after each answer,
-    # so a question must not add silence.
-    slow = Timing(price_seconds=0, problem_seconds=5, discount_seconds=0, no_discount_seconds=0)
+async def test_a_question_waits_only_for_the_agents_short_line() -> None:
+    # Long enough for "One second for the quote." to finish, never the old 3 seconds of
+    # silence before every question; a problem answer still waits its own time.
+    timing = Timing(price_seconds=0, question_seconds=0.3, problem_seconds=5)
     started = time.monotonic()
-    answer = await Desk().quote(tow(vehicle_color=None), slow)
+    answer = await Desk().quote(tow(vehicle_color=None), timing)
     assert answer.need == "color"
-    assert time.monotonic() - started < 1
+    assert 0.3 <= time.monotonic() - started < 1
+    refused = await Desk().quote(tow(vehicle_type="rv"), timing)
+    assert refused.decline
+
+
+async def test_a_problem_answer_still_waits_its_own_time() -> None:
+    timing = Timing(price_seconds=0, question_seconds=0, problem_seconds=0.3)
+    started = time.monotonic()
+    answer = await get_quote(tow(), GoogleMaps(NoRoute(), "key"), Desk().database, timing)
+    assert answer.need == "route"
+    assert 0.3 <= time.monotonic() - started < 1
 
 
 DONT_KNOW = [
@@ -301,7 +317,8 @@ async def test_each_question_names_the_field_its_answer_goes_in() -> None:
     assert "Their answer goes in vehicle_color" in color.message_for_agent
     year = await Desk().quote(tow(vehicle_year=None))
     assert "Their answer goes in vehicle_year" in year.message_for_agent
-    assert "only once they couldn't give even a rough year" in year.message_for_agent
+    assert "unknown only once they couldn't give a rough one" in year.message_for_agent
+    assert ", but only once" not in year.message_for_agent  # one clean sentence
 
 
 async def test_fields_the_agent_may_fill_instead_still_count() -> None:
@@ -312,17 +329,50 @@ async def test_fields_the_agent_may_fill_instead_still_count() -> None:
     assert (await Desk().quote(light)).need == "loaded"
 
 
-async def test_an_unknown_make_is_never_repeated_back_as_a_make() -> None:
-    answer = await Desk().quote(tow(vehicle_make="unknown", vehicle_model=None))
+@pytest.mark.parametrize("make", ["unknown", "N/A", "I don't know", "not sure."])
+async def test_an_unknown_make_is_never_repeated_back_as_a_make(make: str) -> None:
+    answer = await Desk().quote(tow(vehicle_make=make, vehicle_model=None))
     assert "And what model is the vehicle?" in answer.message_for_agent
-    assert "the unknown" not in answer.message_for_agent
+
+
+async def test_a_car_they_dont_know_gets_no_year_question_even_with_the_year_left_out() -> None:
+    answer = await Desk().quote(
+        tow(vehicle_make="unknown", vehicle_model="unknown", vehicle_year=None)
+    )
+    assert answer.need != "year"
+    assert answer.price == 160
+
+
+@pytest.mark.parametrize("said", ["unknown", "Unknown.", "none", " N/A "])
+async def test_a_placeholder_address_is_asked_for_never_looked_up(said: str) -> None:
+    dropoff = await Desk().quote(tow(dropoff_address=said, dropoff_lat=None, dropoff_lng=None))
+    assert dropoff.need == "dropoff"
+    assert QUESTIONS["dropoff"] in dropoff.message_for_agent
+    pickup = await Desk().quote(tow({"address": said, "lat": "", "lng": ""}))
+    assert pickup.need == "pickup"
+    assert "Where's the car right now?" in pickup.message_for_agent
+
+
+async def test_any_size_from_3_up_goes_to_a_person_instead_of_asking_again() -> None:
+    answer = await Desk().quote(tow(vehicle_make="Ford", vehicle_model="F-150", weight_class=4))
+    assert answer.transfer
+    assert answer.need != "weight_class"
+
+
+async def test_no_spare_never_asks_again_where_it_is_going() -> None:
+    answer = await Desk().quote(tow(reason="Tire Service", has_usable_spare=False))
+    assert "unless they already said where it's going" in answer.message_for_agent
 
 
 async def test_the_pickup_size_and_its_load_are_asked_one_at_a_time() -> None:
     pickup = tow(vehicle_make="Ford", vehicle_model="F-150")
     size = await Desk().quote(pickup)
-    assert "regular pickup, or a heavier work truck" in size.message_for_agent
-    assert "carrying a load right now" not in size.message_for_agent
+    message = size.message_for_agent
+    assert "regular pickup, or a heavier work truck" in message
+    # The load comes on the agent's next turn, and only then get_quote: one round trip,
+    # not one per answer (each get_quote call costs a spoken "one second" line).
+    assert message.index("work truck") < message.index("on your next turn")
+    assert "then use get_quote again with weight_class and is_loaded" in message
     load = await Desk().quote(pickup.model_copy(update={"weight_class": 2}))
     assert load.need == "loaded"
     assert "carrying a load right now" in load.message_for_agent
@@ -761,7 +811,13 @@ class HangingDatabase:
 
 async def test_a_database_that_never_answers_cannot_keep_the_caller_waiting() -> None:
     desk = Desk()
-    quick = Timing(price_seconds=0, problem_seconds=0, tool_seconds=0.05, database_seconds=0.05)
+    quick = Timing(
+        price_seconds=0,
+        question_seconds=0,
+        problem_seconds=0,
+        tool_seconds=0.05,
+        database_seconds=0.05,
+    )
     answer = await get_quote(tow(), desk.google, HangingDatabase(), quick, desk.now)
     assert answer.lookup_down is True
     request = ApplyDiscountRequest(conversation_id="conv_test", favor_answer="sure")

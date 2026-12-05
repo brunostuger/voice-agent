@@ -457,8 +457,9 @@ NEXT_STEP = {
     "pickup": (
         "After their yes: only a Tow or an Accident has a drop-off, and a fresh Accident "
         "gets the full coverage question first (with full coverage, no drop-off question). "
-        "If they already said "
-        "where it's going, look that up now with find_place (role dropoff, near_lat and "
+        "If they already said where it's going (a fresh Accident: only once they've "
+        "answered the full coverage question), look that up now with find_place (role "
+        "dropoff, near_lat and "
         "near_lng from this place), with a short line in the same reply. If they haven't, "
         'your next question is where it\'s going, like "And where are we taking it?". '
         "Any other service has no drop-off: " + NEXT_DETAIL
