@@ -209,6 +209,7 @@ def test_after_a_crash_pickup_the_insurance_question_comes_before_the_drop_off()
     message = answer.message_for_agent
     assert "a fresh Accident gets the full coverage question first" in message
     assert message.index("full coverage") < message.index("where it's going")
+    assert "only once they've answered the full coverage question" in message
 
 
 # ---------------------------------------------------------------- deadlines (asyncio)
