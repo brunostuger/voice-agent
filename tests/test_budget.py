@@ -13,8 +13,8 @@ from saved_google import saved_google
 from sqlite_d1 import SqliteD1
 from towdemo import budget
 from towdemo.budget import LOS_ANGELES, PER_CALL, PER_DAY, WHOLE_DAY, CallBudget, los_angeles_day
-from towdemo.database import D1Database, FoundSpot
-from towdemo.google import BudgetSpentError
+from towdemo.database import MOST_SPOTS, D1Database, FoundSpot
+from towdemo.google import BudgetSpentError, NotCountedError, Point
 from towdemo.models import FindPlaceAnswer, FindPlaceRequest, GetQuoteAnswer, GetQuoteRequest
 from towdemo.places import Lookup, both_answer, find_place
 from towdemo.places import Timing as PlaceTiming
@@ -366,7 +366,7 @@ async def test_a_rounded_point_counts_but_a_place_down_the_street_does_not() -> 
     office.remember(CALL, *DODGER_STADIUM)
     office.remember(CALL, *SANTA_MONICA_PIER)
     rounded = await office.quote(pickup_lat=34.0739, pickup_lng=-118.2400)  # about 10 m
-    assert rounded.need != "pickup"
+    assert rounded.price == 160
     down_the_street = await office.quote(pickup_lat=34.0765, pickup_lng=-118.2400)  # 300 m
     assert down_the_street.need == "pickup"
 
@@ -417,6 +417,28 @@ async def test_a_day_with_its_routes_used_up_says_to_try_tomorrow() -> None:
     assert "Please try again tomorrow" in answer.message_for_agent
 
 
+async def test_a_broken_budget_check_sends_no_route_and_gives_no_price() -> None:
+    office = Office()
+    office.remember(CALL, *DODGER_STADIUM)
+    office.remember(CALL, *SANTA_MONICA_PIER)
+    office.sqlite.connection.execute("DROP TABLE google_use")
+    answer = await office.quote()
+    assert office.fake.route_bodies == []
+    assert answer.price is None
+    assert answer.lookup_down is True
+
+
+async def test_google_without_a_budget_sends_nothing() -> None:
+    google, fake = saved_google()  # the app's own Google, before a tool gives it a budget
+    with pytest.raises(NotCountedError):
+        await google.text_search("Griffith Observatory", Point(34.05, -118.24))
+    with pytest.raises(NotCountedError):
+        await google.geocode("Sunset & Vine")
+    with pytest.raises(NotCountedError):
+        await google.driving_meters([Point(*DODGER_STADIUM), Point(*SANTA_MONICA_PIER)])
+    assert fake.searched == []
+
+
 async def test_a_roadside_job_is_priced_even_with_the_routes_used_up() -> None:
     office = Office()
     office.remember(CALL, *DODGER_STADIUM)
@@ -427,7 +449,7 @@ async def test_a_roadside_job_is_priced_even_with_the_routes_used_up() -> None:
     assert answer.price == 65
 
 
-# ---------------------------------------------------------------- a whole call, start to price
+# ---------------------------------------------------------------- the database's memory
 
 
 async def test_the_memory_found_spot_matches_what_get_quote_reads() -> None:
@@ -441,3 +463,19 @@ async def test_the_memory_found_spot_matches_what_get_quote_reads() -> None:
         FoundSpot(34.2, -118.3, False),
     ]
     assert await database.found_places(OTHER_CALL) == []
+
+
+async def test_a_place_found_in_the_area_once_stays_in_the_area() -> None:
+    database = D1Database(SqliteD1())
+    await database.remember_places(CALL, [FoundSpot(34.1, -118.2, False)])
+    await database.remember_places(CALL, [FoundSpot(34.1, -118.2, True)])
+    await database.remember_places(CALL, [FoundSpot(34.1, -118.2, False)])
+    assert await database.found_places(CALL) == [FoundSpot(34.1, -118.2, True)]
+
+
+async def test_too_many_places_at_once_is_an_error_never_a_quiet_cut() -> None:
+    database = D1Database(SqliteD1())
+    spots = [FoundSpot(34.0 + n / 1000, -118.2, True) for n in range(MOST_SPOTS + 1)]
+    with pytest.raises(ValueError):
+        await database.remember_places(CALL, spots)
+    assert await database.found_places(CALL) == []

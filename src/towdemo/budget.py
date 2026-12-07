@@ -27,7 +27,8 @@ PER_CALL: dict[Api, int] = {"text_search": 10, "geocode": 20, "routes": 10}
 
 PER_DAY: dict[Api, int] = {"text_search": 90, "geocode": 180, "routes": 180}
 """The most requests all calls together may send each day. Google's own quotas are 100
-Text Searches, 200 Geocodings and 200 routes a day, so ours always stops first."""
+Text Searches, 200 Geocodings and 200 routes a day, so ours stops first, as long as
+nothing else uses the same Google key that day (see tests/google_answers/record.py)."""
 
 WHOLE_DAY = "all calls"
 """The name the day's total is counted under. A real call id always starts with "conv_"."""
@@ -41,17 +42,17 @@ def los_angeles_day(now: datetime | None = None) -> str:
 class CallBudget:
     """Counts one call's Google requests, and the day's, before each one goes out."""
 
-    def __init__(self, database: Database, conversation_id: str, day: str | None = None) -> None:
+    def __init__(self, database: Database, conversation_id: str) -> None:
         if not conversation_id:
             raise ValueError("A budget needs the call's id")
         self._database = database
         self._conversation_id = conversation_id
-        self._day = day
 
     async def spend(self, api: Api) -> None:
         # The day is read at each request, so a call that runs past midnight counts in
-        # the new day, the same day Google counts it in.
-        day = self._day or los_angeles_day()
+        # the new day, the same day Google counts it in. Its own count starts over then
+        # too, which could give it a second budget, but a call lasts at most 5 minutes.
+        day = los_angeles_day()
         # The call first: a call over its own budget never uses up the day's.
         if not await self._database.spend_google(day, self._conversation_id, api, PER_CALL[api]):
             raise BudgetSpentError(api, whole_day=False)

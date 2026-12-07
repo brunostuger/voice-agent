@@ -11,8 +11,8 @@ saved Google responses, so the tests need no internet and no key.
 Every request also has its own deadline (`REQUEST_SECONDS`). A slow answer
 raises TimeoutError instead of keeping the caller waiting.
 
-A `Meter` can count every request before it goes out (budget.py), so one call,
-or one busy day, can't use up Google's daily quota for everyone.
+Every request must be counted first by a `Meter` (budget.py), so one call, or one
+busy day, can't use up Google's daily quota for everyone. Without one, nothing is sent.
 """
 
 import asyncio
@@ -126,11 +126,16 @@ class Place:
         return Point(self.lat, self.lng)
 
 
+class NotCountedError(Exception):
+    """Google was asked something without a meter to count it. Nothing was sent."""
+
+
 class GoogleMaps:
     """Asks Google for places. Turns its answers into `Place` objects.
 
-    With a `meter`, every request is counted first, and refused once the budget is
-    spent. The agent's tools always use one (see `for_call`).
+    Every request is counted by the `meter` first, and refused once the budget is
+    spent. Without a meter, every request is refused: the tools get one for each call
+    with `for_call`, so no code can reach Google without counting.
     """
 
     def __init__(self, http: HttpClient, api_key: str, meter: Meter | None = None) -> None:
@@ -143,8 +148,9 @@ class GoogleMaps:
         return GoogleMaps(self._http, self._api_key, meter)
 
     async def _spend(self, api: Api) -> None:
-        if self._meter is not None:
-            await self._meter.spend(api)
+        if self._meter is None:
+            raise NotCountedError(f"{api} was asked without a budget")
+        await self._meter.spend(api)
 
     async def text_search(
         self,

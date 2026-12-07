@@ -4,6 +4,8 @@ Run it again only when the searches change:  uv run python tests/google_answers/
 Only the drives (Google Routes):             uv run python tests/google_answers/record.py --routes
 It needs GOOGLE_MAPS_API_KEY in .env (the key is read, never printed or saved).
 It makes about 40 Google requests, well inside the free monthly amount.
+They use the same key as the live demo but aren't counted in the demo's own budget
+(budget.py), so they come off Google's daily quota first: run it on a quiet day.
 """
 
 import asyncio
@@ -19,7 +21,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from saved_google import answer_file, route_words  # noqa: E402
 from sqlite_d1 import SqliteD1  # noqa: E402
 from towdemo.database import D1Database  # noqa: E402
-from towdemo.google import GEOCODE_URL, ROUTES_URL, GoogleMaps, JsonObject, Point  # noqa: E402
+from towdemo.google import GEOCODE_URL, ROUTES_URL, Api, GoogleMaps, JsonObject, Point  # noqa: E402
 from towdemo.models import FindPlaceRequest  # noqa: E402
 from towdemo.places import Timing, find_place  # noqa: E402
 
@@ -108,8 +110,15 @@ def _read_key() -> str:
     raise SystemExit("GOOGLE_MAPS_API_KEY is missing from .env")
 
 
+class CountNothing:
+    """A meter that lets every request through. Only for recording, never in the app."""
+
+    async def spend(self, api: Api) -> None:
+        return None
+
+
 async def main() -> None:
-    google = GoogleMaps(RecordingHttpClient(), _read_key())
+    google = GoogleMaps(RecordingHttpClient(), _read_key(), CountNothing())
     # A throwaway database in memory, for find_place's Google budget and memory.
     database = D1Database(SqliteD1())
     # "--routes" records only the drives, leaving the place searches as they are.
