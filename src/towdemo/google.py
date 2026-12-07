@@ -10,12 +10,15 @@ saved Google responses, so the tests need no internet and no key.
 
 Every request also has its own deadline (`REQUEST_SECONDS`). A slow answer
 raises TimeoutError instead of keeping the caller waiting.
+
+A `Meter` can count every request before it goes out (budget.py), so one call,
+or one busy day, can't use up Google's daily quota for everyone.
 """
 
 import asyncio
 import re
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 JsonObject = dict[str, Any]
 
@@ -61,6 +64,29 @@ class GoogleRefusedError(Exception):
     """Google said no: a bad or blocked key, or a daily quota used up."""
 
 
+type Api = Literal["text_search", "geocode", "routes"]
+"""The three Google services, each with its own budget."""
+
+
+class BudgetSpentError(Exception):
+    """Our own budget said no before anything was sent to Google."""
+
+    def __init__(self, api: Api, whole_day: bool) -> None:
+        scope = "the whole demo today" if whole_day else "this call"
+        super().__init__(f"No {api} requests left for {scope}")
+        self.api = api
+        self.whole_day = whole_day
+        """True when the whole demo used up the day's budget, False when only this call did."""
+
+
+class Meter(Protocol):
+    """Counts one request to a Google service, before it's sent."""
+
+    async def spend(self, api: Api) -> None:
+        """Raises BudgetSpentError when there's nothing left to spend."""
+        ...
+
+
 class HttpClient(Protocol):
     """The only way this code reaches the internet."""
 
@@ -101,11 +127,24 @@ class Place:
 
 
 class GoogleMaps:
-    """Asks Google for places. Turns its answers into `Place` objects."""
+    """Asks Google for places. Turns its answers into `Place` objects.
 
-    def __init__(self, http: HttpClient, api_key: str) -> None:
+    With a `meter`, every request is counted first, and refused once the budget is
+    spent. The agent's tools always use one (see `for_call`).
+    """
+
+    def __init__(self, http: HttpClient, api_key: str, meter: Meter | None = None) -> None:
         self._http = http
         self._api_key = api_key
+        self._meter = meter
+
+    def for_call(self, meter: Meter) -> GoogleMaps:
+        """The same Google, with every request counted by `meter`."""
+        return GoogleMaps(self._http, self._api_key, meter)
+
+    async def _spend(self, api: Api) -> None:
+        if self._meter is not None:
+            await self._meter.spend(api)
 
     async def text_search(
         self,
@@ -134,6 +173,7 @@ class GoogleMaps:
         if open_now:
             body["openNow"] = True
         headers = {"X-Goog-Api-Key": self._api_key, "X-Goog-FieldMask": FIELD_MASK}
+        await self._spend("text_search")
         try:
             async with asyncio.timeout(REQUEST_SECONDS):
                 answer = await self._http.post_json(TEXT_SEARCH_URL, body, headers)
@@ -153,6 +193,7 @@ class GoogleMaps:
             "language": "en",
             "key": self._api_key,
         }
+        await self._spend("geocode")
         async with asyncio.timeout(REQUEST_SECONDS):
             answer = await self._http.get_json(GEOCODE_URL, params)
         status = answer.get("status", "")
@@ -177,6 +218,7 @@ class GoogleMaps:
         if stops:
             body["intermediates"] = [_waypoint(point) for point in stops]
         headers = {"X-Goog-Api-Key": self._api_key, "X-Goog-FieldMask": ROUTE_FIELD_MASK}
+        await self._spend("routes")
         try:
             async with asyncio.timeout(REQUEST_SECONDS):
                 answer = await self._http.post_json(ROUTES_URL, body, headers)

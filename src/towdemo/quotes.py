@@ -6,7 +6,10 @@ get_quote, in order:
    spare a tow (we carry no spare tires).
 2. If something the price needs is missing, tell the dispatcher the one next thing to
    ask, with no price. The questions come in the order a dispatcher asks them.
-3. Measure the drive with Google Routes, through any stops, with a deadline.
+   Every place must be one find_place gave the agent in this very call (the pickup
+   one in Los Angeles County), or it gets looked up first.
+3. Measure the drive with Google Routes, through any stops, with a deadline, counted
+   against the call's and the day's Google budget (budget.py).
 4. Price it (pricing.py), remember it for apply_discount, and write the dispatcher's
    price line in `message_for_agent`.
 
@@ -26,10 +29,10 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import pairwise
-from zoneinfo import ZoneInfo
 
-from towdemo.database import Database
-from towdemo.google import GoogleMaps, GoogleRefusedError, HttpError, Point
+from towdemo.budget import LOS_ANGELES, CallBudget
+from towdemo.database import Database, FoundSpot
+from towdemo.google import BudgetSpentError, GoogleMaps, GoogleRefusedError, HttpError, Point
 from towdemo.models import (
     NOT_SAID,
     ApplyDiscountAnswer,
@@ -50,11 +53,9 @@ from towdemo.pricing import (
     dollars,
     price,
 )
-from towdemo.spoken import distance_words, plain_words
+from towdemo.spoken import distance_words, miles_between, plain_words
 
 logger = logging.getLogger(__name__)
-
-LOS_ANGELES = ZoneInfo("America/Los_Angeles")
 
 ETA = "30 to 45 minutes"
 """How soon a driver gets there. Must match the agent's {{eta}} value."""
@@ -65,8 +66,8 @@ YARD_NAME = "our yard in Vernon"
 
 FUEL_GALLONS = 2
 
-# Rough boxes around Los Angeles County and California. A place outside them didn't
-# come from find_place (which checks the county exactly), so it gets looked up again.
+# Rough boxes around Los Angeles County and California. save_call_details keeps only map
+# points inside them (get_quote checks each place against find_place's memory instead).
 # The county has two boxes: the mainland, and its islands (Santa Catalina and San Clemente).
 type Boxes = tuple[tuple[float, float, float, float], ...]
 ISLANDS = (32.75, -118.65, 33.50, -118.25)
@@ -169,18 +170,33 @@ async def _quote(
         or no_spare(request)
         or missing_answer(request)
         or vehicle_size_question(request)
-        or bad_places(request)
     )
     if blocked:
         return blocked, timing.question_seconds
 
+    if not request.conversation_id:
+        # The agent's tool settings always fill in the call's id. Without it, nothing
+        # shows which places find_place gave this call, and there's no budget to count.
+        logger.error("get_quote got no conversation_id; check the tool's settings")
+        return _down_answer(), timing.problem_seconds
+    not_looked_up = bad_places(request, await database.found_places(request.conversation_id))
+    if not_looked_up:
+        return not_looked_up, timing.question_seconds
+
     points = _route_points(request)
+    budget = CallBudget(database, request.conversation_id)
     try:
         async with asyncio.timeout(timing.route_seconds):
-            meters = await google.driving_meters(points) if _is_tow(request) else 0
+            if _is_tow(request):
+                meters = await google.for_call(budget).driving_meters(points)
+            else:
+                meters = 0
     except TimeoutError:
         logger.warning("get_quote: Google Routes was too slow")
         return _slow_answer(), 0
+    except BudgetSpentError as error:
+        logger.warning("get_quote: %s", error)
+        return _limit_answer(error.whole_day), timing.problem_seconds
     except (GoogleRefusedError, HttpError) as error:
         logger.warning("get_quote: Google Routes refused or failed: %s", error)
         return _down_answer(), timing.problem_seconds
@@ -522,14 +538,20 @@ def _heavy_truck_answer() -> GetQuoteAnswer:
     )
 
 
-def bad_places(request: GetQuoteRequest) -> GetQuoteAnswer | None:
-    """Every place must come from find_place. A point far outside the area didn't."""
-    checks = [("pickup", request.pickup_lat, request.pickup_lng, LA_COUNTY_BOXES)]
+SAME_SPOT_MILES = 0.06
+"""How close (about 100 meters) a place must be to one find_place gave, to be that place.
+The agent copies find_place's numbers digit for digit; this only forgives rounding."""
+
+
+def bad_places(request: GetQuoteRequest, found: list[FoundSpot]) -> GetQuoteAnswer | None:
+    """Every place must be one find_place gave the agent in this call (`found`), and the
+    pickup must be in Los Angeles County. Anything else gets looked up first."""
+    checks = [("pickup", request.pickup_lat, request.pickup_lng, True)]
     if _is_tow(request) and not _goes_to_yard(request):
-        checks.append(("dropoff", request.dropoff_lat, request.dropoff_lng, CALIFORNIA_BOXES))
-    checks += [("stop", stop.lat, stop.lng, CALIFORNIA_BOXES) for stop in _stops(request)]
-    for role, lat, lng, boxes in checks:
-        if lat is None or lng is None or not inside(lat, lng, boxes):
+        checks.append(("dropoff", request.dropoff_lat, request.dropoff_lng, False))
+    checks += [("stop", stop.lat, stop.lng, False) for stop in _stops(request)]
+    for role, lat, lng, needs_area in checks:
+        if lat is None or lng is None or not was_found(lat, lng, found, needs_area):
             return GetQuoteAnswer(
                 ok=False,
                 need=role,
@@ -540,6 +562,16 @@ def bad_places(request: GetQuoteRequest) -> GetQuoteAnswer | None:
                 ),
             )
     return None
+
+
+def was_found(lat: float, lng: float, found: list[FoundSpot], needs_area: bool) -> bool:
+    """Whether find_place gave this place in this call (in the pickup area, if it must be)."""
+    here = Point(lat, lng)
+    return any(
+        miles_between(here, Point(spot.lat, spot.lng)) <= SAME_SPOT_MILES
+        and (spot.in_area or not needs_area)
+        for spot in found
+    )
 
 
 # ---------------------------------------------------------------- the vehicle
@@ -779,6 +811,28 @@ def _down_answer() -> GetQuoteAnswer:
         message_for_agent=(
             "Don't give a price. Say: \"I'm sorry, our pricing system isn't answering right "
             'now. Can I have a dispatcher call you right back with the price?"'
+        ),
+    )
+
+
+def _limit_answer(whole_day: bool) -> GetQuoteAnswer:
+    """The Google budget for routes is spent: for this call, or for the whole demo today."""
+    if whole_day:
+        line = (
+            "Sorry, the demo line has used up today's price lookups, so I can't work out a "
+            "price right now. Please try again tomorrow."
+        )
+    else:
+        line = (
+            "Sorry, this demo call can't work out any more prices. You're welcome to start "
+            "a new demo call."
+        )
+    return GetQuoteAnswer(
+        ok=False,
+        limit_reached="day" if whole_day else "call",
+        message_for_agent=(
+            "Don't give a price, and don't use get_quote again in this call: the demo's "
+            f'price lookups are used up. Say: "{line}" Then say goodbye inside end_call.'
         ),
     )
 

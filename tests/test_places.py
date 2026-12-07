@@ -4,20 +4,31 @@ import asyncio
 import time
 
 from saved_google import saved_google
+from sqlite_d1 import SqliteD1
+from towdemo.database import D1Database
 from towdemo.google import GoogleMaps, Place, clean_text
 from towdemo.models import FindPlaceAnswer, FindPlaceRequest
 from towdemo.places import Lookup, Timing, both_answer, find_place, nearest_answer, single_answer
 
 NO_WAIT = Timing(least_seconds=0)
 NEAR_GRIFFITH = {"near_lat": 34.1184, "near_lng": -118.3004}
+CALL = "conv_test"
+
+
+def look_up(
+    request: FindPlaceRequest, google: GoogleMaps, timing: Timing = NO_WAIT
+) -> FindPlaceAnswer:
+    """Runs find_place in a call (the tool settings always send its id), on a fresh database."""
+    if not request.conversation_id:
+        request = request.model_copy(update={"conversation_id": CALL})
+    return asyncio.run(find_place(request, google, D1Database(SqliteD1()), timing))
 
 
 def ask(role: str, query: str, **fields: object) -> tuple[FindPlaceAnswer, list[str]]:
     """Runs find_place on saved Google answers. Returns the answer and what was searched."""
     google, fake = saved_google()
     request = FindPlaceRequest.model_validate({"role": role, "query": query, **fields})
-    answer = asyncio.run(find_place(request, google, NO_WAIT))
-    return answer, fake.searched
+    return look_up(request, google), fake.searched
 
 
 # ---------------------------------------------------------------- places that are found
@@ -59,7 +70,7 @@ def test_the_closest_repair_shop_must_be_open_now_and_closest_first() -> None:
     request = FindPlaceRequest(
         role="dropoff", query="auto repair shop", nearest=True, near_lat=34.1184, near_lng=-118.3004
     )
-    answer = asyncio.run(find_place(request, google, NO_WAIT))
+    answer = look_up(request, google)
     body = fake.text_search_bodies[0]
     assert body["openNow"] is True
     assert body["rankPreference"] == "DISTANCE"
@@ -220,7 +231,7 @@ def run_timed(
 ) -> tuple[FindPlaceAnswer, float]:
     google, _ = saved_google(**google_options)
     started = time.monotonic()
-    answer = asyncio.run(find_place(request, google, timing))
+    answer = look_up(request, google, timing)
     return answer, time.monotonic() - started
 
 
@@ -366,7 +377,7 @@ class BrokenHttp:
 
 def test_a_dropped_connection_to_google_says_the_map_is_down() -> None:
     request = FindPlaceRequest(role="pickup", query="Griffith Observatory")
-    answer = asyncio.run(find_place(request, GoogleMaps(BrokenHttp(), "key"), NO_WAIT))
+    answer = look_up(request, GoogleMaps(BrokenHttp(), "key"))
     assert answer.lookup_down is True
 
 

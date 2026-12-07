@@ -35,6 +35,20 @@ class SavedJob:
     """How long ago it was last saved, in whole seconds."""
 
 
+@dataclass(frozen=True)
+class FoundSpot:
+    """A place find_place gave the agent in a call: its map point, and whether it's in the
+    area where pickups must be (Los Angeles County)."""
+
+    lat: float
+    lng: float
+    in_area: bool
+
+
+MOST_SPOTS = 20
+"""The most places one find_place answer can remember at once (it gives at most a few)."""
+
+
 type PriceUpdate = Literal["from_quote", "none", "keep"]
 """What a save does with the job's price: copy it (with the discount and what was priced)
 from get_quote's saved quote, clear it, or keep what the job has."""
@@ -99,6 +113,23 @@ class Database(Protocol):
         So two saves arriving together can never wipe out each other's details, and the
         same job is always one row.
         """
+        ...
+
+    async def spend_google(self, day: str, scope: str, api: str, limit: int) -> bool:
+        """Counts one request to a Google service, if `scope` (a call, or the whole day) has
+        sent fewer than `limit` on `day`. False, with nothing counted, when it has.
+
+        The check and the count are one SQL statement, so requests arriving together can
+        never go over the limit.
+        """
+        ...
+
+    async def remember_places(self, conversation_id: str, spots: list[FoundSpot]) -> None:
+        """Keeps the places find_place gave the agent in this call (each place once)."""
+        ...
+
+    async def found_places(self, conversation_id: str) -> list[FoundSpot]:
+        """Every place find_place gave the agent in this call."""
         ...
 
 
@@ -249,6 +280,44 @@ class D1Database:
                 seen_saves,
             )
         return changed == 1
+
+    async def spend_google(self, day: str, scope: str, api: str, limit: int) -> bool:
+        if limit <= 0:
+            return False
+        # A new row starts at 1. An existing one counts up only while it's under the limit;
+        # at the limit, the update's WHERE stops it and no row changes.
+        changed = await self._run(
+            "INSERT INTO google_use (day, scope, api, used) VALUES (?, ?, ?, 1)"
+            " ON CONFLICT (day, scope, api) DO UPDATE SET used = used + 1 WHERE used < ?",
+            day,
+            scope,
+            api,
+            limit,
+        )
+        return changed == 1
+
+    async def remember_places(self, conversation_id: str, spots: list[FoundSpot]) -> None:
+        spots = spots[:MOST_SPOTS]
+        if not spots:
+            return
+        values: list[Any] = []
+        for spot in spots:
+            values += [conversation_id, spot.lat, spot.lng, int(spot.in_area)]
+        rows = ", ".join("(?, ?, ?, ?)" for _ in spots)
+        await self._run(
+            "INSERT OR IGNORE INTO found_places (conversation_id, lat, lng, in_area)"
+            f" VALUES {rows}",
+            *values,
+        )
+
+    async def found_places(self, conversation_id: str) -> list[FoundSpot]:
+        rows = await self._rows(
+            "SELECT lat, lng, in_area FROM found_places WHERE conversation_id = ?",
+            conversation_id,
+        )
+        return [
+            FoundSpot(float(row["lat"]), float(row["lng"]), bool(row["in_area"])) for row in rows
+        ]
 
     async def _rows(self, sql: str, *values: Any) -> list[dict[str, Any]]:
         statement = self._binding.prepare(sql)

@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from saved_google import answer_file, route_words  # noqa: E402
+from sqlite_d1 import SqliteD1  # noqa: E402
+from towdemo.database import D1Database  # noqa: E402
 from towdemo.google import GEOCODE_URL, ROUTES_URL, GoogleMaps, JsonObject, Point  # noqa: E402
 from towdemo.models import FindPlaceRequest  # noqa: E402
 from towdemo.places import Timing, find_place  # noqa: E402
@@ -108,9 +110,13 @@ def _read_key() -> str:
 
 async def main() -> None:
     google = GoogleMaps(RecordingHttpClient(), _read_key())
+    # A throwaway database in memory, for find_place's Google budget and memory.
+    database = D1Database(SqliteD1())
     # "--routes" records only the drives, leaving the place searches as they are.
-    for search in [] if "--routes" in sys.argv else SEARCHES:
-        answer = await find_place(search, google, Timing(least_seconds=0))
+    for number, search in enumerate([] if "--routes" in sys.argv else SEARCHES):
+        # Each search as its own made-up call, so no single call's budget runs out.
+        search = search.model_copy(update={"conversation_id": f"conv_record{number:03}"})
+        answer = await find_place(search, google, database, Timing(least_seconds=0))
         print(f"   find_place found={answer.found}: {answer.message_for_agent[:90]}...")
     for points in ROUTES:
         meters = await google.driving_meters(points)

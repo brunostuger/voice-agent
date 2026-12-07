@@ -13,6 +13,7 @@ import pytest
 
 from saved_google import saved_google
 from sqlite_d1 import SqliteD1
+from towdemo.budget import LOS_ANGELES
 from towdemo.database import D1Database
 from towdemo.google import GoogleMaps
 from towdemo.models import (
@@ -21,7 +22,7 @@ from towdemo.models import (
     GetQuoteAnswer,
     GetQuoteRequest,
 )
-from towdemo.quotes import LOS_ANGELES, Timing, apply_discount, get_quote, say_when
+from towdemo.quotes import Timing, apply_discount, get_quote, say_when
 
 # Lets pytest run the async tests, with anyio (it comes with FastAPI).
 pytestmark = pytest.mark.anyio
@@ -73,12 +74,21 @@ def tow(pickup: dict[str, Any] = DODGER_STADIUM, **fields: Any) -> GetQuoteReque
     return GetQuoteRequest.model_validate({k: v for k, v in body.items() if v is not None})
 
 
+LOOKED_UP = [DODGER_STADIUM, SANTA_MONICA_PIER, GRIFFITH, HOLLYWOOD_BLVD, PASADENA]
+"""The places find_place already gave the agent earlier in the test call (all in the county)."""
+
+
 class Desk:
     """One test's Google, database and clock, with shortcuts for both tools."""
 
     def __init__(self, now: datetime = WEDNESDAY_10_AM, **google_options: float | int) -> None:
         self.google, self.fake = saved_google(**google_options)
-        self.database = D1Database(SqliteD1())
+        self.sqlite = SqliteD1()
+        self.sqlite.connection.executemany(
+            "INSERT INTO found_places (conversation_id, lat, lng, in_area) VALUES (?, ?, ?, 1)",
+            [("conv_test", place["lat"], place["lng"]) for place in LOOKED_UP],
+        )
+        self.database = D1Database(self.sqlite)
         self.now = now
 
     async def quote(self, request: GetQuoteRequest, timing: Timing = NO_WAITING) -> GetQuoteAnswer:
@@ -746,10 +756,15 @@ async def test_the_phone_number_is_never_saved() -> None:
     assert "2135550100" not in saved.details
 
 
-async def test_a_placeholder_call_id_saves_nothing() -> None:
+async def test_a_placeholder_call_id_gets_no_price_and_saves_nothing() -> None:
     desk = Desk()
     answer = await desk.quote(tow(conversation_id="unknown"))
-    assert answer.ok
+    # Without the call's id nothing shows the places came from find_place in this call, and
+    # there's no Google budget to count against: no price, no lookup, nothing saved.
+    assert not answer.ok
+    assert answer.price is None
+    assert answer.lookup_down is True
+    assert desk.fake.searched == []
     assert await desk.database.last_quote("unknown", 1) is None
     for placeholder in ("undefined", "test", "0", "-", "conv_"):
         assert tow(conversation_id=placeholder).conversation_id == ""
@@ -916,7 +931,7 @@ class PriceChangesMidway(D1Database):
 
 async def test_a_price_that_changes_during_the_discount_asks_to_try_again() -> None:
     desk = Desk()
-    desk.database = PriceChangesMidway(SqliteD1())
+    desk.database = PriceChangesMidway(desk.sqlite)
     await desk.quote(tow())
     answer = await desk.discount()
     assert answer.need == "retry"

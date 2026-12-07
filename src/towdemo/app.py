@@ -146,9 +146,11 @@ async def after_call(request: Request, env: Env) -> Received:
     dependencies=[Depends(check_tool_secret)],
     response_model_exclude_none=True,
 )
-async def agent_find_place(request: FindPlaceRequest, google: Google) -> FindPlaceAnswer:
+async def agent_find_place(
+    request: FindPlaceRequest, google: Google, database: Db
+) -> FindPlaceAnswer:
     """The agent's find_place tool: turns what the caller said into a checked place."""
-    return await find_place(request, google)
+    return await find_place(request, google, database)
 
 
 @app.post(

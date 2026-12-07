@@ -61,9 +61,11 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 
 - **When something fails, the tool still answers.** A dropped connection, a database that doesn't answer or an odd reply from Google turns into a plain line for the agent ("my map isn't loading"), never a crashed tool.
 - **Text from outside is cleaned.** Business owners write their own names on Google Maps, and the agent reads our answers as instructions. So Google's text keeps only letters, digits and the marks addresses use (no quote marks, line breaks or brackets), and long names are cut short. Inside the agent's instructions, the caller's own words come back only in short, plain pieces, like the make in "And what model is the Honda?".
-- **Places outside the area get no coordinates.** A pickup outside Los Angeles County never comes back from the place lookup with map coordinates, so the agent has nothing to price it with. The price tool also checks every place against a rough box around the area.
+- **Places outside the area get no coordinates.** A pickup outside Los Angeles County never comes back from the place lookup with map coordinates, so the agent has nothing to price it with.
+- **Only looked-up places get a price.** The place lookup remembers every place it gives the agent, for that call only. The price tool prices a place only if the lookup gave it in this same call (and the pickup only if it's in Los Angeles County). A place from another call, or numbers the agent made up, get "look it up first".
+- **Google has a budget.** Google's daily quotas would stop the map for every visitor, so the tools count each Google request in the database before sending it. One call may send at most 10 place searches, 20 corner lookups and 10 routes. All calls together stop a little before Google's own daily quotas. When a budget is used up, the agent says so plainly and ends the call, instead of retrying.
 - **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the numbers the caller gives (enough for the on-screen text message) and never an insurance claim number. Every free-text field is cut to 300 characters.
-- **Each call keeps its own price.** Prices are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). Anything else, like "unknown", saves nothing, so a placeholder can't mix two calls.
+- **Each call keeps its own prices and places.** Prices and looked-up places are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). A request without a real id, like "unknown", gets no Google lookup and no price, so a placeholder can't mix two calls or skip the budget.
 
 ## How it's built
 
