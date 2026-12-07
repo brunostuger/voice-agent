@@ -4,7 +4,8 @@ The demo page runs Turnstile's widget, which gives the browser a one-time token.
 server sends that token, with our secret key, to Cloudflare's Siteverify service and
 trusts only its answer: a token can be made up, expired or already used, and Siteverify
 is the only one who knows. The answer must also name our own site, so a token from
-another site's widget doesn't count.
+another site's widget doesn't count, and the action the page made the token for
+("visit" or "call"), so a token made to open a visit can't start a call.
 """
 
 import asyncio
@@ -16,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 OUR_SITE = "demo.brunostuger.com"
+VISIT, CALL = "visit", "call"
+"""The robot check's actions: opening the demo page, and starting a call."""
 LONGEST_TOKEN = 2048
 """Turnstile's tokens are at most 2,048 characters."""
 VERIFY_SECONDS = 5.0
@@ -39,9 +42,11 @@ class RobotCheckDownError(Exception):
 
 
 async def passed_robot_check(
-    http: HttpClient, secret: str, token: str, address: str, site: str = OUR_SITE
+    http: HttpClient, secret: str, token: str, address: str, action: str, site: str = OUR_SITE
 ) -> bool:
-    """True if Siteverify says the token is good, fresh, unused and from our site.
+    """True if Siteverify says the token is good, fresh, unused, from our site, and made
+    for this `action` (the page names what each token is for: "visit" or "call"), so a
+    token made for one thing can't be spent on another.
 
     RobotCheckDownError when Siteverify can't be reached or can't check tokens, so the
     visitor can be told to try again instead of being called a robot.
@@ -59,7 +64,11 @@ async def passed_robot_check(
         # A dropped connection on Cloudflare is a JavaScript error, so every kind counts here.
         logger.warning("Siteverify failed: %s", type(error).__name__)
         raise RobotCheckDownError from error
-    passed = answer.get("success") is True and answer.get("hostname") == site
+    passed = (
+        answer.get("success") is True
+        and answer.get("hostname") == site
+        and answer.get("action") == action
+    )
     if not passed:
         codes = answer.get("error-codes")
         if isinstance(codes, list) and OUR_FAULT.intersection(map(str, codes)):

@@ -21,8 +21,10 @@ USER_AGENT = "brunostuger-demo/1.0 (+https://demo.brunostuger.com)"
 class WorkersHttpClient:
     """Sends requests with Cloudflare's `fetch` and reads the JSON answer."""
 
-    async def get_json(self, url: str, params: dict[str, str]) -> JsonObject:
-        return await self._send(f"{url}?{urlencode(params)}", method="GET", headers={})
+    async def get_json(
+        self, url: str, params: dict[str, str], headers: dict[str, str] | None = None
+    ) -> JsonObject:
+        return await self._send(f"{url}?{urlencode(params)}", method="GET", headers=headers or {})
 
     async def post_json(self, url: str, body: JsonObject, headers: dict[str, str]) -> JsonObject:
         return await self._send(
