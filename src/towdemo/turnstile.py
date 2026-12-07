@@ -21,9 +21,16 @@ LONGEST_TOKEN = 2048
 VERIFY_SECONDS = 5.0
 """The longest we wait for Siteverify's answer."""
 
-OUR_FAULT = {"missing-input-secret", "invalid-input-secret", "internal-error"}
-"""Siteverify's error codes that mean our secret is wrong or Cloudflare had a problem,
-never that the visitor is a robot."""
+OUR_FAULT = {
+    "missing-input-secret",
+    "invalid-input-secret",
+    "invalid-parsed-secret",
+    "invalid-widget-id",
+    "bad-request",
+    "internal-error",
+}
+"""Siteverify's error codes that mean our secret or our request is wrong, or Cloudflare had
+a problem, never that the visitor is a robot."""
 
 
 class RobotCheckDownError(Exception):

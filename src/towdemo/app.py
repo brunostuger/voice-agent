@@ -252,7 +252,7 @@ async def api_session(
     # Cloudflare sets this header to the visitor's real internet address; nobody can fake it.
     ip = request.headers.get("cf-connecting-ip", "")
     try:
-        address = visitors.address_key(ip, secret)
+        address = visitors.scramble_address(ip, secret)
     except ValueError as error:
         raise HTTPException(status_code=400, detail="No visitor address") from error
 

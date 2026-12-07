@@ -21,11 +21,12 @@ from towdemo.visitors import (
     LIMITS,
     CallsLeft,
     RobotCheckFailedError,
-    address_key,
     calls_left,
     get_code,
     new_ticket,
     open_visit,
+    scramble_address,
+    scramble_phone,
     start_call,
     use_code,
     visitor_id,
@@ -37,6 +38,7 @@ SECRET = "a-test-secret-of-twenty-plus-characters"
 DAY = "2026-12-07"
 HOME = "203.0.113.7"
 CAFE = "198.51.100.20"
+PHONE = scramble_phone("+1 (424) 555-0100", SECRET)
 
 
 @pytest.fixture
@@ -85,7 +87,7 @@ class Front:
 
 
 def key(address: str) -> str:
-    return address_key(address, SECRET)
+    return scramble_address(address, SECRET)
 
 
 # The ticket and the visitor's id
@@ -122,7 +124,7 @@ def test_an_address_is_scrambled_the_same_way_every_time() -> None:
 
 
 def test_another_secret_scrambles_an_address_differently() -> None:
-    assert address_key(HOME, SECRET) != address_key(HOME, SECRET + "x")
+    assert scramble_address(HOME, SECRET) != scramble_address(HOME, SECRET + "x")
 
 
 def test_one_home_line_counts_as_one_address_with_ipv6() -> None:
@@ -144,7 +146,29 @@ def test_something_that_isnt_an_address_is_refused(address: str) -> None:
 @pytest.mark.parametrize("secret", ["", "short", "x" * 19])
 def test_no_address_is_scrambled_with_a_missing_or_short_secret(secret: str) -> None:
     with pytest.raises(ValueError):
-        address_key(HOME, secret)
+        scramble_address(HOME, secret)
+
+
+# Scrambled phone numbers
+
+
+def test_a_phone_number_is_scrambled_from_its_digits_only() -> None:
+    assert PHONE == scramble_phone("+14245550100", SECRET) == scramble_phone("14245550100", SECRET)
+    assert scramble_phone("+14245550101", SECRET) != PHONE
+    assert "4245550100" not in PHONE
+    # A number and an address with the same digits never get the same key.
+    assert scramble_phone("1234", SECRET) != scramble_address("0.0.4.210", SECRET)
+
+
+@pytest.mark.parametrize("number", ["", "Anonymous", "+", "() -"])
+def test_something_without_digits_isnt_a_phone_number(number: str) -> None:
+    with pytest.raises(ValueError):
+        scramble_phone(number, SECRET)
+
+
+def test_no_number_is_scrambled_with_a_short_secret() -> None:
+    with pytest.raises(ValueError):
+        scramble_phone("+14245550100", "short")
 
 
 # Opening a visit
@@ -244,9 +268,9 @@ async def test_moving_to_another_address_doesnt_give_more_calls_with_the_same_ti
 
 async def test_a_phone_number_counts_too() -> None:
     front = Front()
-    assert await front.call(await front.visitor(HOME), HOME, phone="phone-key-1")
-    assert await front.call(await front.visitor(CAFE), CAFE, phone="phone-key-1")
-    assert not await front.call(await front.visitor("192.0.2.1"), "192.0.2.1", phone="phone-key-1")
+    assert await front.call(await front.visitor(HOME), HOME, phone=PHONE)
+    assert await front.call(await front.visitor(CAFE), CAFE, phone=PHONE)
+    assert not await front.call(await front.visitor("192.0.2.1"), "192.0.2.1", phone=PHONE)
     # Browser calls have no number, so they never count against each other that way.
     assert await front.call(await front.visitor("192.0.2.2"), "192.0.2.2")
     assert await front.call(await front.visitor("192.0.2.3"), "192.0.2.3")
@@ -333,19 +357,34 @@ async def test_the_page_and_the_check_always_agree(monkeypatch: pytest.MonkeyPat
     # The page's "calls left" and the database's check are worked out separately, so a
     # few hundred random calls check that a call starts exactly when the page says it can.
     front = Front()
+    # Earlier this month: 44 calls of 3 minutes, so 168 minutes are left, room for 33 calls
+    # of 5 minutes with 3 minutes too few for another.
+    for number in range(44):
+        front.sql(
+            "INSERT INTO demo_calls (visitor_id, address_key, way, day, month, minutes)"
+            " VALUES (?, ?, 'browser', '2026-12-28', '2026-12', 3)",
+            f"old-{number}",
+            f"old-{number}",
+        )
     chance = random.Random(7)
-    addresses = ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
-    people = [(await front.visitor(where), where) for where in addresses * 3]
-    phones = ["", "", "phone-key-1", "phone-key-2"]
-    for step in range(300):
-        if step % 60 == 0:  # a new day every 60 steps, the same month
-            day = f"2026-12-0{step // 60 + 1}"
+    addresses = [f"192.0.2.{number}" for number in range(1, 9)]
+    people = [(await front.visitor(where), where) for where in addresses * 2]
+    phones = ["", "", PHONE, scramble_phone("+14245550199", SECRET)]
+    started_on: dict[str, int] = {}
+    for step in range(400):
+        if step % 80 == 0:  # a new day every 80 steps, in the same month
+            day = f"2026-12-0{step // 80 + 1}"
             monkeypatch.setattr(budget, "los_angeles_day", lambda now=None, day=day: day)
         person, home = chance.choice(people)
         where = chance.choice([home, *addresses])
         phone = chance.choice(phones)
         left = await calls_left(front.database, person, key(where), phone)
-        assert await front.call(person, where, phone=phone) == (left.yours > 0), step
+        started = await front.call(person, where, phone=phone)
+        assert started == (left.yours > 0), step
+        started_on[day] = started_on.get(day, 0) + started
+    # The demo's own limits were both reached: the first day's 20, then the month's minutes.
+    assert started_on["2026-12-01"] == LIMITS.per_day
+    assert sum(started_on.values()) == 33
 
     front = Front()
     people = [(await front.visitor(f"192.0.2.{n}"), f"192.0.2.{n}") for n in range(30)]
@@ -396,7 +435,23 @@ async def test_a_code_stops_working_after_10_minutes() -> None:
     assert code is not None
     front.sql("UPDATE phone_codes SET expires_at = datetime('now', '-1 seconds')")
     assert await use_code(front.database, code.code) is None
-    assert await front.database.live_code(visitor) is None
+    assert await front.database.live_code(visitor, 0) is None
+
+
+async def test_a_code_about_to_run_out_is_replaced_by_a_new_one() -> None:
+    front = Front()
+    visitor = await front.visitor()
+    old = await get_code(front.database, visitor, key(HOME))
+    assert old is not None
+    front.sql("UPDATE phone_codes SET expires_at = datetime('now', '+60 seconds')")
+    new = await get_code(front.database, visitor, key(HOME))
+    assert new is not None
+    assert new.code != old.code  # its digits stay taken while it still works
+    assert new.seconds_left == visitors.CODE_MINUTES * 60
+    assert await get_code(front.database, visitor, key(HOME)) == new
+    # The old one still works for its last minute, for the same visitor.
+    owner = await use_code(front.database, old.code)
+    assert owner is not None and owner.visitor_id == visitor
 
 
 async def test_no_code_without_calls_left() -> None:
@@ -507,7 +562,7 @@ async def test_siteverify_failing_is_not_the_visitors_fault(error: Exception) ->
         await passed_robot_check(FakeSiteverify(error=error), "robot-secret", "token", HOME)
 
 
-@pytest.mark.parametrize("code", ["missing-input-secret", "invalid-input-secret", "internal-error"])
+@pytest.mark.parametrize("code", sorted(turnstile.OUR_FAULT))
 async def test_a_wrong_secret_or_a_cloudflare_problem_is_not_the_visitors_fault(
     code: str,
 ) -> None:
