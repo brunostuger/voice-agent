@@ -1,0 +1,270 @@
+// Tests for the demo page's plain logic (web/logic.js) and its list of places (web/places.js).
+// Run them with: node --test tests/web/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  AFTER_CALL_MS,
+  FAST_POLL_MS,
+  LONGEST_BACKOFF_MS,
+  callPass,
+  callTime,
+  callsLeftFrom,
+  callsLeftLines,
+  canCall,
+  clock,
+  endedText,
+  jobAnnouncement,
+  jobCard,
+  microphoneProblem,
+  money,
+  nextPoll,
+  noCallsReason,
+  pickPair,
+  problemText,
+  retryAfter,
+} from "../../web/logic.js";
+import { AREAS } from "../../web/places.js";
+
+test("a suggested pair is two different places from the same area", () => {
+  for (let i = 0; i < 500; i += 1) {
+    const pair = pickPair(AREAS);
+    const area = AREAS.find((item) => item.area === pair.area);
+    assert.ok(area.places.includes(pair.pickup));
+    assert.ok(area.places.includes(pair.dropoff));
+    assert.notEqual(pair.pickup, pair.dropoff);
+  }
+});
+
+test("pressing Suggest always changes the pair", () => {
+  let last = pickPair(AREAS);
+  for (let i = 0; i < 200; i += 1) {
+    const next = pickPair(AREAS, Math.random, last);
+    assert.ok(next.pickup !== last.pickup || next.dropoff !== last.dropoff);
+    last = next;
+  }
+});
+
+test("every pair can come up, from the first to the last", () => {
+  const first = pickPair(AREAS, () => 0);
+  const last = pickPair(AREAS, () => 0.999999999);
+  assert.notDeepEqual(first, last);
+  assert.ok(last.pickup && last.dropoff);
+});
+
+test("the places list has about 40 places, each area at least 2, none repeated", () => {
+  const all = AREAS.flatMap((area) => area.places);
+  assert.ok(all.length >= 35 && all.length <= 50, `${all.length} places`);
+  assert.equal(new Set(all.map((place) => place.toLowerCase())).size, all.length);
+  for (const area of AREAS) assert.ok(area.places.length >= 2, area.area);
+});
+
+test("no suggested place is somewhere a stranger lives, or outside the county", () => {
+  const all = AREAS.flatMap((area) => area.places).join(" | ").toLowerCase();
+  for (const word of ["home", "house", "apartment", "anaheim", "disneyland", "orange county"]) {
+    assert.ok(!all.includes(word), word);
+  }
+});
+
+test("the calls-left lines show what's left, never what's used", () => {
+  assert.deepEqual(callsLeftLines({ yours: 1, demo: 18 }), {
+    yours: "1 of your 2 calls left today",
+    demo: "18 demo calls left today",
+  });
+  assert.equal(callsLeftLines({ yours: 2, demo: 1 }).demo, "1 demo call left today");
+  assert.equal(callsLeftLines({ yours: 0, demo: 0 }).yours, "0 of your 2 calls left today");
+  assert.equal(callsLeftLines({ yours: 3, demo: 5 }).yours, "3 calls left for you today");
+});
+
+test("the Talk button only works with a call left for the visitor and the demo", () => {
+  assert.equal(canCall(null), false);
+  assert.equal(canCall({ yours: 1, demo: 1 }), true);
+  assert.equal(canCall({ yours: 0, demo: 5 }), false);
+  assert.equal(canCall({ yours: 2, demo: 0 }), false);
+  assert.equal(noCallsReason({ yours: 1, demo: 1 }), "");
+  assert.match(noCallsReason({ yours: 0, demo: 5 }), /No calls left for you today/);
+  assert.match(noCallsReason({ yours: 2, demo: 0 }), /resting/);
+  assert.equal(noCallsReason(null), "");
+});
+
+test("money is whole dollars unless there are cents", () => {
+  assert.equal(money(16000), "$160");
+  assert.equal(money(0), "$0");
+  assert.equal(money(16050), "$160.50");
+  assert.equal(money(123400), "$1,234");
+});
+
+test("a booked tow with a discount shows the price, the discount and what you pay", () => {
+  const card = jobCard({
+    job: 1,
+    status: "booked",
+    service: "Tow",
+    pickup: "Dodger Stadium",
+    dropoff: "Santa Monica Pier",
+    vehicle: "Gray 2015 Honda Civic",
+    price_cents: 16000,
+    discount_cents: 1600,
+    you_pay_cents: 14400,
+    insurance_pays: false,
+  });
+  assert.equal(card.status, "Booked");
+  assert.equal(card.booked, true);
+  assert.equal(card.title, "Tow");
+  assert.deepEqual(
+    card.lines.map((line) => line.label),
+    ["Pickup", "Drop-off", "Vehicle"],
+  );
+  assert.deepEqual(card.prices, [
+    { label: "Price", text: "$160" },
+    { label: "Discount", text: "−$16" },
+    { label: "You pay", text: "$144", main: true },
+  ]);
+});
+
+test("when insurance pays, the card says so and shows no discount", () => {
+  const card = jobCard({
+    job: 1,
+    status: "booked",
+    service: "Accident",
+    pickup: "Sunset and Vine",
+    dropoff: "Griffith Observatory",
+    price_cents: 20000,
+    discount_cents: 2000,
+    you_pay_cents: 0,
+    insurance_pays: true,
+  });
+  assert.deepEqual(card.prices, [
+    { label: "Billed to insurance", text: "$200" },
+    { label: "You pay", text: "$0", main: true },
+  ]);
+});
+
+test("roadside help has no drop-off, and a job with no price has no price lines", () => {
+  const jump = jobCard({ job: 1, status: "quote", service: "Jump Start", pickup: "The Grove", price_cents: 6500, you_pay_cents: 6500 });
+  assert.equal(jump.status, "Price given");
+  assert.deepEqual(jump.lines.map((line) => line.label), ["Pickup"]);
+  const back = jobCard({ job: 2, status: "callback", service: "Tow", pickup: "Union Station" });
+  assert.equal(back.status, "We'll call you back");
+  assert.deepEqual(back.prices, []);
+});
+
+test("a new job is announced for screen readers", () => {
+  assert.equal(
+    jobAnnouncement({ job: 1, status: "booked", service: "Tow", pickup: "x", price_cents: 16000, you_pay_cents: 16000 }),
+    "New job on your board: Tow, booked, you pay $160.",
+  );
+  assert.equal(
+    jobAnnouncement({ job: 1, status: "callback", service: "Tow", pickup: "x" }),
+    "New job on your board: Tow, we'll call you back.",
+  );
+  assert.equal(
+    jobAnnouncement({ job: 1, status: "booked", service: "Tow", pickup: "x", price_cents: 16000, you_pay_cents: 16000 }, true),
+    "Your job changed: Tow, booked, you pay $160.",
+  );
+});
+
+test("a call's time is shown in the visitor's own time zone", () => {
+  assert.equal(callTime("2026-12-07T22:41:00Z", "America/Los_Angeles"), "2:41 PM");
+  assert.equal(callTime("2026-12-07T22:41:00Z", "America/Mexico_City"), "4:41 PM");
+  assert.equal(callTime("not a time"), "");
+});
+
+test("the call clock counts minutes and seconds", () => {
+  assert.equal(clock(0), "0:00");
+  assert.equal(clock(65.9), "1:05");
+  assert.equal(clock(300), "5:00");
+  assert.equal(clock(-3), "0:00");
+});
+
+test("each problem gets plain words, and the server's own reason when it's written for visitors", () => {
+  assert.match(problemText(0), /couldn't reach/);
+  assert.match(problemText(403), /robot check/);
+  assert.equal(problemText(409, "No calls left today"), "No calls left today.");
+  assert.match(problemText(429), /Wait a minute/);
+  assert.equal(
+    problemText(503, "The demo line isn't answering. Try again in a minute."),
+    "The demo line isn't answering. Try again in a minute.",
+  );
+  assert.equal(
+    problemText(503, "The robot check isn't answering"),
+    "The robot check isn't answering. Try again in a minute.",
+  );
+  assert.equal(problemText(503, "Calls are not set up"), "The demo is closed right now. Please try again later.");
+  assert.equal(problemText(503, "<b>anything else</b>"), "The demo is closed right now. Please try again later.");
+  assert.match(problemText(500), /Something went wrong/);
+});
+
+test("a microphone problem always says no call was used", () => {
+  for (const name of ["NotAllowedError", "SecurityError", "NotFoundError", "NotReadableError", "Unsupported", "AbortError", undefined]) {
+    assert.match(microphoneProblem(name), /No call was used\.$/, String(name));
+  }
+  assert.match(microphoneProblem("NotAllowedError"), /LinkedIn/);
+});
+
+test("the end of a call says who ended it", () => {
+  assert.equal(endedText({ reason: "user" }), "You hung up.");
+  assert.equal(endedText({ reason: "agent" }), "The dispatcher ended the call.");
+  assert.equal(endedText({ reason: "error", message: "x" }), "The call dropped.");
+  assert.equal(endedText(undefined), "The call dropped.");
+});
+
+test("the board is asked every 2 seconds during and after a call, and not otherwise", () => {
+  const now = 1_000_000;
+  assert.equal(nextPoll({ now, fastUntil: now + 1, hidden: false, status: 200 }), FAST_POLL_MS);
+  assert.equal(nextPoll({ now, fastUntil: now, hidden: false, status: 200 }), null);
+  assert.equal(nextPoll({ now, fastUntil: now + AFTER_CALL_MS, hidden: true, status: 200 }), null);
+  assert.equal(nextPoll({ now, fastUntil: now + AFTER_CALL_MS, hidden: false, status: 401 }), null);
+});
+
+test("after too many requests the board waits at least a minute", () => {
+  const now = 0;
+  const fastUntil = 10 * 60_000;
+  assert.equal(nextPoll({ now, fastUntil, hidden: false, status: 429, retryAfterSeconds: 60 }), 60_000);
+  assert.equal(nextPoll({ now, fastUntil, hidden: false, status: 429, retryAfterSeconds: 0 }), 60_000);
+  assert.equal(nextPoll({ now, fastUntil, hidden: false, status: 429, retryAfterSeconds: 120 }), 120_000);
+  assert.equal(nextPoll({ now: fastUntil, fastUntil, hidden: false, status: 429, retryAfterSeconds: 60 }), null);
+});
+
+test("when the server fails, the board waits longer each time, up to 30 seconds", () => {
+  const waits = [1, 2, 3, 4, 5, 6, 10].map((failures) =>
+    nextPoll({ now: 0, fastUntil: 1e9, hidden: false, status: 503, failures }),
+  );
+  assert.deepEqual(waits, [2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  assert.ok(waits.every((wait) => wait <= LONGEST_BACKOFF_MS));
+});
+
+test("Retry-After is read as seconds, and odd values count as none", () => {
+  assert.equal(retryAfter("60"), 60);
+  assert.equal(retryAfter(null), 0);
+  assert.equal(retryAfter("soon"), 0);
+  assert.equal(retryAfter("-5"), 0);
+  assert.equal(retryAfter("999999"), 600);
+});
+
+test("the calls left are only taken from an answer that really has them", () => {
+  assert.deepEqual(callsLeftFrom({ your_calls_left: 1, demo_calls_left: 19 }), { yours: 1, demo: 19 });
+  assert.equal(callsLeftFrom({ your_calls_left: "1", demo_calls_left: 19 }), null);
+  assert.equal(callsLeftFrom({ your_calls_left: -1, demo_calls_left: 19 }), null);
+  assert.equal(callsLeftFrom(null), null);
+});
+
+test("a call only starts with a whole pass from the server", () => {
+  const answer = {
+    conversation_token: "abc.def.ghi",
+    conversation_id: "conv_123",
+    dynamic_variables: { agent_name: "Bruno", caller_phone: "" },
+    start_procedure_ids: ["agtprc_1", "agtprc_2"],
+    your_calls_left: 1,
+    demo_calls_left: 19,
+  };
+  assert.deepEqual(callPass(answer), {
+    conversationToken: "abc.def.ghi",
+    dynamicVariables: { agent_name: "Bruno", caller_phone: "" },
+    startProcedureIds: ["agtprc_1", "agtprc_2"],
+  });
+  assert.equal(callPass({ ...answer, conversation_token: "" }), null);
+  assert.equal(callPass({ ...answer, dynamic_variables: ["x"] }), null);
+  assert.equal(callPass({ ...answer, dynamic_variables: { agent_name: 5 } }), null);
+  assert.equal(callPass({ ...answer, start_procedure_ids: "agtprc_1" }), null);
+  assert.equal(callPass(null), null);
+});

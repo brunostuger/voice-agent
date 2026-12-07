@@ -11,11 +11,6 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, BeforeValidator, StringConstraints
 
 
-class Hello(BaseModel):
-    service: str
-    python: str
-
-
 class Health(BaseModel):
     status: Literal["ok"]
     python: str

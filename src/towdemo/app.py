@@ -1,6 +1,7 @@
 """The web routes of the demo backend (FastAPI).
 
-Cloudflare hands every request to `app` (see src/entry.py). Secrets, the database,
+The demo page itself (web/) is plain files that Cloudflare serves before the Python code
+runs; every other request goes to `app` (see src/entry.py). Secrets, the database,
 Google, the web clients and the rate limits come in through `get_env`, `get_database`,
 `get_google`, `get_http`, `get_elevenlabs`, `get_session_limit` and `get_board_limit`,
 so the tests can swap them for fakes.
@@ -37,7 +38,6 @@ from towdemo.models import (
     GetQuoteAnswer,
     GetQuoteRequest,
     Health,
-    Hello,
     HoldAnswer,
     HoldRequest,
     Received,
@@ -150,11 +150,6 @@ Http = Annotated[HttpClient, Depends(get_http)]
 ElevenLabs = Annotated[ElevenLabsHttp, Depends(get_elevenlabs)]
 SessionLimit = Annotated[RateLimit, Depends(get_session_limit)]
 BoardLimit = Annotated[RateLimit, Depends(get_board_limit)]
-
-
-@app.get("/")
-async def hello() -> Hello:
-    return Hello(service="Bruno's Towing demo backend", python=platform.python_version())
 
 
 @app.get("/health")

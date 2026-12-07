@@ -2,13 +2,13 @@
 
 [![Checks](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml)
 
-The Python backend for a live demo of my AI phone dispatcher, for a made-up towing company in Los Angeles County. It runs on Cloudflare Workers at [demo.brunostuger.com](https://demo.brunostuger.com).
+A live demo of my AI phone dispatcher, for a made-up towing company in Los Angeles County: the demo page and its Python backend. It runs on Cloudflare Workers at [demo.brunostuger.com](https://demo.brunostuger.com).
 
 ## What it does today
 
 | Route | What it does |
 |---|---|
-| `GET /` | Says hello and which Python version runs it. |
+| `GET /` | The demo page (the files in `web/`, served by Cloudflare as they are). See "The demo page" below. |
 | `GET /health` | Checks that the database (Cloudflare D1) answers. |
 | `POST /after-call` | Receives ElevenLabs' report after each call. It checks the report's signature (HMAC-SHA256 with a shared secret, at most 30 minutes old) and answers 200. A report without a valid signature gets 401. |
 | `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). |
@@ -20,7 +20,19 @@ The Python backend for a live demo of my AI phone dispatcher, for a made-up towi
 | `POST /api/token` | For the demo page's "Talk to the dispatcher" button: a pass from ElevenLabs for one browser call (it runs out after 15 minutes), with the values the call starts with. The visitor needs a ticket, a fresh robot check and a call left. ElevenLabs' answer names the call, and the call is counted under that name before the pass goes out. |
 | `GET /api/board` | For the demo page's live board, asked every 2 seconds: this visitor's calls from the last day and the jobs saved in them (service, places, vehicle, price, what they pay). Each visitor only ever sees their own. |
 
-Only the agent can use the `/agent/` tools: every request needs the tool secret. The demo page that uses the `/api/` routes is being built in this repo.
+Only the agent can use the `/agent/` tools: every request needs the tool secret. The `/api/` routes are for the demo page.
+
+## The demo page
+
+Open [demo.brunostuger.com](https://demo.brunostuger.com), pick two places in Los Angeles County (or press "Suggest two places"), press "Talk to the dispatcher" and book a tow. The job card shows up on the page a few seconds after the agent saves it.
+
+- **Plain files, no build step.** The page is HTML, CSS and JavaScript in `web/`, with [Preact](https://preactjs.com) and [htm](https://github.com/developit/htm) for the parts that move. Cloudflare serves the files as they are; everything else goes to the Python code.
+- **The microphone comes first.** The page asks for the microphone before it asks for a call, so a visitor who says no never uses up one of their 2 calls.
+- **A fresh robot check for every call.** Cloudflare Turnstile runs when a new visitor opens the page ("visit") and again at every call ("call"). Most people never see it.
+- **The call goes straight from the browser to ElevenLabs** (WebRTC), with ElevenLabs' own browser library. The page only gets a pass for that one call from `/api/token`, never a key.
+- **The board is asked every 2 seconds** while a call is on and for 2 minutes after it ends, then not at all until the next call (`web/watcher.js`, tested with a fake clock). After "too many requests" it waits at least a minute, and after a failure it waits longer each time, up to 30 seconds.
+- **Strict security headers** (`web/_headers`): the page only runs scripts from itself, Cloudflare's robot check and Cloudflare's visitor counter, only talks to itself, ElevenLabs and that counter, can't be shown inside another site, and only it may use the microphone. Everything on a job card is shown as plain text, never as HTML.
+- **The libraries are copied in.** Preact and ElevenLabs' browser library sit in `web/vendor/`, unchanged except for a first line saying what they are, with their fingerprints and licenses, so the page loads nothing from other sites except Cloudflare's robot check and visitor counter.
 
 ## Try a price yourself
 
@@ -88,7 +100,8 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 - **Python 3.14** on Cloudflare Python Workers, with FastAPI and Pydantic.
 - **The logic is plain Python** in `src/towdemo/`, so it runs and gets tested on any computer. `src/entry.py` is the thin layer that connects it to Cloudflare.
 - **Secrets, the database, Google, the web clients and the rate limiters come in from outside** (`get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`, `get_session_limit` and `get_board_limit` in `app.py`), so the tests swap them for fakes and run without the internet. The Google tests replay real Google answers saved in `tests/google_answers/`.
-- **Checks on every push:** ruff (style), mypy in strict mode (types) and pytest (tests). The badge above shows the latest result.
+- **The demo page is plain files** in `web/` (no build step), served by Cloudflare before the Python code runs.
+- **Checks on every push:** ruff (style), mypy in strict mode (types), pytest (tests), and Node's test runner for the page's logic. The badge above shows the latest result.
 - **Limits:** each request gets at most 1 second of computing time.
 
 ## What's in this repo
@@ -96,12 +109,13 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 | File or folder | What it is |
 |---|---|
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app. |
+| `web/` | The demo page: HTML, CSS and JavaScript with no build step, the list of suggested places, the security headers, the fonts and the copied browser libraries. |
 | `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the signature check and the database. |
-| `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. |
+| `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. `tests/web/` tests the demo page's logic with Node. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
-| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, database, limits and the names of its secrets. |
+| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, the demo page's folder, database, limits and the names of its secrets. |
 | `pyproject.toml` | The project's settings: the packages it needs and how the checks are set up. |
 | `uv.lock` | The exact version of every package, so every computer installs the same thing. uv writes it. |
 | `.python-version` | The Python version to use: 3.14, the same one Cloudflare runs. |
@@ -117,13 +131,14 @@ You need [uv](https://docs.astral.sh/uv/) and Node.js.
 ```bash
 uv sync                  # install Python 3.14 and the tools
 uv run pytest            # run the tests
+node --test tests/web/   # run the demo page's tests
 uv run mypy              # check the types
 uv run quote.py tow --miles 12   # print a price
 uv run pywrangler d1 migrations apply brunostuger-demo-db --local   # make the local database
-uv run pywrangler dev    # run the Worker locally at http://localhost:8787
+uv run pywrangler dev    # run the Worker and the page locally at http://localhost:8787
 ```
 
-The tests and `quote.py` need no keys. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys.
+The tests and `quote.py` need no keys. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys. The robot check's key only works on demo.brunostuger.com, so locally the page shows its "robot check didn't finish" message instead of opening a visit.
 
 ## Credits
 

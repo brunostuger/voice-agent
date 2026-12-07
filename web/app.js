@@ -1,0 +1,645 @@
+// The demo page: the "How to try it" card, the Talk button and the live board.
+//
+// How a visit goes:
+// 1. The page asks the server for the visitor's board. A visitor with a working ticket
+//    (a cookie the server set) gets it right away. Anyone else passes Cloudflare's robot
+//    check (Turnstile, made for "visit") and gets a ticket from /api/session.
+// 2. "Talk to the dispatcher" asks for the microphone first, so a visitor who says no
+//    never uses up a call. Then a fresh robot check (made for "call"), then /api/token,
+//    which counts the call and hands back ElevenLabs' pass for this one call.
+// 3. ElevenLabs' own browser library starts the call with that pass, the values the call
+//    starts with and the agent's two booking procedures, all decided by the server.
+// 4. While the call is on, and for 2 minutes after, the page asks for the board every
+//    2 seconds (watcher.js), so the job card pops up a few seconds after the agent saves it.
+//
+// The page never holds a key: the robot check's site key is public, and the call's pass
+// only works for one call. Everything on a job card came from a caller or from Google,
+// so it's only ever shown as plain text (Preact does that for every value below).
+
+import { html, render, useEffect, useRef, useState } from "./vendor/preact-htm.js";
+import { AREAS } from "./places.js";
+import { BoardWatcher } from "./watcher.js";
+import {
+  CALLS_PER_VISITOR,
+  DEMO_CALLS_PER_DAY,
+  LONGEST_CALL_SECONDS,
+  callPass,
+  callTime,
+  callsLeftFrom,
+  callsLeftLines,
+  canCall,
+  clock,
+  endedText,
+  jobAnnouncement,
+  jobCard,
+  jobKey,
+  microphoneProblem,
+  noCallsReason,
+  pickPair,
+  problemText,
+  retryAfter,
+} from "./logic.js";
+
+/** Cloudflare Turnstile's site key for demo.brunostuger.com. It's public on purpose:
+ * it only lets this page show the robot check. The secret half stays on the server. */
+const TURNSTILE_SITE_KEY = "0x4AAAAAAGezaJF2Qg0gmHVY";
+const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const ELEVENLABS_SCRIPT = "/vendor/elevenlabs-client.js";
+const AUDIO_HELPER = "/vendor/rawAudioProcessor.js";
+const RECORDED_CALL = "https://brunostuger.com/#work-1";
+
+/** The longest the page waits for the server, and for the robot check. A pass gets longer than
+ * the server's slowest answer (the robot check, ElevenLabs and the database together), so the
+ * page never gives up on a call the server has already counted. */
+const SERVER_MS = 20_000;
+const PASS_MS = 30_000;
+const ROBOT_CHECK_MS = 90_000;
+/** After this long without the dispatcher picking up, the page says the line is busy. */
+const BUSY_HINT_MS = 8_000;
+
+const ROBOT_PROBLEM =
+  "The robot check didn't finish. If an ad blocker is on, allow challenges.cloudflare.com, then try again.";
+const NO_PICKUP =
+  "The dispatcher didn't pick up. Both demo lines may be busy, so try again in a few minutes.";
+const NO_CONNECTION =
+  "The call couldn't connect. Some work networks and VPNs block browser calls, so try another network.";
+const NOT_LOADED = "The call didn't load. Reload the page and try again. No call was used.";
+const VISIT_RENEWED = "Your visit ran out, so the page opened a new one. Press Talk again.";
+const NO_COOKIE =
+  "Your browser didn't keep the demo's cookie, so it can't count your calls. Allow cookies for demo.brunostuger.com, then reload.";
+
+// ---------------------------------------------------------------- the demo's server
+
+/** Asks the demo's server. Never throws: a failed request comes back with status 0. */
+async function ask(method, path, body = undefined, timeoutMs = SERVER_MS) {
+  try {
+    const response = await fetch(path, {
+      method,
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: AbortSignal.timeout?.(timeoutMs),
+    });
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    return {
+      ok: response.ok && data !== null,
+      status: response.status,
+      data: response.ok ? data : null,
+      detail: !response.ok && typeof data?.detail === "string" ? data.detail : "",
+      retryAfter: retryAfter(response.headers.get("retry-after")),
+    };
+  } catch {
+    return { ok: false, status: 0, data: null, detail: "", retryAfter: 0 };
+  }
+}
+
+// ---------------------------------------------------------------- outside scripts
+
+const scripts = new Map();
+
+/** Loads a script once. A script that fails can be tried again later. */
+function loadScript(src) {
+  if (!scripts.has(src)) {
+    const loading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        scripts.delete(src);
+        script.remove();
+        reject(new Error(`${src} didn't load`));
+      };
+      document.head.append(script);
+    });
+    scripts.set(src, loading);
+  }
+  return scripts.get(src);
+}
+
+/**
+ * One robot check (a Turnstile widget) for one action: "visit" or "call". Each token
+ * works once, so every `token()` runs the check again. Most people never see it; it only
+ * shows itself in `box` when Cloudflare wants a click.
+ */
+class RobotCheck {
+  constructor(action) {
+    this.action = action;
+    this.widget = null;
+    this.waiting = null;
+  }
+
+  async token(box) {
+    await loadScript(TURNSTILE_SCRIPT);
+    const turnstile = window.turnstile;
+    if (!turnstile) throw new Error("Turnstile didn't start");
+    this.settle(null, new Error("A newer check started"));
+    if (typeof this.widget !== "string") {
+      this.widget = null;
+      const widget = turnstile.render(box, {
+        sitekey: TURNSTILE_SITE_KEY,
+        action: this.action,
+        execution: "execute",
+        appearance: "interaction-only",
+        retry: "never",
+        "refresh-expired": "never",
+        "refresh-timeout": "never",
+        callback: (token) => this.settle(token, null),
+        "error-callback": (code) => {
+          this.settle(null, new Error(`Turnstile error ${code}`));
+          return true;
+        },
+        "timeout-callback": () => this.settle(null, new Error("Turnstile timed out")),
+      });
+      if (typeof widget !== "string") throw new Error("Turnstile didn't show the check");
+      this.widget = widget;
+    } else {
+      turnstile.reset(this.widget);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => this.settle(null, new Error("Turnstile took too long")),
+        ROBOT_CHECK_MS,
+      );
+      this.waiting = { resolve, reject, timer };
+      turnstile.execute(this.widget);
+    });
+  }
+
+  settle(token, error) {
+    const waiting = this.waiting;
+    this.waiting = null;
+    if (!waiting) return;
+    clearTimeout(waiting.timer);
+    if (error) waiting.reject(error);
+    else waiting.resolve(token);
+  }
+}
+
+const visitCheck = new RobotCheck("visit");
+const callCheck = new RobotCheck("call");
+
+// ---------------------------------------------------------------- the page
+
+/** An empty box that Turnstile fills when it wants a click. Preact never touches what's in it. */
+function RobotBox({ boxRef }) {
+  return html`<div class="robot-box" ref=${boxRef}></div>`;
+}
+
+function HowTo({ pair, onSuggest }) {
+  return html`
+    <section class="card how" aria-labelledby="how-title">
+      <h2 id="how-title">How to try it</h2>
+      <ol class="steps">
+        <li>
+          Pick two places in Los Angeles County: where your car broke down and where it should
+          go. A street address, a corner like Sunset and Vine, or a business name all work.
+        </li>
+        <li>Press <strong>Talk to the dispatcher</strong> and say what happened, with both places and your car.</li>
+        <li>Hear the price and say yes. Your job card shows up below a few seconds later.</li>
+      </ol>
+      <div class="pair">
+        <dl>
+          <div><dt>Broke down at</dt><dd>${pair.pickup}</dd></div>
+          <div><dt>Tow it to</dt><dd>${pair.dropoff}</dd></div>
+        </dl>
+        <button type="button" class="button ghost" onClick=${onSuggest}>Suggest two places</button>
+      </div>
+      <p class="say">
+        You could say: "My car won't start at ${pair.pickup}, and I need it towed to ${pair.dropoff}."
+      </p>
+    </section>
+  `;
+}
+
+const WAITING_WORDS = {
+  microphone: "Allow the microphone to start the call.",
+  robot: "Checking that you're a person…",
+  pass: "Getting your call ready…",
+  connecting: "Calling the dispatcher…",
+  ending: "Hanging up…",
+};
+
+function CallPanel(props) {
+  const { visit, left, call, mode, seconds, busyHint, onTalk, onHangUp, onRetryVisit } = props;
+  const { callBox, talkButton, hangUpButton, noCallsText } = props;
+  const lines = left ? callsLeftLines(left) : null;
+  const reason = noCallsReason(left);
+  const waiting = WAITING_WORDS[call.phase];
+  const live = call.phase === "live";
+  const idle = call.phase === "idle";
+
+  let action;
+  if (live || call.phase === "ending") {
+    action = html`
+      <button type="button" class="button hang-up" ref=${hangUpButton} onClick=${onHangUp} disabled=${!live}>
+        Hang up
+      </button>
+    `;
+  } else if (visit.state === "opening") {
+    action = html`<p class="status">Opening your visit…</p>`;
+  } else if (visit.state === "failed") {
+    action = html`
+      <p class="problem" role="alert">${visit.problem}</p>
+      <button type="button" class="button" onClick=${onRetryVisit}>Try again</button>
+    `;
+  } else if (idle && reason) {
+    action = html`
+      <p class="no-calls" tabindex="-1" ref=${noCallsText}>${reason}</p>
+      <p><a href=${RECORDED_CALL}>Hear a recorded call on brunostuger.com</a></p>
+    `;
+  } else {
+    action = html`
+      <button type="button" class="button talk" ref=${talkButton} onClick=${onTalk} disabled=${!idle}>
+        <span class="mic" aria-hidden="true"></span>Talk to the dispatcher
+      </button>
+    `;
+  }
+
+  return html`
+    <section class="card call" aria-labelledby="call-title">
+      <h2 id="call-title">Call the dispatcher</h2>
+      ${lines &&
+      html`<p class="left"><strong>${lines.yours}</strong><span> · </span>${lines.demo}</p>`}
+      <p class="why">
+        Each call costs real money, so the demo has two limits: ${CALLS_PER_VISITOR} calls per
+        visitor and ${DEMO_CALLS_PER_DAY} in total each day. They reset at midnight LA time.
+      </p>
+      <div class="action">${action}</div>
+      <div class="live">
+        <div class="said" aria-live="polite">
+          ${waiting && html`<p class="status">${waiting}</p>`}
+          ${call.phase === "connecting" &&
+          busyHint &&
+          html`<p class="status">Waiting for a free line. This can take up to 30 seconds.</p>`}
+          ${live && html`<p class="sr-only">You're connected. Go ahead and talk.</p>`}
+          ${call.note && html`<p class="note">${call.note}</p>`}
+        </div>
+        ${live &&
+        html`<p class="status">
+          <span class=${`dot ${mode}`} aria-hidden="true"></span>
+          ${mode === "speaking" ? "The dispatcher is talking" : "Listening. Go ahead."}
+          <span class="timer"> · ${clock(seconds)} of ${clock(LONGEST_CALL_SECONDS)}</span>
+        </p>`}
+      </div>
+      <${RobotBox} boxRef=${callBox} />
+      <p class="small">
+        Your browser will ask to use the microphone. Calls are recorded, so use a made-up name
+        and phone number. A call ends after 5 minutes.
+      </p>
+    </section>
+  `;
+}
+
+function JobCard({ call, job, fresh }) {
+  const card = jobCard(job);
+  return html`
+    <article class=${`job${card.booked ? " booked" : ""}${fresh ? " pop" : ""}`}>
+      <header>
+        <h4>${card.title}</h4>
+        <span class="badge">${card.status}</span>
+      </header>
+      <dl class="facts">
+        ${card.lines.map((line) => html`<div><dt>${line.label}</dt><dd>${line.text}</dd></div>`)}
+      </dl>
+      ${card.prices.length > 0 &&
+      html`<dl class="prices">
+        ${card.prices.map(
+          (price) =>
+            html`<div class=${price.main ? "main" : ""}><dt>${price.label}</dt><dd>${price.text}</dd></div>`,
+        )}
+      </dl>`}
+    </article>
+  `;
+}
+
+function Board({ calls, fresh, live }) {
+  return html`
+    <section class="card board" aria-labelledby="board-title">
+      <h2 id="board-title">Your jobs</h2>
+      ${calls.length === 0 &&
+      html`<p class="empty">
+        ${live
+          ? "Your job card shows up here a few seconds after the dispatcher saves your job."
+          : "No calls yet. Your job card shows up here a few seconds after you book."}
+      </p>`}
+      ${calls.map(
+        (call, index) => html`
+          <div class="call-group" key=${call.conversation_id}>
+            <h3>Call at ${callTime(call.started_at)}</h3>
+            ${(call.jobs ?? []).length === 0 &&
+            html`<p class="empty">${live && index === 0 ? "No job saved in this call yet." : "No job saved in this call."}</p>`}
+            ${(call.jobs ?? []).map((job) => {
+              const key = jobKey(call, job);
+              return html`<${JobCard} key=${`${key}:${job.status}`} call=${call} job=${job} fresh=${fresh.has(key)} />`;
+            })}
+          </div>
+        `,
+      )}
+    </section>
+  `;
+}
+
+function App() {
+  const [pair, setPair] = useState(() => pickPair(AREAS));
+  const [visit, setVisit] = useState({ state: "opening", problem: "" });
+  const [left, setLeft] = useState(null);
+  const [calls, setCalls] = useState([]);
+  const [fresh, setFresh] = useState(() => new Set());
+  const [announcement, setAnnouncement] = useState("");
+  const [call, setCall] = useState({ phase: "idle", note: "" });
+  const [mode, setMode] = useState("listening");
+  const [seconds, setSeconds] = useState(0);
+  const [busyHint, setBusyHint] = useState(false);
+
+  const visitBox = useRef(null);
+  const callBox = useRef(null);
+  const watcher = useRef(null);
+  const conversation = useRef(null);
+  const seen = useRef(null);
+  const startedAt = useRef(0);
+  const reopened = useRef(false);
+  const opening = useRef(false);
+  const starting = useRef(false);
+  const talkButton = useRef(null);
+  const hangUpButton = useRef(null);
+  const noCallsText = useRef(null);
+  const lastPhase = useRef("idle");
+
+  /** A new board from the server: the calls left, the calls, and which jobs are new. */
+  function showBoard(answer) {
+    const next = callsLeftFrom(answer);
+    if (next) setLeft(next);
+    if (!Array.isArray(answer?.calls)) return;
+    const statuses = new Map();
+    const fresher = [];
+    for (const item of answer.calls) {
+      for (const job of item.jobs ?? []) {
+        const key = jobKey(item, job);
+        statuses.set(key, job.status);
+        if (seen.current && seen.current.get(key) !== job.status) {
+          fresher.push({ key, job, changed: seen.current.has(key) });
+        }
+      }
+    }
+    seen.current = statuses;
+    setCalls(answer.calls);
+    if (fresher.length > 0) {
+      setFresh(new Set(fresher.map((item) => item.key)));
+      setAnnouncement(jobAnnouncement(fresher[0].job, fresher[0].changed));
+    }
+  }
+
+  /** Opens the visit: the board if the ticket works, otherwise the robot check first and
+   * then the board. Only one opening runs at a time. True when the visit is open. */
+  async function openVisit() {
+    if (opening.current) return false;
+    opening.current = true;
+    try {
+      setVisit({ state: "opening", problem: "" });
+      const first = await ask("GET", "/api/board");
+      if (first.ok) return visitOpened(first.data);
+      if (first.status !== 401) return visitFailed(problemText(first.status, first.detail));
+      let token;
+      try {
+        token = await visitCheck.token(visitBox.current);
+      } catch {
+        return visitFailed(ROBOT_PROBLEM);
+      }
+      const session = await ask("POST", "/api/session", { turnstile_token: token });
+      if (!session.ok) return visitFailed(problemText(session.status, session.detail));
+      // The new ticket is in a cookie now; the board only answers if the browser kept it.
+      const board = await ask("GET", "/api/board");
+      if (board.status === 401) return visitFailed(NO_COOKIE);
+      if (!board.ok) return visitFailed(problemText(board.status, board.detail));
+      return visitOpened(board.data);
+    } finally {
+      opening.current = false;
+    }
+  }
+
+  function visitOpened(board) {
+    showBoard(board);
+    setVisit({ state: "ready", problem: "" });
+    watcher.current.start();
+    return true;
+  }
+
+  function visitFailed(problem) {
+    setVisit({ state: "failed", problem });
+    return false;
+  }
+
+  /** The ticket stopped working (it ran out, or the cookie was cleared): open a new visit,
+   * once. A second loss in the same page shows the problem instead of trying forever.
+   * True when a new visit is open. */
+  async function visitLost() {
+    if (opening.current) return false;
+    if (reopened.current) return visitFailed(problemText(401));
+    reopened.current = true;
+    return openVisit();
+  }
+
+  useEffect(() => {
+    watcher.current = new BoardWatcher({
+      ask,
+      onBoard: showBoard,
+      onLost: visitLost,
+      isHidden: () => document.hidden,
+    });
+    const backToTab = () => {
+      if (!document.hidden) watcher.current.checkNow();
+    };
+    document.addEventListener("visibilitychange", backToTab);
+    openVisit();
+    // ElevenLabs' library (about 1 MB) starts loading right away, so it's usually there
+    // before anyone taps Talk and the call starts without waiting for the download.
+    loadScript(ELEVENLABS_SCRIPT).catch(() => {});
+    const hangUpOnLeave = () => conversation.current?.endSession();
+    window.addEventListener("pagehide", hangUpOnLeave);
+    return () => {
+      document.removeEventListener("visibilitychange", backToTab);
+      window.removeEventListener("pagehide", hangUpOnLeave);
+    };
+  }, []);
+
+  // Keyboard and screen reader users keep their place when Talk becomes Hang up and back.
+  useEffect(() => {
+    const before = lastPhase.current;
+    lastPhase.current = call.phase;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (call.phase === "live" && lost) hangUpButton.current?.focus();
+    if (call.phase === "idle" && before !== "idle" && lost) {
+      (talkButton.current ?? noCallsText.current)?.focus();
+    }
+  }, [call.phase]);
+
+  useEffect(() => {
+    if (call.phase !== "live") return undefined;
+    const timer = setInterval(() => setSeconds((Date.now() - startedAt.current) / 1000), 1000);
+    return () => clearInterval(timer);
+  }, [call.phase]);
+
+  useEffect(() => {
+    if (call.phase !== "connecting") {
+      setBusyHint(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setBusyHint(true), BUSY_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [call.phase]);
+
+  async function startCall() {
+    if (starting.current || call.phase !== "idle" || !canCall(left)) return;
+    starting.current = true;
+    try {
+      await placeCall();
+    } finally {
+      starting.current = false;
+    }
+  }
+
+  async function placeCall() {
+    setCall({ phase: "microphone", note: "" });
+
+    // 1. The microphone first: saying no here never uses up a call.
+    let microphone;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+        throw Object.assign(new Error("No calls in this browser"), { name: "Unsupported" });
+      }
+      microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (error) {
+      setCall({ phase: "idle", note: microphoneProblem(error?.name) });
+      return;
+    }
+
+    let connected = false;
+    try {
+      // 2. ElevenLabs' library, before anything counts: if it can't load, no call is used.
+      try {
+        await loadScript(ELEVENLABS_SCRIPT);
+      } catch {
+        setCall({ phase: "idle", note: NOT_LOADED });
+        return;
+      }
+      const client = window.ElevenLabsClient?.Conversation;
+      if (typeof client?.startSession !== "function") {
+        setCall({ phase: "idle", note: NOT_LOADED });
+        return;
+      }
+
+      // 3. A fresh robot check, made for starting a call.
+      setCall({ phase: "robot", note: "" });
+      let token;
+      try {
+        token = await callCheck.token(callBox.current);
+      } catch {
+        setCall({ phase: "idle", note: ROBOT_PROBLEM });
+        return;
+      }
+
+      // 4. The pass for this one call. The server counts the call before handing it out.
+      setCall({ phase: "pass", note: "" });
+      const answer = await ask("POST", "/api/token", { turnstile_token: token }, PASS_MS);
+      if (!answer.ok) {
+        if (answer.status === 401) {
+          setCall({ phase: "idle", note: "" });
+          if (await visitLost()) setCall({ phase: "idle", note: VISIT_RENEWED });
+        } else {
+          // The calls left may have changed (409), or the answer was lost on the way (0).
+          watcher.current.checkNow();
+          setCall({ phase: "idle", note: problemText(answer.status, answer.detail) });
+        }
+        return;
+      }
+      const next = callsLeftFrom(answer.data);
+      if (next) setLeft(next);
+      const pass = callPass(answer.data);
+      if (!pass) {
+        setCall({ phase: "idle", note: problemText(500) });
+        return;
+      }
+
+      // 5. The call itself, through ElevenLabs' library.
+      setCall({ phase: "connecting", note: "" });
+      watcher.current.callStarted();
+      conversation.current = await client.startSession({
+        ...pass,
+        connectionType: "webrtc",
+        workletPaths: { rawAudioProcessor: AUDIO_HELPER },
+        onConnect: () => {
+          connected = true;
+          startedAt.current = Date.now();
+          setSeconds(0);
+          setMode("listening");
+          setCall({ phase: "live", note: "" });
+        },
+        onModeChange: ({ mode: next }) => setMode(next),
+        onDisconnect: (details) => {
+          if (!connected) return;
+          conversation.current = null;
+          setCall({ phase: "idle", note: endedText(details) });
+          watcher.current.callEnded();
+        },
+        onError: (message) => console.warn("Call problem:", message),
+      });
+    } catch (error) {
+      console.warn("The call didn't start:", error);
+      conversation.current = null;
+      // The library gives up after 30 seconds when no agent joins (both lines busy).
+      const busy = String(error?.message ?? "").includes("agent to join");
+      if (!connected) setCall({ phase: "idle", note: busy ? NO_PICKUP : NO_CONNECTION });
+      watcher.current.callEnded();
+    } finally {
+      // ElevenLabs' library opened its own microphone, so ours can stop.
+      for (const track of microphone.getTracks()) track.stop();
+    }
+  }
+
+  async function hangUp() {
+    const live = conversation.current;
+    if (!live) return;
+    setCall({ phase: "ending", note: "" });
+    try {
+      await live.endSession();
+    } catch (error) {
+      console.warn("Hanging up failed:", error);
+      conversation.current = null;
+      setCall({ phase: "idle", note: endedText({ reason: "user" }) });
+    }
+  }
+
+  return html`
+    <${RobotBox} boxRef=${visitBox} />
+    <${HowTo} pair=${pair} onSuggest=${() => setPair((last) => pickPair(AREAS, Math.random, last))} />
+    <${CallPanel}
+      visit=${visit}
+      left=${left}
+      call=${call}
+      mode=${mode}
+      seconds=${seconds}
+      busyHint=${busyHint}
+      onTalk=${startCall}
+      onHangUp=${hangUp}
+      onRetryVisit=${() => {
+        reopened.current = false;
+        openVisit();
+      }}
+      callBox=${callBox}
+      talkButton=${talkButton}
+      hangUpButton=${hangUpButton}
+      noCallsText=${noCallsText}
+    />
+    <${Board} calls=${calls} fresh=${fresh} live=${call.phase !== "idle"} />
+    <p class="sr-only" aria-live="polite">${announcement}</p>
+  `;
+}
+
+render(html`<${App} />`, document.getElementById("demo"));

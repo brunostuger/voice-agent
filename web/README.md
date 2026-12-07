@@ -1,0 +1,19 @@
+# web
+
+The demo page at [demo.brunostuger.com](https://demo.brunostuger.com): plain HTML, CSS and JavaScript, with no build step. Cloudflare serves these files as they are; requests that aren't a file here go to the Python code.
+
+| File or folder | What it is |
+|---|---|
+| `index.html` | The page: the title, the intro and the footer. The parts that move come from `app.js`. |
+| `app.js` | The page's moving parts, built with Preact: the "How to try it" card with "Suggest two places", the calls left, the Talk button and the call itself, and the live board with the job cards. It asks for the microphone before anything else (saying no never uses up a call), runs Cloudflare's robot check (Turnstile) for opening a visit and again for each call, gets a pass for one call from `/api/token`, and starts the call with ElevenLabs' library. It moves focus between Talk and Hang up for keyboard users, and screen readers hear each step of the call but not the ticking clock. |
+| `watcher.js` | When the page asks `/api/board`: nothing until the visit is open, every 2 seconds while a call is on and for 2 minutes after it ends, once when the visitor comes back to the tab, never two requests at once, at least a minute's pause after "too many requests" and a longer wait after each failure. The clock, the timers and the network come in from outside, so `tests/web/` runs it with fakes. |
+| `logic.js` | The page's plain logic, with no screen or network: suggesting two places, the calls-left lines, money, a job card's words, the message for each problem, and how long to wait before asking for the board again. `tests/web/` tests it with Node. |
+| `places.js` | The places "Suggest two places" picks from: about 40 well-known public places in Los Angeles County, grouped by area so a suggested tow stays local. |
+| `style.css` | The look, matching brunostuger.com: dark, IBM Plex fonts, green. |
+| `_headers` | Security headers Cloudflare adds to every file here: the page only runs scripts from this site, Cloudflare's robot check and Cloudflare's visitor counter, only talks to this site, ElevenLabs and that counter, can't be shown inside another site, and only it may use the microphone. |
+| `.assetsignore` | Files that stay off the live site (the READMEs). |
+| `favicon.ico` | The little icon in the browser tab, the same as brunostuger.com's. |
+| `fonts/` | The two fonts, served from this site. |
+| `vendor/` | Preact and ElevenLabs' browser library, copied from their published packages (only a first line added), with their licenses. |
+
+The robot check's site key in `app.js` is public on purpose: it only lets this page show the check. The secret half stays on the server.

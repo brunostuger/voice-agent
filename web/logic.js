@@ -1,0 +1,238 @@
+// The demo page's plain logic: suggested places, the calls-left lines, money, the job
+// cards' words, the messages for each problem, and when to ask for the board again.
+// Nothing here touches the page or the network, so tests/web/ checks it all with Node.
+
+/** Calls each visitor gets a day, and the whole demo (the server's limits, in visitors.py). */
+export const CALLS_PER_VISITOR = 2;
+export const DEMO_CALLS_PER_DAY = 20;
+
+/** How often the page asks for the board while a call is on, and just after it. */
+export const FAST_POLL_MS = 2000;
+/** How long the page keeps asking every 2 seconds after a call ends. */
+export const AFTER_CALL_MS = 120_000;
+/** The longest wait between tries when the server keeps failing. */
+export const LONGEST_BACKOFF_MS = 30_000;
+
+/** The longest a call lasts (the agent hangs up at 5 minutes). */
+export const LONGEST_CALL_SECONDS = 300;
+
+/**
+ * Two different places from the same area, picked at random. `random` returns a number
+ * from 0 up to (not including) 1, like Math.random. A pair different from `previous` is
+ * picked whenever one exists, so pressing the button always changes something.
+ */
+export function pickPair(areas, random = Math.random, previous = null) {
+  const pairs = [];
+  for (const { area, places } of areas) {
+    for (const pickup of places) {
+      for (const dropoff of places) {
+        if (pickup !== dropoff) pairs.push({ area, pickup, dropoff });
+      }
+    }
+  }
+  const fresh = pairs.filter(
+    (pair) => !previous || pair.pickup !== previous.pickup || pair.dropoff !== previous.dropoff,
+  );
+  const choices = fresh.length ? fresh : pairs;
+  return choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))];
+}
+
+/** "1 call", "2 calls". */
+function calls(count) {
+  return `${count} ${count === 1 ? "call" : "calls"}`;
+}
+
+/** The two calls-left lines. Only what's left is shown, never what's used. */
+export function callsLeftLines({ yours, demo }) {
+  const mine =
+    yours <= CALLS_PER_VISITOR
+      ? `${yours} of your ${CALLS_PER_VISITOR} calls left today`
+      : `${calls(yours)} left for you today`;
+  return { yours: mine, demo: `${demo} demo ${demo === 1 ? "call" : "calls"} left today` };
+}
+
+/** Whether the Talk button can start a call. */
+export function canCall(left) {
+  return Boolean(left) && left.yours > 0 && left.demo > 0;
+}
+
+/** Why the visitor can't call right now, or "" when they can. */
+export function noCallsReason(left) {
+  if (!left || canCall(left)) return "";
+  if (left.yours <= 0) {
+    return "No calls left for you today. They come back at midnight Los Angeles time.";
+  }
+  return "The demo line is resting: all of the demo's calls are used for now. Please try again another day.";
+}
+
+/** Whole cents as dollars: 16000 is "$160", 16050 is "$160.50". */
+export function money(cents) {
+  const whole = Number.isInteger(cents / 100);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
+
+const STATUS_WORDS = { booked: "Booked", quote: "Price given", callback: "We'll call you back" };
+
+/**
+ * The words on one job card. Everything in a job came from a caller or from Google, so
+ * the page shows these as plain text, never as HTML.
+ */
+export function jobCard(job) {
+  const lines = [];
+  lines.push({ label: "Pickup", text: job.pickup });
+  if (job.dropoff) lines.push({ label: "Drop-off", text: job.dropoff });
+  if (job.vehicle) lines.push({ label: "Vehicle", text: job.vehicle });
+
+  const prices = [];
+  if (Number.isInteger(job.price_cents)) {
+    prices.push({ label: job.insurance_pays ? "Billed to insurance" : "Price", text: money(job.price_cents) });
+    if (!job.insurance_pays && job.discount_cents > 0) {
+      prices.push({ label: "Discount", text: `−${money(job.discount_cents)}` });
+    }
+    if (Number.isInteger(job.you_pay_cents)) {
+      prices.push({ label: "You pay", text: money(job.you_pay_cents), main: true });
+    }
+  }
+  return {
+    status: STATUS_WORDS[job.status] ?? job.status,
+    booked: job.status === "booked",
+    title: job.service,
+    lines,
+    prices,
+  };
+}
+
+/** A short summary of a new or changed job, for screen readers. */
+export function jobAnnouncement(job, changed = false) {
+  const card = jobCard(job);
+  const pay = card.prices.find((price) => price.main);
+  const what = changed ? "Your job changed" : "New job on your board";
+  return `${what}: ${card.title}, ${card.status.toLowerCase()}${pay ? `, you pay ${pay.text}` : ""}.`;
+}
+
+/** A job's key on the board, so the page can tell which cards are new. */
+export function jobKey(call, job) {
+  return `${call.conversation_id}#${job.job}`;
+}
+
+/** When a call started, like "2:41 PM", in the visitor's own time zone. */
+export function callTime(startedAt, timeZone = undefined) {
+  const when = new Date(startedAt);
+  if (Number.isNaN(when.getTime())) return "";
+  return when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+}
+
+/** Seconds as a clock: 65 is "1:05". */
+export function clock(seconds) {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+const SERVER_WORDS = new Set([
+  "No calls left today",
+  "The demo line isn't answering. Try again in a minute.",
+  "The robot check isn't answering",
+  "Try again in a moment",
+]);
+
+/**
+ * What to tell the visitor when the server says no. `status` is the HTTP status (0 when
+ * the server couldn't be reached) and `detail` the server's own short reason.
+ */
+export function problemText(status, detail = "") {
+  if (status === 0) return "We couldn't reach the demo. Check your connection, then try again.";
+  if (status === 401) return "Your visit ran out. Reload the page to start a new one.";
+  if (status === 403) return "The robot check didn't pass. Try again.";
+  if (status === 409) return "No calls left today.";
+  if (status === 422) return "The robot check sent something odd. Try again.";
+  if (status === 429) return "Too many tries from your internet address. Wait a minute, then try again.";
+  if (status === 503 && SERVER_WORDS.has(detail)) {
+    return detail.endsWith(".") ? detail : `${detail}. Try again in a minute.`;
+  }
+  if (status === 503) return "The demo is closed right now. Please try again later.";
+  return "Something went wrong. Try again in a minute.";
+}
+
+/** What to tell the visitor when the browser won't give the page the microphone. */
+export function microphoneProblem(errorName) {
+  if (errorName === "NotAllowedError" || errorName === "SecurityError") {
+    return (
+      "The call needs your microphone. Allow it in your browser's address bar, then press Talk again. " +
+      "If you opened this link inside an app like LinkedIn, open it in Safari or Chrome instead. No call was used."
+    );
+  }
+  if (errorName === "NotFoundError" || errorName === "OverconstrainedError") {
+    return "We couldn't find a microphone. Plug one in or try a phone, then press Talk again. No call was used.";
+  }
+  if (errorName === "NotReadableError") {
+    return "Another app is using your microphone. Close it, then press Talk again. No call was used.";
+  }
+  if (errorName === "Unsupported") {
+    return "This browser can't make calls. Try Chrome, Safari, Edge or Firefox. No call was used.";
+  }
+  return "The microphone didn't start. Press Talk to try again. No call was used.";
+}
+
+/** What to tell the visitor when a call ends. `details` is what ElevenLabs' client says. */
+export function endedText(details) {
+  if (details?.reason === "user") return "You hung up.";
+  if (details?.reason === "agent") return "The dispatcher ended the call.";
+  return "The call dropped.";
+}
+
+/**
+ * How long to wait before asking for the board again, in milliseconds, or null to stop
+ * asking until something happens (a call starts, or the visitor comes back to the tab).
+ *
+ * - While a call is on, and for 2 minutes after it, every 2 seconds.
+ * - Otherwise, not at all: the board only changes during a call.
+ * - After "too many requests" (429), at least as long as the server asked (60 seconds).
+ * - After other failures, 2, 4, 8, 16, then 30 seconds.
+ * - Never while the tab is hidden, and never after "open the demo page again" (401).
+ */
+export function nextPoll({ now, fastUntil, hidden, status, failures = 0, retryAfterSeconds = 0 }) {
+  if (hidden || status === 401 || now >= fastUntil) return null;
+  if (status === 429) return Math.max(retryAfterSeconds, 60) * 1000;
+  if (failures > 0) return Math.min(LONGEST_BACKOFF_MS, FAST_POLL_MS * 2 ** (failures - 1));
+  return FAST_POLL_MS;
+}
+
+/** The calls left from a server answer, or null when the answer doesn't have them. */
+export function callsLeftFrom(answer) {
+  const yours = answer?.your_calls_left;
+  const demo = answer?.demo_calls_left;
+  if (!Number.isInteger(yours) || !Number.isInteger(demo) || yours < 0 || demo < 0) return null;
+  return { yours, demo };
+}
+
+/** The pass from /api/token, or null when anything the call needs is missing. */
+export function callPass(answer) {
+  const values = answer?.dynamic_variables;
+  const procedures = answer?.start_procedure_ids;
+  const ok =
+    typeof answer?.conversation_token === "string" &&
+    answer.conversation_token.length > 0 &&
+    values !== null &&
+    typeof values === "object" &&
+    !Array.isArray(values) &&
+    Object.values(values).every((value) => typeof value === "string") &&
+    Array.isArray(procedures) &&
+    procedures.every((id) => typeof id === "string");
+  if (!ok) return null;
+  return {
+    conversationToken: answer.conversation_token,
+    dynamicVariables: values,
+    startProcedureIds: procedures,
+  };
+}
+
+/** The Retry-After header's seconds, or 0 when it's missing or not a plain number. */
+export function retryAfter(header) {
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 600) : 0;
+}

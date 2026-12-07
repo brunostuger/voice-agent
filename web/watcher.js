@@ -1,0 +1,104 @@
+// The live board's timing: when the demo page asks the server for the visitor's board.
+//
+// - Nothing until the visit is open (start; opening the visit already fetched the board),
+//   and nothing again after the ticket stops working (the page opens a new visit first).
+// - Every 2 seconds while a call is on (callStarted), then for 2 minutes after it ends
+//   (callEnded), then not at all until the next call.
+// - Once whenever the visitor comes back to the tab (checkNow).
+// - Never two requests at once, at least a minute's pause after "too many requests", and a
+//   longer wait after each failure (see nextPoll in logic.js).
+//
+// The network, the clock, the timers and "is the tab hidden" come in from outside, so
+// tests/web/ can run it with fakes.
+
+import { AFTER_CALL_MS, LONGEST_CALL_SECONDS, nextPoll } from "./logic.js";
+
+/** How long the page keeps asking after a call starts, in case it never hears the end. */
+const LONGEST_WATCH_MS = (LONGEST_CALL_SECONDS + 60) * 1000 + AFTER_CALL_MS;
+
+export class BoardWatcher {
+  constructor({ ask, onBoard, onLost, now = Date.now, timers = globalThis, isHidden = () => false }) {
+    this.ask = ask;
+    this.onBoard = onBoard;
+    this.onLost = onLost;
+    this.now = now;
+    this.timers = timers;
+    this.isHidden = isHidden;
+    this.open = false;
+    this.fastUntil = 0;
+    this.notBefore = 0;
+    this.failures = 0;
+    this.timer = null;
+    this.busy = false;
+    this.again = false;
+  }
+
+  /** The visit is open (and its board already fetched): the board may be asked for again.
+   * If a call is still on, the 2-second asking goes on. */
+  start() {
+    this.open = true;
+    if (this.now() < this.fastUntil) this.checkNow();
+  }
+
+  /** A call is starting: ask every 2 seconds until it ends (at most 8 minutes). */
+  callStarted() {
+    this.fastUntil = this.now() + LONGEST_WATCH_MS;
+    this.checkNow();
+  }
+
+  /** The call ended (or never started): keep asking every 2 seconds for 2 more minutes. */
+  callEnded() {
+    this.fastUntil = this.now() + AFTER_CALL_MS;
+    this.checkNow();
+  }
+
+  /** Ask now, or as soon as the server allows it again. */
+  checkNow() {
+    if (!this.open) return;
+    if (this.busy) {
+      this.again = true;
+      return;
+    }
+    this.later(Math.max(0, this.notBefore - this.now()));
+  }
+
+  later(ms) {
+    this.timers.clearTimeout(this.timer);
+    this.timer = this.timers.setTimeout(() => this.check(), ms);
+  }
+
+  async check() {
+    this.timer = null;
+    if (!this.open) return;
+    this.busy = true;
+    const answer = await this.ask("GET", "/api/board");
+    this.busy = false;
+    if (answer.ok) {
+      this.failures = 0;
+      this.notBefore = 0;
+      this.onBoard(answer.data);
+    } else if (answer.status === 401) {
+      // The ticket stopped working: stop until the page has opened a new visit.
+      this.open = false;
+      this.again = false;
+      this.onLost();
+      return;
+    } else if (answer.status === 429) {
+      this.notBefore = this.now() + Math.max(answer.retryAfter, 60) * 1000;
+    } else {
+      this.failures += 1;
+    }
+    const wait = nextPoll({
+      now: this.now(),
+      fastUntil: this.fastUntil,
+      hidden: this.isHidden(),
+      status: answer.ok ? 200 : answer.status,
+      failures: this.failures,
+      retryAfterSeconds: answer.retryAfter,
+    });
+    const again = this.again;
+    this.again = false;
+    if (wait !== null) this.later(wait);
+    else if (again) this.later(Math.max(0, this.notBefore - this.now()));
+  }
+}
