@@ -6,9 +6,11 @@ Every demo call costs real money, so the demo has limits:
 - The whole demo may use 300 call minutes a month. A call counts as 5 minutes, the
   longest it can last, until its real length is known.
 
-A visitor is recognized three ways, and the one with the most calls today counts:
-the ticket in their browser's cookie, their internet address, and (for phone calls)
-the number they call from. Clearing cookies alone doesn't give anyone more calls.
+A visitor is recognized three ways, and every way must still have room: the ticket in
+their browser's cookie (2 a day), the number they call from on the phone (2 a day), and
+their internet address (4 a day). The address gets more because an office or a phone
+network can put many people behind one address; it still stops anyone from getting
+more than 4 calls a day by clearing cookies.
 
 Internet addresses and phone numbers are never saved. They're scrambled with the
 server's secret first (a keyed hash, HMAC-SHA256), so the database only holds a
@@ -27,9 +29,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from towdemo import budget
-from towdemo.database import CallLimits, CodeOwner, Database, LiveCode, NewCall
+from towdemo.database import CallCounts, CallLimits, CodeOwner, Database, LiveCode, NewCall
 
-LIMITS = CallLimits(per_visitor=2, per_day=20, minutes_per_month=300, minutes_per_call=5)
+LIMITS = CallLimits(
+    per_visitor=2, per_address=4, per_day=20, minutes_per_month=300, minutes_per_call=5
+)
 
 VISITOR_DAYS = 30
 """How long a visitor's ticket lasts. Demo data is kept 30 days too."""
@@ -121,10 +125,16 @@ def _scrambled(secret: str, kind: str, value: str) -> str:
     return hmac.new(secret.encode(), f"{kind}|{value}".encode(), hashlib.sha256).hexdigest()
 
 
-def _left(yours: int, today: int, month_minutes: int) -> CallsLeft:
-    minutes_left = LIMITS.minutes_per_month - month_minutes
-    demo = max(0, min(LIMITS.per_day - today, minutes_left // LIMITS.minutes_per_call))
-    return CallsLeft(yours=max(0, min(LIMITS.per_visitor - yours, demo)), demo=demo)
+def _left(counts: CallCounts) -> CallsLeft:
+    """The same rules as the database's start_call, worked out for the page to show."""
+    minutes_left = LIMITS.minutes_per_month - counts.month_minutes
+    demo = max(0, min(LIMITS.per_day - counts.today, minutes_left // LIMITS.minutes_per_call))
+    yours = min(
+        LIMITS.per_visitor - max(counts.by_ticket, counts.by_phone),
+        LIMITS.per_address - counts.by_address,
+        demo,
+    )
+    return CallsLeft(yours=max(0, yours), demo=demo)
 
 
 async def calls_left(database: Database, visitor: str, address: str, phone: str = "") -> CallsLeft:
@@ -133,7 +143,7 @@ async def calls_left(database: Database, visitor: str, address: str, phone: str 
     counts = await database.count_calls(
         day, day[:7], visitor, address, phone, LIMITS.minutes_per_call
     )
-    return _left(counts.yours, counts.today, counts.month_minutes)
+    return _left(counts)
 
 
 async def open_visit(

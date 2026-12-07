@@ -21,9 +21,14 @@ LONGEST_TOKEN = 2048
 VERIFY_SECONDS = 5.0
 """The longest we wait for Siteverify's answer."""
 
+OUR_FAULT = {"missing-input-secret", "invalid-input-secret", "internal-error"}
+"""Siteverify's error codes that mean our secret is wrong or Cloudflare had a problem,
+never that the visitor is a robot."""
+
 
 class RobotCheckDownError(Exception):
-    """Siteverify didn't answer in time, or answered with an error."""
+    """Siteverify didn't answer in time, answered with an error, or can't check tokens
+    (our secret is wrong, or Cloudflare had a problem)."""
 
 
 async def passed_robot_check(
@@ -31,8 +36,8 @@ async def passed_robot_check(
 ) -> bool:
     """True if Siteverify says the token is good, fresh, unused and from our site.
 
-    RobotCheckDownError when Siteverify can't be reached, so the visitor can be told to
-    try again instead of being called a robot.
+    RobotCheckDownError when Siteverify can't be reached or can't check tokens, so the
+    visitor can be told to try again instead of being called a robot.
     """
     if not token or len(token) > LONGEST_TOKEN:
         return False
@@ -49,5 +54,9 @@ async def passed_robot_check(
         raise RobotCheckDownError from error
     passed = answer.get("success") is True and answer.get("hostname") == site
     if not passed:
-        logger.info("Robot check refused: %s", answer.get("error-codes"))
+        codes = answer.get("error-codes")
+        if isinstance(codes, list) and OUR_FAULT.intersection(map(str, codes)):
+            logger.error("Siteverify can't check tokens: %s", codes)
+            raise RobotCheckDownError(f"Siteverify said {codes}")
+        logger.info("Robot check refused: %s", codes)
     return passed
