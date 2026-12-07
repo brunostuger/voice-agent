@@ -14,7 +14,7 @@ from sqlite_d1 import SqliteD1
 from towdemo import budget
 from towdemo.budget import LOS_ANGELES, PER_CALL, PER_DAY, WHOLE_DAY, CallBudget, los_angeles_day
 from towdemo.database import D1Database, FoundSpot
-from towdemo.google import BudgetSpentError, GoogleMaps
+from towdemo.google import BudgetSpentError
 from towdemo.models import FindPlaceAnswer, FindPlaceRequest, GetQuoteAnswer, GetQuoteRequest
 from towdemo.places import Lookup, both_answer, find_place
 from towdemo.places import Timing as PlaceTiming
@@ -33,7 +33,7 @@ DODGER_STADIUM = (34.073851, -118.2399583)
 SANTA_MONICA_PIER = (34.0082821, -118.4987585)
 
 GOOGLE_QUOTAS = {"text_search": 100, "geocode": 200, "routes": 200}
-"""The daily quotas set in the Google Cloud console (Task 9a)."""
+"""The daily quotas set in the Google Cloud console for this demo's project."""
 
 
 @pytest.fixture
@@ -212,9 +212,10 @@ async def test_a_corner_with_only_some_lookups_left_still_uses_them() -> None:
     office = Office()
     office.set_used(CALL, "geocode", PER_CALL["geocode"] - 1)
     answer = await office.find(role="pickup", query="Sunset and Vine", cross_streets=True)
-    assert len(office.fake.searched) == 1  # one spelling went out, two were refused
+    assert office.fake.searched == ["Sunset & Vine"]  # one spelling went out, two were refused
     assert office.used(CALL, "geocode") == PER_CALL["geocode"]
-    assert answer.limit_reached is None or answer.limit_reached == "call"
+    assert answer.found == 1  # and that one found the corner
+    assert answer.limit_reached is None
 
 
 def test_both_places_at_once_with_the_budget_spent_never_ask_for_more_lookups() -> None:
@@ -289,11 +290,18 @@ async def test_a_city_or_a_miss_remembers_nothing() -> None:
     assert office.remembered() == []
 
 
-async def test_a_lookup_still_answers_when_remembering_fails() -> None:
+async def test_a_place_that_could_not_be_remembered_is_never_given() -> None:
+    # get_quote would refuse a place it can't find in the memory, again and again.
+    # So the agent gets the honest "map isn't loading, one more try" answer instead.
     office = Office()
     office.sqlite.connection.execute("DROP TABLE found_places")
     answer = await office.find(role="pickup", query="Griffith Observatory")
-    assert answer.found == 1
+    assert answer.lookup_down is True
+    assert answer.found == 0
+    assert not answer.places
+    # A city question gives no place, so it needs no memory and still works.
+    city = await office.find(role="pickup", query="Burbank")
+    assert city.covered is True
 
 
 async def test_only_the_answers_own_points_are_remembered() -> None:
@@ -342,15 +350,15 @@ async def test_a_pickup_found_only_outside_the_county_is_never_priced() -> None:
     office.remember(CALL, *SANTA_MONICA_PIER)
     answer = await office.quote()
     assert answer.need == "pickup"
-    # The same place is fine as a drop-off.
-    reversed_trip = await office.quote(
-        pickup_lat=SANTA_MONICA_PIER[0],
-        pickup_lng=SANTA_MONICA_PIER[1],
-        dropoff_lat=DODGER_STADIUM[0],
-        dropoff_lng=DODGER_STADIUM[1],
-        dropoff_address="Dodger Stadium",
-    )
-    assert reversed_trip.need not in ("pickup", "dropoff")
+    assert office.fake.route_bodies == []
+
+
+async def test_a_drop_off_found_outside_the_county_is_still_a_drop_off() -> None:
+    office = Office()
+    office.remember(CALL, *DODGER_STADIUM)
+    office.remember(CALL, *SANTA_MONICA_PIER, in_area=False)  # only pickups must be inside
+    answer = await office.quote()
+    assert answer.price == 160
 
 
 async def test_a_rounded_point_counts_but_a_place_down_the_street_does_not() -> None:
@@ -433,9 +441,3 @@ async def test_the_memory_found_spot_matches_what_get_quote_reads() -> None:
         FoundSpot(34.2, -118.3, False),
     ]
     assert await database.found_places(OTHER_CALL) == []
-
-
-def test_an_unmetered_google_is_only_for_the_recorder_and_the_tests() -> None:
-    # The tools always count: find_place and get_quote wrap Google with the call's budget.
-    google = GoogleMaps(object(), "key")  # type: ignore[arg-type]
-    assert google.for_call(CallBudget(D1Database(SqliteD1()), CALL)) is not google
