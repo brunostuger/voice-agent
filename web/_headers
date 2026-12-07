@@ -1,0 +1,15 @@
+# Security headers for every file of the demo page. Cloudflare reads this file and adds
+# these headers to the page's files only; the Python routes (/api/, /agent/) answer with
+# plain data (JSON), not pages, so they don't need them.
+#
+# Content-Security-Policy: the browser only runs scripts from this site, Cloudflare's robot
+# check and Cloudflare's visitor counter (Web Analytics, no cookies), only talks to this site,
+# ElevenLabs (the call itself) and that counter, and refuses to show the page inside another
+# site's frame.
+# Permissions-Policy: only this page may use the microphone; no camera, no location.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://*.elevenlabs.io wss://*.elevenlabs.io https://cloudflareinsights.com; img-src 'self'; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000

@@ -1,4 +1,4 @@
-# Runs the style, type and test checks on every push and pull request.
+# Runs the style, type and test checks on every push and pull request (Python, and the demo page with Node).
 # The README's "Checks" badge shows the result of the latest run.
 name: Checks
 
@@ -28,3 +28,8 @@ jobs:
         run: uv run mypy
       - name: Tests (pytest)
         run: uv run pytest
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26"
+      - name: Demo page tests (Node)
+        run: node --test tests/web/

@@ -34,6 +34,12 @@
   // At most 1 second of computing per request, so a bug or abuse can't run up the bill.
   "limits": { "cpu_ms": 1000 },
 
+  // The demo page: the plain files in web/ (no build step). Cloudflare serves a request
+  // straight from these files when one matches (/ is web/index.html); every other request
+  // (/api/, /agent/, /after-call, /health) goes to the Python code. web/_headers adds the
+  // page's security headers, and web/.assetsignore keeps the READMEs off the live site.
+  "assets": { "directory": "./web" },
+
   // The web address.
   "routes": [{ "pattern": "demo.brunostuger.com", "custom_domain": true }],
 

@@ -85,13 +85,6 @@ def post_report(client: TestClient, body: bytes, signature: str | None) -> Respo
     return client.post("/after-call", content=body, headers=headers)
 
 
-def test_hello_says_which_python_runs_it(client: TestClient) -> None:
-    response = client.get("/")
-    assert response.status_code == 200
-    assert response.json()["service"] == "Bruno's Towing demo backend"
-    assert response.json()["python"].startswith("3.")
-
-
 def test_health_is_ok_when_the_database_answers(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
