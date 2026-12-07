@@ -229,14 +229,16 @@ class Database(Protocol):
         """True if this call was already written down for this visitor."""
         ...
 
-    async def add_code(self, code: str, visitor_id: str, address_key: str, minutes: int) -> bool:
+    async def add_code(
+        self, code: str, visitor_id: str, address_key: str, minutes: int, fresh_seconds: int
+    ) -> bool:
         """Keeps a new phone code for `minutes` minutes. False, with nothing kept, if a code
-        with the same digits still works, or if this visitor already has a working code.
-        Checked and written in one statement."""
+        with the same digits still works, or if this visitor already has a code with more
+        than `fresh_seconds` left. Checked and written in one statement."""
         ...
 
-    async def live_code(self, visitor_id: str) -> LiveCode | None:
-        """This visitor's phone code, if one still works."""
+    async def live_code(self, visitor_id: str, fresh_seconds: int) -> LiveCode | None:
+        """This visitor's phone code, if one has more than `fresh_seconds` left."""
         ...
 
     async def use_code(self, code: str) -> CodeOwner | None:
@@ -529,29 +531,35 @@ class D1Database:
         )
         return bool(rows)
 
-    async def add_code(self, code: str, visitor_id: str, address_key: str, minutes: int) -> bool:
+    async def add_code(
+        self, code: str, visitor_id: str, address_key: str, minutes: int, fresh_seconds: int
+    ) -> bool:
+        # A code about to run out doesn't stop its visitor getting a new one, but its digits
+        # stay taken until it really runs out.
         changed = await self._run(
             "INSERT INTO phone_codes (code, visitor_id, address_key, expires_at)"
             " SELECT ?, ?, ?, datetime('now', ?)"
-            " WHERE NOT EXISTS (SELECT 1 FROM phone_codes"
-            "   WHERE used_at IS NULL AND expires_at > datetime('now')"
-            "   AND (code = ? OR visitor_id = ?))",
+            " WHERE NOT EXISTS (SELECT 1 FROM phone_codes WHERE used_at IS NULL"
+            "   AND ((code = ? AND expires_at > datetime('now'))"
+            "   OR (visitor_id = ? AND expires_at > datetime('now', ?))))",
             code,
             visitor_id,
             address_key,
             f"+{minutes} minutes",
             code,
             visitor_id,
+            f"+{fresh_seconds} seconds",
         )
         return changed == 1
 
-    async def live_code(self, visitor_id: str) -> LiveCode | None:
+    async def live_code(self, visitor_id: str, fresh_seconds: int) -> LiveCode | None:
         rows = await self._rows(
             "SELECT code,"
             " CAST(strftime('%s', expires_at) - strftime('%s', 'now') AS INTEGER) AS seconds_left"
             " FROM phone_codes WHERE visitor_id = ? AND used_at IS NULL"
-            " AND expires_at > datetime('now') ORDER BY id DESC LIMIT 1",
+            " AND expires_at > datetime('now', ?) ORDER BY id DESC LIMIT 1",
             visitor_id,
+            f"+{fresh_seconds} seconds",
         )
         if not rows:
             return None

@@ -359,7 +359,7 @@ def test_the_calls_left_count_this_visitors_calls(visits: Visits) -> None:
     ticket = visits.client.cookies[visitors.COOKIE]
     visitor = visitors.visitor_id(ticket)
     assert visitor is not None
-    address = visitors.address_key("203.0.113.7", FakeEnv().VISITOR_HASH_SECRET)
+    address = visitors.scramble_address("203.0.113.7", FakeEnv().VISITOR_HASH_SECRET)
     started = asyncio.run(visitors.start_call(visits.database, visitor, address, "browser"))
     assert started.started
     assert open_session(visits).json() == {"your_calls_left": 1, "demo_calls_left": 19}
