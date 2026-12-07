@@ -29,6 +29,8 @@ class SavedJob:
     """Everything the agent saved for this job, as JSON, every save merged in."""
     saves: int
     """How many times it was saved. A new save must name this number (see `save_job`)."""
+    priced_trip: str | None
+    """What get_quote priced for it, as JSON (the places, the vehicle), or None."""
 
 
 class Database(Protocol):
@@ -81,8 +83,9 @@ class Database(Protocol):
         details: str,
         with_price: bool,
     ) -> bool:
-        """Saves the job. With `with_price`, the price and discount are copied from this
-        job's saved quote (never a number from the agent); without it, the job has no price.
+        """Saves the job. With `with_price`, the price, the discount and what was priced
+        are copied from this job's saved quote (never a number from the agent); without it,
+        the job keeps the ones it had (none for a new job).
 
         `seen_saves` is the `saves` number read just before (0 for a new job). The write
         only happens if nobody saved this job in between, in the same single statement;
@@ -169,14 +172,15 @@ class D1Database:
 
     async def get_job(self, conversation_id: str, job: int) -> SavedJob | None:
         rows = await self._rows(
-            "SELECT status, details, saves FROM jobs WHERE conversation_id = ? AND job = ?",
+            "SELECT status, details, saves, priced_trip FROM jobs"
+            " WHERE conversation_id = ? AND job = ?",
             conversation_id,
             job,
         )
         if not rows:
             return None
         row = rows[0]
-        return SavedJob(row["status"], row["details"], int(row["saves"]))
+        return SavedJob(row["status"], row["details"], int(row["saves"]), row["priced_trip"])
 
     async def save_job(
         self,
@@ -187,36 +191,43 @@ class D1Database:
         details: str,
         with_price: bool,
     ) -> bool:
-        # Without a price for this trip, both are NULL (CASE with no ELSE gives NULL).
-        quoted = (
-            "CASE WHEN ? = 1 THEN (SELECT {} FROM quotes WHERE conversation_id = ? AND job = ?) END"
-        )
-        price, discount = quoted.format("price_cents"), quoted.format("discount_cents")
-        price_values = (int(with_price), conversation_id, job)
+        # With `with_price`, these three come from this job's saved quote. Without it, a new
+        # job gets none (a CASE with no ELSE gives NULL) and a saved job keeps its own.
+        from_quote = "(SELECT {} FROM quotes WHERE conversation_id = ? AND job = ?)"
+        price = from_quote.format("price_cents")
+        discount = from_quote.format("discount_cents")
+        trip = from_quote.format("details")
+        use_quote = (int(with_price), conversation_id, job)
         if seen_saves == 0:
             # A new job. If another save made it a moment ago, this changes nothing.
             changed = await self._run(
-                "INSERT INTO jobs"
-                " (conversation_id, job, status, details, price_cents, discount_cents)"
-                f" VALUES (?, ?, ?, ?, {price}, {discount})"
+                "INSERT INTO jobs (conversation_id, job, status, details,"
+                " price_cents, discount_cents, priced_trip) VALUES (?, ?, ?, ?,"
+                f" CASE WHEN ? = 1 THEN {price} END,"
+                f" CASE WHEN ? = 1 THEN {discount} END,"
+                f" CASE WHEN ? = 1 THEN {trip} END)"
                 " ON CONFLICT (conversation_id, job) DO NOTHING",
                 conversation_id,
                 job,
                 status,
                 details,
-                *price_values,
-                *price_values,
+                *use_quote,
+                *use_quote,
+                *use_quote,
             )
         else:
             changed = await self._run(
-                f"UPDATE jobs SET status = ?, details = ?, price_cents = {price},"
-                f" discount_cents = {discount}, saves = saves + 1,"
-                " updated_at = datetime('now')"
+                "UPDATE jobs SET status = ?, details = ?,"
+                f" price_cents = CASE WHEN ? = 1 THEN {price} ELSE price_cents END,"
+                f" discount_cents = CASE WHEN ? = 1 THEN {discount} ELSE discount_cents END,"
+                f" priced_trip = CASE WHEN ? = 1 THEN {trip} ELSE priced_trip END,"
+                " saves = saves + 1, updated_at = datetime('now')"
                 " WHERE conversation_id = ? AND job = ? AND saves = ?",
                 status,
                 details,
-                *price_values,
-                *price_values,
+                *use_quote,
+                *use_quote,
+                *use_quote,
                 conversation_id,
                 job,
                 seen_saves,

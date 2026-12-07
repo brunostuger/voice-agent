@@ -41,9 +41,10 @@ The first one prints a $135 tow: $95 for the first 5 miles, then 8 more miles at
 ## How a booking is saved once
 
 - **One row per call and job.** A booking is saved under the call's id and the job number (a caller can book a second job in the same call). Saving the same job again fills in the same row, so a retry never makes a second booking.
-- **Later saves add, they don't erase.** Each save is merged into the one before. A blank, or a placeholder like "unknown", never wipes out what the caller already said. A note added after the booking ("the gate code is 1234") goes next to the earlier notes instead of replacing them.
+- **Later saves add, they don't erase.** Before the booking, each save is merged into the one before. A blank, or a placeholder like "unknown", never wipes out what the caller already said.
+- **A booked job is frozen.** After the booking, a save can only add a note for the driver ("the gate code is 1234", next to the earlier notes) or ask the office to call back about a change. The trip and its price never change, and a different trip sent by mistake is turned away instead of overwriting the booking.
 - **Two saves at the same time can't overwrite each other.** Each job keeps a count of its saves. A save only writes if the count is still the one it read; if another save landed in between, it reads the job again and merges into that one.
-- **The price is the backend's own.** The booking copies the price and any discount from the price tool's saved quote, never a number from the agent. A yes with no price in this call, or for a different trip than the one priced, is not booked.
+- **The price is the backend's own.** The booking copies the price, any discount and exactly what was priced from the price tool's saved quote, never a number from the agent. A yes with no price in this call, or for a different trip than the one priced (another service, or a place that isn't the priced one, by map point or by address), is not booked.
 
 ## How the tools stay fast
 

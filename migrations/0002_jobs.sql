@@ -11,6 +11,7 @@ CREATE TABLE jobs (
     details         TEXT    NOT NULL,  -- what the agent saved, as JSON, every save merged in
     price_cents     INTEGER,           -- the price get_quote saved for this job, never the agent's
     discount_cents  INTEGER,           -- how much the discount took off, if it was given
+    priced_trip     TEXT,              -- what get_quote priced, as JSON: the places, the vehicle
     saves           INTEGER NOT NULL DEFAULT 1,  -- how many times the agent saved this job
     saved_at        TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at      TEXT    NOT NULL DEFAULT (datetime('now')),
