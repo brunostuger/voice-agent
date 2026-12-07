@@ -12,9 +12,18 @@ from httpx2 import Response
 
 from saved_google import saved_google
 from sqlite_d1 import SqliteD1
-from towdemo import budget, places, quotes
-from towdemo.app import app, get_database, get_env, get_google
+from test_visitors import FakeSiteverify
+from towdemo import budget, places, quotes, visitors
+from towdemo.app import (
+    app,
+    get_database,
+    get_env,
+    get_google,
+    get_http,
+    get_session_limit,
+)
 from towdemo.database import D1Database
+from towdemo.google import HttpError
 from towdemo.signatures import sign_elevenlabs_payload
 
 SECRET = "test-secret"
@@ -38,6 +47,8 @@ class FakeEnv:
     ELEVENLABS_WEBHOOK_SECRET: str = SECRET
     AGENT_TOOL_SECRET: str = TOOL_SECRET
     GOOGLE_MAPS_API_KEY: str = "test-key"
+    TURNSTILE_SECRET_KEY: str = "test-robot-secret"
+    VISITOR_HASH_SECRET: str = "test-visitor-secret-twenty-plus"
     DB: object = None
 
 
@@ -267,3 +278,155 @@ def test_a_whole_call_goes_from_a_lookup_to_a_price_with_google_counted(
     database = app.dependency_overrides[get_database]()
     assert not asyncio.run(database.spend_google("2026-12-07", call, "text_search", 2))
     assert asyncio.run(database.spend_google("2026-12-07", call, "text_search", 3))
+
+
+# The demo page's visitor route
+
+
+class FakeRateLimit:
+    """Allows `limit` requests per key, like one Cloudflare location would."""
+
+    def __init__(self, limit: int = 10, broken: bool = False) -> None:
+        self.limit = limit
+        self.broken = broken
+        self.counts: dict[str, int] = {}
+
+    async def allow(self, key: str) -> bool:
+        if self.broken:
+            raise RuntimeError("rate limiter down")
+        self.counts[key] = self.counts.get(key, 0) + 1
+        return self.counts[key] <= self.limit
+
+
+VISITOR_ADDRESS = {"cf-connecting-ip": "203.0.113.7"}
+
+
+@dataclass
+class Visits:
+    client: TestClient
+    siteverify: FakeSiteverify
+    limit: FakeRateLimit
+    database: D1Database
+
+
+@pytest.fixture
+def visits(monkeypatch: pytest.MonkeyPatch) -> Iterator[Visits]:
+    monkeypatch.setattr(budget, "los_angeles_day", lambda now=None: "2026-12-07")
+    found = Visits(
+        # https, like the live site: browsers only send a Secure cookie over https.
+        TestClient(app, base_url="https://testserver"),
+        FakeSiteverify(),
+        FakeRateLimit(),
+        D1Database(SqliteD1()),
+    )
+    app.dependency_overrides[get_env] = lambda: FakeEnv()
+    app.dependency_overrides[get_database] = lambda: found.database
+    app.dependency_overrides[get_http] = lambda: found.siteverify
+    app.dependency_overrides[get_session_limit] = lambda: found.limit
+    yield found
+    app.dependency_overrides.clear()
+
+
+def open_session(visits: Visits, token: str = "good-token", **headers: str) -> Response:
+    return visits.client.post(
+        "/api/session", json={"turnstile_token": token}, headers={**VISITOR_ADDRESS, **headers}
+    )
+
+
+def test_a_new_visitor_gets_a_ticket_and_the_calls_left(visits: Visits) -> None:
+    response = open_session(visits)
+    assert response.status_code == 200
+    assert response.json() == {"your_calls_left": 2, "demo_calls_left": 20}
+    assert response.headers["cache-control"] == "no-store"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{visitors.COOKIE}=")
+    for setting in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2592000"):
+        assert setting in cookie
+    assert "Domain" not in cookie
+    assert visits.siteverify.asked[0]["remoteip"] == "203.0.113.7"
+
+
+def test_a_visitor_with_a_ticket_needs_no_new_robot_check(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    again = open_session(visits, token="")
+    assert again.status_code == 200
+    assert "set-cookie" not in again.headers
+    assert len(visits.siteverify.asked) == 1
+
+
+def test_the_calls_left_count_this_visitors_calls(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    ticket = visits.client.cookies[visitors.COOKIE]
+    visitor = visitors.visitor_id(ticket)
+    assert visitor is not None
+    address = visitors.address_key("203.0.113.7", FakeEnv().VISITOR_HASH_SECRET)
+    started = asyncio.run(visitors.start_call(visits.database, visitor, address, "browser"))
+    assert started.started
+    assert open_session(visits).json() == {"your_calls_left": 1, "demo_calls_left": 19}
+
+
+def test_a_failed_robot_check_gets_no_ticket(visits: Visits) -> None:
+    visits.siteverify.answer = {"success": False, "error-codes": ["invalid-input-response"]}
+    response = open_session(visits)
+    assert response.status_code == 403
+    assert "set-cookie" not in response.headers
+
+
+def test_no_token_and_no_ticket_gets_no_ticket(visits: Visits) -> None:
+    response = open_session(visits, token="")
+    assert response.status_code == 403
+    assert visits.siteverify.asked == []
+
+
+def test_a_robot_check_that_isnt_answering_says_try_again(visits: Visits) -> None:
+    visits.siteverify.error = HttpError(502, "bad gateway")
+    response = open_session(visits)
+    assert response.status_code == 503
+    assert "set-cookie" not in response.headers
+
+
+def test_a_token_longer_than_turnstiles_is_turned_away(visits: Visits) -> None:
+    assert open_session(visits, token="x" * 2049).status_code == 422
+    assert visits.siteverify.asked == []
+
+
+@pytest.mark.parametrize("address", [None, "", "not-an-address"])
+def test_a_request_without_a_real_visitor_address_is_turned_away(
+    visits: Visits, address: str | None
+) -> None:
+    headers = {} if address is None else {"cf-connecting-ip": address}
+    response = visits.client.post("/api/session", json={"turnstile_token": "t"}, headers=headers)
+    assert response.status_code == 400
+    assert visits.siteverify.asked == []
+
+
+def test_too_many_requests_from_one_address_get_429(visits: Visits) -> None:
+    visits.limit.limit = 3
+    assert [open_session(visits).status_code for _ in range(4)] == [200, 200, 200, 429]
+    # Checked before anything else: no extra robot checks were spent on the refused one.
+    assert len(visits.siteverify.asked) == 1
+
+
+def test_a_broken_rate_limit_locks_the_door(visits: Visits) -> None:
+    visits.limit.broken = True
+    assert open_session(visits).status_code == 503
+    assert visits.siteverify.asked == []
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        FakeEnv(VISITOR_HASH_SECRET=""),
+        FakeEnv(VISITOR_HASH_SECRET="x" * 19),
+        FakeEnv(TURNSTILE_SECRET_KEY=""),
+    ],
+)
+def test_visits_stay_locked_until_the_secrets_are_set(visits: Visits, env: FakeEnv) -> None:
+    app.dependency_overrides[get_env] = lambda: env
+    assert open_session(visits).status_code == 503
+    assert visits.siteverify.asked == []
+
+
+def test_visits_stay_locked_without_the_rate_limit(visits: Visits) -> None:
+    del app.dependency_overrides[get_session_limit]
+    assert open_session(visits).status_code == 503

@@ -16,6 +16,7 @@ The Python backend for a live demo of my AI phone dispatcher, for a made-up towi
 | `POST /agent/discount` | The one-time discount after the caller pushes back on the price. It takes 10% off the last price it gave in this call, rounded down to whole dollars, and only once per call. |
 | `POST /agent/save-details` | The booking tool, used after the caller's yes, phone and name. It saves the job and gives the agent its closing words ("Alright, you're all set..."). A job only counts as booked when the price tool gave it a price in this same call; if saving fails, the agent is told never to say it's booked. |
 | `POST /agent/hold` | The first half of a hold. When the caller asks for a moment ("hold on, let me find the address"), it tells the agent to wait in silence until the caller is back. |
+| `POST /api/session` | For the demo page: who the visitor is and how many calls they have left today. A new visitor first passes Cloudflare's robot check (Turnstile), then gets a ticket in a cookie. See "Limits for visitors" below. |
 
 Only the agent can use the `/agent/` tools: every request needs the tool secret. The live screen is being built in this repo.
 
@@ -67,11 +68,23 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 - **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the numbers the caller gives (enough for the on-screen text message) and never an insurance claim number. Every free-text field is cut to 300 characters.
 - **Each call keeps its own prices and places.** Prices and looked-up places are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). A request without a real id, like "unknown", gets no Google lookup and no price, so a placeholder can't mix two calls or skip the budget.
 
+## Limits for visitors
+
+Every demo call costs real money (the voice AI is paid by the minute), so the demo has limits, counted in the database:
+
+- **2 calls per visitor and 20 in total each day**, starting over at midnight Los Angeles time, and **300 call minutes a month**. A call counts as 5 minutes, the longest one can last, until its real length is known.
+- **A visitor is recognized three ways:** a random ticket in a browser cookie, the internet address, and, for phone calls, the number they call from. Whichever has the most calls today counts, so clearing cookies doesn't give more calls. A home internet line with IPv6 counts as one address (its whole /64 block).
+- **The check and the count are one step.** A call is only written down if every limit still has room, in one SQL statement. So 30 calls starting at the same moment still get exactly 2 per visitor. A test proves it: a two-step version lets all 30 through.
+- **A robot check first.** A new visitor gets a ticket only after Cloudflare Turnstile says they're a person. The server asks Cloudflare's Siteverify service itself and checks that the answer names this site.
+- **A brake on floods.** Cloudflare's rate limiter turns away more than 10 requests a minute from one internet address with a 429, before any other work.
+- **No addresses or phone numbers are kept.** Each one is scrambled with a server secret (HMAC-SHA256) before it's saved, so the database only holds a stand-in that can't be turned back. The cookie's ticket is kept only as its SHA-256 fingerprint, so the database can't be used to make tickets.
+- **Phone codes.** A visitor can get a 4-digit code that works once, for 10 minutes. No two working codes share digits, and using a code is one statement, so it can't be used twice.
+
 ## How it's built
 
 - **Python 3.14** on Cloudflare Python Workers, with FastAPI and Pydantic.
 - **The logic is plain Python** in `src/towdemo/`, so it runs and gets tested on any computer. `src/entry.py` is the thin layer that connects it to Cloudflare.
-- **Secrets, the database and Google come in from outside** (`get_env`, `get_database` and `get_google` in `app.py`), so the tests swap them for fakes and run without the internet. The Google tests replay real Google answers saved in `tests/google_answers/`.
+- **Secrets, the database, Google, the web client and the rate limiter come in from outside** (`get_env`, `get_database`, `get_google`, `get_http` and `get_session_limit` in `app.py`), so the tests swap them for fakes and run without the internet. The Google tests replay real Google answers saved in `tests/google_answers/`.
 - **Checks on every push:** ruff (style), mypy in strict mode (types) and pytest (tests). The badge above shows the latest result.
 - **Limits:** each request gets at most 1 second of computing time.
 
@@ -80,7 +93,7 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 | File or folder | What it is |
 |---|---|
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app. |
-| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the signature check and the database. |
+| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, the signature check and the database. |
 | `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |

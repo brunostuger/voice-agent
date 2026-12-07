@@ -42,6 +42,8 @@ class Statement:
     async def all(self) -> SimpleNamespace:
         await asyncio.sleep(0)  # Lets other requests run in between, as a real database would.
         rows = self._connection.execute(self._sql, self._values).fetchall()
+        # D1 saves every statement at once, including an UPDATE ... RETURNING read with all().
+        self._connection.commit()
         return SimpleNamespace(results=[dict(row) for row in rows])
 
     async def run(self) -> SimpleNamespace:

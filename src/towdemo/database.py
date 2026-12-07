@@ -45,6 +45,65 @@ class FoundSpot:
     in_area: bool
 
 
+@dataclass(frozen=True)
+class CallLimits:
+    """The demo's call limits (the numbers live in visitors.py)."""
+
+    per_visitor: int
+    """Calls one visitor may start each day."""
+    per_day: int
+    """Calls the whole demo may start each day."""
+    minutes_per_month: int
+    """Call minutes the whole demo may use each month."""
+    minutes_per_call: int
+    """The longest a call can last. A call counts as this long until its real length is known."""
+
+
+@dataclass(frozen=True)
+class NewCall:
+    """A demo call about to start, and who it counts against."""
+
+    visitor_id: str
+    address_key: str
+    phone_key: str
+    """The scrambled caller number for a phone call, or "" for a browser call."""
+    way: Literal["browser", "phone"]
+    day: str
+    month: str
+    conversation_id: str
+    """ElevenLabs' call id, or "" if it isn't known yet."""
+
+
+@dataclass(frozen=True)
+class CallCounts:
+    """How much of each limit is used."""
+
+    yours: int
+    """Calls started today by this visitor, counted each way they can be recognized
+    (their ticket, their internet address, their phone number), whichever is highest."""
+    today: int
+    """Calls the whole demo started today."""
+    month_minutes: int
+    """Minutes the whole demo used this month, a call with no known length counted as the
+    longest a call can last."""
+
+
+@dataclass(frozen=True)
+class LiveCode:
+    """A phone code that still works."""
+
+    code: str
+    seconds_left: int
+
+
+@dataclass(frozen=True)
+class CodeOwner:
+    """Who a phone code belongs to: the call it starts counts against them."""
+
+    visitor_id: str
+    address_key: str
+
+
 MOST_SPOTS = 20
 """The most places one find_place answer can remember at once (it gives at most a few).
 D1 takes at most 100 values per statement, and each place needs 4."""
@@ -133,6 +192,50 @@ class Database(Protocol):
 
     async def found_places(self, conversation_id: str) -> list[FoundSpot]:
         """Every place find_place gave the agent in this call."""
+        ...
+
+    async def add_visitor(self, visitor_id: str) -> None: ...
+
+    async def visitor_known(self, visitor_id: str, days: int) -> bool:
+        """True if this visitor was added in the last `days` days."""
+        ...
+
+    async def count_calls(
+        self,
+        day: str,
+        month: str,
+        visitor_id: str,
+        address_key: str,
+        phone_key: str,
+        minutes_per_call: int,
+    ) -> CallCounts: ...
+
+    async def start_call(self, call: NewCall, limits: CallLimits) -> bool:
+        """Writes the call down, only if every limit still has room for it. False, with
+        nothing written, when one doesn't, or when this conversation_id is already written.
+
+        The check and the write are one SQL statement, so calls starting together can
+        never go over a limit.
+        """
+        ...
+
+    async def call_counted(self, conversation_id: str, visitor_id: str) -> bool:
+        """True if this call was already written down for this visitor."""
+        ...
+
+    async def add_code(self, code: str, visitor_id: str, address_key: str, minutes: int) -> bool:
+        """Keeps a new phone code for `minutes` minutes. False, with nothing kept, if a code
+        with the same digits still works, or if this visitor already has a working code.
+        Checked and written in one statement."""
+        ...
+
+    async def live_code(self, visitor_id: str) -> LiveCode | None:
+        """This visitor's phone code, if one still works."""
+        ...
+
+    async def use_code(self, code: str) -> CodeOwner | None:
+        """Uses up the code and says whose it is. None if no working code has those digits.
+        One statement, so a code can never be used twice."""
         ...
 
 
@@ -323,6 +426,135 @@ class D1Database:
         return [
             FoundSpot(float(row["lat"]), float(row["lng"]), bool(row["in_area"])) for row in rows
         ]
+
+    async def add_visitor(self, visitor_id: str) -> None:
+        await self._run("INSERT INTO visitors (id) VALUES (?)", visitor_id)
+
+    async def visitor_known(self, visitor_id: str, days: int) -> bool:
+        rows = await self._rows(
+            "SELECT 1 AS known FROM visitors WHERE id = ? AND made_at > datetime('now', ?)",
+            visitor_id,
+            f"-{days} days",
+        )
+        return bool(rows)
+
+    async def count_calls(
+        self,
+        day: str,
+        month: str,
+        visitor_id: str,
+        address_key: str,
+        phone_key: str,
+        minutes_per_call: int,
+    ) -> CallCounts:
+        # A browser call has no phone_key, and "" never matches one, so it counts 0 there.
+        rows = await self._rows(
+            "SELECT max((SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?),"
+            " (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?),"
+            " (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?)) AS yours,"
+            " (SELECT count(*) FROM demo_calls WHERE day = ?) AS today,"
+            " (SELECT coalesce(sum(coalesce(minutes, ?)), 0) FROM demo_calls WHERE month = ?)"
+            " AS month_minutes",
+            day,
+            visitor_id,
+            day,
+            address_key,
+            day,
+            phone_key,
+            day,
+            minutes_per_call,
+            month,
+        )
+        row = rows[0]
+        return CallCounts(int(row["yours"]), int(row["today"]), int(row["month_minutes"]))
+
+    async def start_call(self, call: NewCall, limits: CallLimits) -> bool:
+        # The same counts as count_calls, inside the INSERT's WHERE: the row is only written
+        # if all of them have room. NULLIF turns "" into NULL in the SQL itself, because
+        # Cloudflare can't receive Python's None.
+        changed = await self._run(
+            "INSERT INTO demo_calls"
+            " (conversation_id, visitor_id, address_key, phone_key, way, day, month)"
+            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?"
+            " WHERE (SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?) < ?"
+            " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?) < ?"
+            " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?) < ?"
+            " AND (SELECT count(*) FROM demo_calls WHERE day = ?) < ?"
+            " AND (SELECT coalesce(sum(coalesce(minutes, ?)), 0) FROM demo_calls"
+            "   WHERE month = ?) + ? <= ?"
+            " ON CONFLICT (conversation_id) DO NOTHING",
+            call.conversation_id,
+            call.visitor_id,
+            call.address_key,
+            call.phone_key,
+            call.way,
+            call.day,
+            call.month,
+            call.day,
+            call.visitor_id,
+            limits.per_visitor,
+            call.day,
+            call.address_key,
+            limits.per_visitor,
+            call.day,
+            call.phone_key,
+            limits.per_visitor,
+            call.day,
+            limits.per_day,
+            limits.minutes_per_call,
+            call.month,
+            limits.minutes_per_call,
+            limits.minutes_per_month,
+        )
+        return changed == 1
+
+    async def call_counted(self, conversation_id: str, visitor_id: str) -> bool:
+        rows = await self._rows(
+            "SELECT 1 AS counted FROM demo_calls WHERE conversation_id = ? AND visitor_id = ?",
+            conversation_id,
+            visitor_id,
+        )
+        return bool(rows)
+
+    async def add_code(self, code: str, visitor_id: str, address_key: str, minutes: int) -> bool:
+        changed = await self._run(
+            "INSERT INTO phone_codes (code, visitor_id, address_key, expires_at)"
+            " SELECT ?, ?, ?, datetime('now', ?)"
+            " WHERE NOT EXISTS (SELECT 1 FROM phone_codes"
+            "   WHERE used_at IS NULL AND expires_at > datetime('now')"
+            "   AND (code = ? OR visitor_id = ?))",
+            code,
+            visitor_id,
+            address_key,
+            f"+{minutes} minutes",
+            code,
+            visitor_id,
+        )
+        return changed == 1
+
+    async def live_code(self, visitor_id: str) -> LiveCode | None:
+        rows = await self._rows(
+            "SELECT code,"
+            " CAST(strftime('%s', expires_at) - strftime('%s', 'now') AS INTEGER) AS seconds_left"
+            " FROM phone_codes WHERE visitor_id = ? AND used_at IS NULL"
+            " AND expires_at > datetime('now') ORDER BY id DESC LIMIT 1",
+            visitor_id,
+        )
+        if not rows:
+            return None
+        return LiveCode(rows[0]["code"], int(rows[0]["seconds_left"]))
+
+    async def use_code(self, code: str) -> CodeOwner | None:
+        # Working codes never share digits (see add_code), so at most one row matches.
+        rows = await self._rows(
+            "UPDATE phone_codes SET used_at = datetime('now')"
+            " WHERE code = ? AND used_at IS NULL AND expires_at > datetime('now')"
+            " RETURNING visitor_id, address_key",
+            code,
+        )
+        if not rows:
+            return None
+        return CodeOwner(rows[0]["visitor_id"], rows[0]["address_key"])
 
     async def _rows(self, sql: str, *values: Any) -> list[dict[str, Any]]:
         statement = self._binding.prepare(sql)
