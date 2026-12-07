@@ -50,7 +50,10 @@ class CallLimits:
     """The demo's call limits (the numbers live in visitors.py)."""
 
     per_visitor: int
-    """Calls one visitor may start each day."""
+    """Calls one visitor (one ticket, or one phone number) may start each day."""
+    per_address: int
+    """Calls one internet address may start each day. Looser than per_visitor, because an
+    office or a phone network can put many people behind one address."""
     per_day: int
     """Calls the whole demo may start each day."""
     minutes_per_month: int
@@ -76,11 +79,14 @@ class NewCall:
 
 @dataclass(frozen=True)
 class CallCounts:
-    """How much of each limit is used."""
+    """How much of each limit is used. A visitor is counted each way they can be recognized."""
 
-    yours: int
-    """Calls started today by this visitor, counted each way they can be recognized
-    (their ticket, their internet address, their phone number), whichever is highest."""
+    by_ticket: int
+    """Calls started today with this visitor's ticket."""
+    by_address: int
+    """Calls started today from this internet address."""
+    by_phone: int
+    """Calls started today from this phone number (0 when there's no number)."""
     today: int
     """Calls the whole demo started today."""
     month_minutes: int
@@ -449,9 +455,10 @@ class D1Database:
     ) -> CallCounts:
         # A browser call has no phone_key, and "" never matches one, so it counts 0 there.
         rows = await self._rows(
-            "SELECT max((SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?),"
-            " (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?),"
-            " (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?)) AS yours,"
+            "SELECT"
+            " (SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?) AS by_ticket,"
+            " (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?) AS by_address,"
+            " (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?) AS by_phone,"
             " (SELECT count(*) FROM demo_calls WHERE day = ?) AS today,"
             " (SELECT coalesce(sum(coalesce(minutes, ?)), 0) FROM demo_calls WHERE month = ?)"
             " AS month_minutes",
@@ -466,7 +473,13 @@ class D1Database:
             month,
         )
         row = rows[0]
-        return CallCounts(int(row["yours"]), int(row["today"]), int(row["month_minutes"]))
+        return CallCounts(
+            int(row["by_ticket"]),
+            int(row["by_address"]),
+            int(row["by_phone"]),
+            int(row["today"]),
+            int(row["month_minutes"]),
+        )
 
     async def start_call(self, call: NewCall, limits: CallLimits) -> bool:
         # The same counts as count_calls, inside the INSERT's WHERE: the row is only written
@@ -495,7 +508,7 @@ class D1Database:
             limits.per_visitor,
             call.day,
             call.address_key,
-            limits.per_visitor,
+            limits.per_address,
             call.day,
             call.phone_key,
             limits.per_visitor,

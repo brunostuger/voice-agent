@@ -6,6 +6,7 @@ The database is SQLite in memory running the app's real SQL (sqlite_d1.py).
 import asyncio
 import hashlib
 import itertools
+import random
 import secrets
 from typing import Literal
 
@@ -213,10 +214,21 @@ async def test_each_visitor_gets_two_calls_a_day() -> None:
     assert front.calls_written() == 2
 
 
-async def test_clearing_cookies_doesnt_give_more_calls_from_the_same_address() -> None:
+async def test_two_people_behind_one_address_each_get_two_calls() -> None:
+    # An office or a phone network can put many people behind one internet address.
     front = Front()
-    assert await front.call(await front.visitor())
-    assert await front.call(await front.visitor())
+    first, second = await front.visitor(), await front.visitor()
+    assert await front.call(first)
+    assert await front.call(first)
+    assert (await calls_left(front.database, second, key(HOME))).yours == 2
+    assert await front.call(second)
+    assert await front.call(second)
+
+
+async def test_clearing_cookies_gives_at_most_four_calls_from_one_address() -> None:
+    front = Front()
+    for _ in range(LIMITS.per_address):
+        assert await front.call(await front.visitor())
     fresh = await front.visitor()
     assert not await front.call(fresh)
     assert (await calls_left(front.database, fresh, key(HOME))).yours == 0
@@ -309,7 +321,32 @@ async def test_calls_started_at_the_same_moment_never_go_over_a_visitors_limit()
     assert front.calls_written() == LIMITS.per_visitor
 
 
-async def test_calls_started_at_the_same_moment_never_go_over_the_days_limit() -> None:
+async def test_calls_started_at_the_same_moment_never_go_over_an_addresss_limit() -> None:
+    front = Front()
+    people = [await front.visitor() for _ in range(30)]
+    results = await asyncio.gather(*(front.call(person) for person in people))
+    assert results.count(True) == LIMITS.per_address
+    assert front.calls_written() == LIMITS.per_address
+
+
+async def test_the_page_and_the_check_always_agree(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The page's "calls left" and the database's check are worked out separately, so a
+    # few hundred random calls check that a call starts exactly when the page says it can.
+    front = Front()
+    chance = random.Random(7)
+    addresses = ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+    people = [(await front.visitor(where), where) for where in addresses * 3]
+    phones = ["", "", "phone-key-1", "phone-key-2"]
+    for step in range(300):
+        if step % 60 == 0:  # a new day every 60 steps, the same month
+            day = f"2026-12-0{step // 60 + 1}"
+            monkeypatch.setattr(budget, "los_angeles_day", lambda now=None, day=day: day)
+        person, home = chance.choice(people)
+        where = chance.choice([home, *addresses])
+        phone = chance.choice(phones)
+        left = await calls_left(front.database, person, key(where), phone)
+        assert await front.call(person, where, phone=phone) == (left.yours > 0), step
+
     front = Front()
     people = [(await front.visitor(f"192.0.2.{n}"), f"192.0.2.{n}") for n in range(30)]
     results = await asyncio.gather(*(front.call(person, where) for person, where in people))
@@ -468,6 +505,15 @@ async def test_a_missing_or_too_long_token_fails_without_asking(token: str) -> N
 async def test_siteverify_failing_is_not_the_visitors_fault(error: Exception) -> None:
     with pytest.raises(RobotCheckDownError):
         await passed_robot_check(FakeSiteverify(error=error), "robot-secret", "token", HOME)
+
+
+@pytest.mark.parametrize("code", ["missing-input-secret", "invalid-input-secret", "internal-error"])
+async def test_a_wrong_secret_or_a_cloudflare_problem_is_not_the_visitors_fault(
+    code: str,
+) -> None:
+    siteverify = FakeSiteverify({"success": False, "error-codes": [code]})
+    with pytest.raises(RobotCheckDownError):
+        await passed_robot_check(siteverify, "robot-secret", "token", HOME)
 
 
 async def test_a_slow_siteverify_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:

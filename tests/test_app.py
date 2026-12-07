@@ -402,9 +402,24 @@ def test_a_request_without_a_real_visitor_address_is_turned_away(
 
 def test_too_many_requests_from_one_address_get_429(visits: Visits) -> None:
     visits.limit.limit = 3
-    assert [open_session(visits).status_code for _ in range(4)] == [200, 200, 200, 429]
+    answers = [open_session(visits) for _ in range(4)]
+    assert [answer.status_code for answer in answers] == [200, 200, 200, 429]
+    assert answers[-1].headers["retry-after"] == "60"
     # Checked before anything else: no extra robot checks were spent on the refused one.
     assert len(visits.siteverify.asked) == 1
+
+
+class BrokenDatabase(D1Database):
+    async def visitor_known(self, visitor_id: str, days: int) -> bool:
+        raise RuntimeError("D1 is down")
+
+
+def test_a_failing_database_says_try_again(visits: Visits) -> None:
+    app.dependency_overrides[get_database] = lambda: BrokenDatabase(SqliteD1())
+    assert open_session(visits).status_code == 200  # a new visitor never asks visitor_known
+    response = open_session(visits)  # now with a ticket, so it does
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Try again in a moment"
 
 
 def test_a_broken_rate_limit_locks_the_door(visits: Visits) -> None:

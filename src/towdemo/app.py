@@ -240,7 +240,7 @@ async def api_session(
     A visitor with a working ticket (the cookie) keeps it. Anyone else must pass the
     robot check first, then gets a new ticket. Errors: 403 when the robot check fails,
     429 after too many requests from one internet address, 503 when something it needs
-    isn't set up or isn't answering.
+    (the secrets, the rate limit, the robot check, the database) isn't set up or answering.
     """
     response.headers["cache-control"] = "no-store"
     secret = getattr(env, "VISITOR_HASH_SECRET", "")
@@ -262,7 +262,11 @@ async def api_session(
         logger.exception("The rate limit check failed")
         raise HTTPException(status_code=503, detail="Try again in a moment") from error
     if not allowed:
-        raise HTTPException(status_code=429, detail="Too many requests. Try again in a minute.")
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Try again in a minute.",
+            headers={"retry-after": "60"},
+        )
 
     async def robot_check() -> bool:
         return await passed_robot_check(http, robot_secret, body.turnstile_token, ip)
@@ -275,6 +279,9 @@ async def api_session(
         raise HTTPException(status_code=403, detail="The robot check didn't pass") from error
     except RobotCheckDownError as error:
         raise HTTPException(status_code=503, detail="The robot check isn't answering") from error
+    except Exception as error:
+        logger.exception("Opening a visit failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
 
     if visit.new_ticket:
         response.set_cookie(
