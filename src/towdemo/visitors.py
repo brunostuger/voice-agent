@@ -78,15 +78,6 @@ class Visit:
     left: CallsLeft
 
 
-@dataclass(frozen=True)
-class CallStart:
-    started: bool
-    """True when the call is written down (or already was, for this visitor). False when a
-    limit is reached, or when the conversation_id is already written down for someone else."""
-    left: CallsLeft
-    """Calls left after this one."""
-
-
 class RobotCheckFailedError(Exception):
     """A new visitor didn't pass the robot check (Turnstile)."""
 
@@ -193,22 +184,27 @@ async def start_call(
     visitor: str,
     address_key: str,
     way: Literal["browser", "phone"],
+    *,
     conversation_id: str = "",
     phone_key: str = "",
-) -> CallStart:
-    """Writes a demo call down if the limits still have room for it.
+) -> bool:
+    """Writes a demo call down if the limits still have room for it. True when it's written
+    (or already was, for this visitor); False when a limit is reached, or when the
+    conversation_id is already written down for someone else.
 
     The same conversation_id is written once: asking again for a call already written
     down for this visitor says it started, and counts nothing more. So the conversation_id
     must come from ElevenLabs' own answer, never from the browser, or a visitor with no
     calls left could send an old id and start another call.
+
+    It answers only yes or no, so a failure after the call is written can't hide that it
+    was: ask calls_left separately for the numbers to show.
     """
     day = budget.los_angeles_day()
     call = NewCall(visitor, address_key, phone_key, way, day, day[:7], conversation_id)
-    started = await database.start_call(call, LIMITS)
-    if not started and conversation_id:
-        started = await database.call_counted(conversation_id, visitor)
-    return CallStart(started, await calls_left(database, visitor, address_key, phone_key))
+    if await database.start_call(call, LIMITS):
+        return True
+    return bool(conversation_id) and await database.call_counted(conversation_id, visitor)
 
 
 async def get_code(database: Database, visitor: str, address_key: str) -> LiveCode | None:

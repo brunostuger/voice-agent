@@ -73,10 +73,14 @@ class Front:
         self, visitor: str, address: str = HOME, conversation_id: str = "", phone: str = ""
     ) -> bool:
         way: Literal["browser", "phone"] = "phone" if phone else "browser"
-        started = await start_call(
-            self.database, visitor, key(address), way, conversation_id, phone
+        return await start_call(
+            self.database,
+            visitor,
+            key(address),
+            way,
+            conversation_id=conversation_id,
+            phone_key=phone,
         )
-        return started.started
 
     def calls_written(self) -> int:
         return int(self.sqlite.connection.execute("SELECT count(*) FROM demo_calls").fetchone()[0])
@@ -371,6 +375,7 @@ async def test_the_page_and_the_check_always_agree(monkeypatch: pytest.MonkeyPat
     people = [(await front.visitor(where), where) for where in addresses * 2]
     phones = ["", "", PHONE, scramble_phone("+14245550199", SECRET)]
     started_on: dict[str, int] = {}
+    alone: set[str] = set()  # each limit that was, at some step, the only one full
     for step in range(400):
         if step % 80 == 0:  # a new day every 80 steps, in the same month
             day = f"2026-12-0{step // 80 + 1}"
@@ -379,9 +384,27 @@ async def test_the_page_and_the_check_always_agree(monkeypatch: pytest.MonkeyPat
         where = chance.choice([home, *addresses])
         phone = chance.choice(phones)
         left = await calls_left(front.database, person, key(where), phone)
+        counts = await front.database.count_calls(
+            day, "2026-12", person, key(where), phone, LIMITS.minutes_per_call
+        )
+        full = {
+            name
+            for name, is_full in {
+                "ticket": counts.by_ticket >= LIMITS.per_visitor,
+                "phone": counts.by_phone >= LIMITS.per_visitor,
+                "address": counts.by_address >= LIMITS.per_address,
+                "day": counts.today >= LIMITS.per_day,
+                "month": counts.month_minutes + LIMITS.minutes_per_call > LIMITS.minutes_per_month,
+            }.items()
+            if is_full
+        }
         started = await front.call(person, where, phone=phone)
-        assert started == (left.yours > 0), step
+        assert started == (left.yours > 0) == (not full), step
+        if len(full) == 1:
+            alone |= full
         started_on[day] = started_on.get(day, 0) + started
+    # Every limit was, at some step, the only reason a call was refused.
+    assert alone == {"ticket", "phone", "address", "day", "month"}
     # The demo's own limits were both reached: the first day's 20, then the month's minutes.
     assert started_on["2026-12-01"] == LIMITS.per_day
     assert sum(started_on.values()) == 33
