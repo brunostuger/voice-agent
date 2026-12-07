@@ -222,8 +222,14 @@ def _first_stops(stops: list[Stop] | None) -> list[Stop] | None:
     return stops[:MAX_STOPS] if stops else stops
 
 
+NO_STOPS = {"none", "no", "no stops", "nothing"}
+
+
 def _stop_list(value: object) -> object:
-    """Only stops written as objects count. Anything else is left out instead of failing."""
+    """Only stops written as objects count. A list, even an empty one, says what the stops
+    are now, and "none" means there are none. Anything else counts as not said."""
+    if isinstance(value, str) and _plain(value) in NO_STOPS:
+        return []
     if not isinstance(value, list):
         return None
     return [stop for stop in value if isinstance(stop, dict)]
