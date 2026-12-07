@@ -2,8 +2,8 @@
 
 What it does, in order:
 1. Without the call's id nothing can be saved, so the agent is told never to say it's booked.
-   A cancel, a change or a "where's my driver" saves nothing: this demo line only sets up
-   new jobs.
+   A cancel, a change or a "where's my driver" about a job that isn't booked in this call
+   saves nothing: this demo line only sets up new jobs.
 2. It reads this job's saved price (from get_quote) and this job's earlier save, if any.
 3. Before the booking, it merges what the agent sent into the earlier save. A blank never
    erases anything, a placeholder like "unknown" never replaces a real answer, and a new
@@ -11,15 +11,16 @@ What it does, in order:
 4. It books the job only when the caller said yes AND get_quote priced this very trip in
    this call (same service, same places). A yes without that is not booked: the agent is
    told to get the price first. The booked job keeps a copy of exactly what was priced.
-5. Once booked, a job is frozen. Later saves can only add a note for the driver or ask the
-   office to call back about a change, never change the trip or its price.
+5. Once booked, the trip and its price are frozen. Later saves can add a note for the
+   driver, details that don't change the trip (a second phone number, where the keys
+   are), or ask the office to call back about a change.
 6. It tells the agent its next words: the all-set close after a booking, the goodbye after
    anything else, and plain "it didn't save" words when something failed.
 
 Saving the same job twice is safe, so a booking is never made twice. Each call and job is
-one row in the `jobs` table, so a repeat fills in the same row. The booking saved again
-with no new note is a repeat (the agent may not have heard the first answer), so it gets
-the same close again.
+one row in the `jobs` table, so a repeat fills in the same row. The same booking sent again
+right after it was saved means the agent never got the first answer, so it gets the close
+again; later, it only gets the goodbye.
 
 The caller's phone numbers are never saved whole: only their last 4 digits, enough for
 the on-screen text message. The insurance claim number is never saved. Map points outside
@@ -34,7 +35,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from towdemo.database import Database, SavedJob, SavedQuote
+from towdemo.database import Database, PriceUpdate, SavedJob, SavedQuote
 from towdemo.models import NOT_SAID, SaveDetailsAnswer, SaveDetailsRequest
 from towdemo.pricing import TOW_SERVICES
 from towdemo.quotes import (
@@ -76,17 +77,50 @@ ALL_SET_UNATTENDED = (
     "call with the payment link, and the driver heads out as soon as it's paid. Anything "
     "else you want me to put down on your request?"
 )
+NOT_BOOKED = (
+    "Saved, but not as a booking, so never tell them it's booked or that they're all set. "
+    'If they said yes to the price, use save_call_details again with caller_intent "book".'
+)
 
 NOT_SAVED_FIELDS = {"conversation_id", "caller_phone", "job", "caller_intent", "insurance_claim"}
 """Never saved: the call's id and job are the row's key, the status says what the
 caller wanted, and the caller's own number and an insurance claim number aren't
 needed for a demo."""
+TRIP_FIELDS = {
+    "reason",
+    "scheduled_at",
+    "pickup_address",
+    "pickup_lat",
+    "pickup_lng",
+    "dropoff_address",
+    "dropoff_lat",
+    "dropoff_lng",
+    "stops",
+    "vehicle_year",
+    "vehicle_make",
+    "vehicle_model",
+    "vehicle_type",
+    "length_ft",
+    "vehicle_issue",
+    "neutral",
+    "drivable",
+    "needs_winching",
+    "has_usable_spare",
+    "insurance_full_coverage",
+    "fuel_choice",
+    "private_property",
+    "unattended",
+}
+"""What changes the trip, its price or how it's paid. Frozen once the job is booked."""
 MAX_NOTES = 1000
 NOTE_BREAK = "; "
 SAVE_TRIES = 3
 NEARBY_DEGREES = 0.002
 """How far apart (about 200 meters) a booked place may be from the priced one. find_place
 gives the same point every time, so anything farther is another place."""
+REPEAT_SECONDS = 12
+"""The same booking sent again this soon after it was saved means the agent never got the
+first answer: speaking the close alone takes longer, before the caller even answers."""
 
 
 @dataclass(frozen=True)
@@ -111,8 +145,7 @@ class Plan:
     details: dict[str, Any] | None = None
     """The job's details after this save, or None to write nothing."""
     status: str = CALLBACK
-    with_price: bool = False
-    """Copy the price and what was priced from get_quote's saved quote."""
+    price: PriceUpdate = "none"
 
 
 async def save_call_details(
@@ -156,9 +189,12 @@ async def _save(
     sent = saved_fields(request)
     for _ in range(SAVE_TRIES):
         before = await database.get_job(request.conversation_id, job)
+        booked = before is not None and before.status == BOOKED
+        if not booked and request.caller_intent in OTHER_BOOKINGS:
+            return _demo_only_answer(), timing.other_seconds  # a change, with nothing booked
         if before is None and not sent:
             return _nothing_sent_answer(), timing.problem_seconds
-        if before is not None and before.status == BOOKED:
+        if before is not None and booked:
             plan = _after_booking(request, before, sent, timing)
         else:
             plan = _before_booking(request, before, sent, quote, timing)
@@ -170,7 +206,7 @@ async def _save(
             before.saves if before else 0,
             plan.status,
             json.dumps(plan.details, sort_keys=True),
-            with_price=plan.with_price,
+            price=plan.price,
         ):
             return plan.answer, plan.wait
         # Another save of this job landed in between: read it again and merge into that one.
@@ -188,62 +224,68 @@ def _before_booking(
     quote: SavedQuote | None,
     timing: Timing,
 ) -> Plan:
-    details = merge(before, sent)
+    # change_asked only means something after a booking: then the office calls back.
+    details = merge(before, {k: v for k, v in sent.items() if k != "change_asked"})
+    _fill_number(details, request)
     priced = quote is not None and same_trip(details, json.loads(quote.details))
+    price: PriceUpdate = "from_quote" if priced else "none"
     if request.caller_intent == "book" and priced:
-        return Plan(_booked_answer(request, details), timing.booking_seconds, details, BOOKED, True)
-    # A kept price never drops back to a call-back.
-    status = QUOTE if priced or (before is not None and before.status == QUOTE) else CALLBACK
+        answer = _booked_answer(request, details)
+        return Plan(answer, timing.booking_seconds, details, BOOKED, price)
+    status = QUOTE if priced else CALLBACK
     if request.caller_intent == "book":
         answer = _not_booked_answer(status, other_trip=quote is not None)
     elif request.caller_intent == "quote":
-        line = CALL_BACK_GOODBYE if status == QUOTE else TALK_SOON
+        line = CALL_BACK_GOODBYE if priced else TALK_SOON
         answer = _saved(status, f'Saved. Now say the goodbye inside end_call: "{line}"')
-    elif request.caller_intent == "other":
-        answer = _saved(status, "Saved. Go on as your steps say.")
     else:
-        answer = _saved(
-            status,
-            "Saved, but not as a booking, so never tell them it's booked or that they're all "
-            "set. If they said yes to the price, use save_call_details again with "
-            'caller_intent "book".',
-        )
-    return Plan(answer, timing.other_seconds, details, status, priced)
+        answer = _saved(status, NOT_BOOKED)
+    return Plan(answer, timing.other_seconds, details, status, price)
 
 
 def _after_booking(
     request: SaveDetailsRequest, before: SavedJob, sent: dict[str, Any], timing: Timing
 ) -> Plan:
-    """A booked job is frozen: only a note for the driver, or a change for the office to call
-    back about, is added. The trip, the price and everything else stay as booked."""
+    """The trip and its price stay as booked. A note for the driver, details that don't
+    change the trip, or a change for the office to call back about can still be added."""
     old = json.loads(before.details)
-    details = {**old, "special_notes": add_note(old.get("special_notes", ""), sent)}
-    if not details["special_notes"]:
-        del details["special_notes"]
-    new_note = details.get("special_notes") != old.get("special_notes")
-    goodbye = TAKE_CARE if old.get("driver_calls") == "other" else SEE_YOU
+    booked_trip = json.loads(before.priced_trip) if before.priced_trip else old
+    asking_to_book = request.caller_intent == "book" and not request.change_asked
+    if asking_to_book and another_job(sent, booked_trip, old):
+        # Most likely a second job sent without job 2. Nothing is written.
+        return Plan(_another_job_answer(), timing.other_seconds)
+
+    late = {k: v for k, v in sent.items() if k not in TRIP_FIELDS | {"special_notes"}}
+    details = merge(before, late)
+    notes = add_note(old.get("special_notes", ""), sent.get("special_notes", ""))
+    if notes:
+        details["special_notes"] = notes
+    goodbye = TAKE_CARE if details.get("driver_calls") == "other" else SEE_YOU
 
     if request.change_asked:
         details["change_asked"] = True
         line = f"Got it. The office will call you right back about that change. {goodbye}"
         answer = _saved(BOOKED, f'It\'s noted for the office. Now say inside end_call: "{line}"')
-        return Plan(answer, timing.other_seconds, details, BOOKED)
-
-    booked_trip = json.loads(before.priced_trip) if before.priced_trip else old
-    if request.caller_intent == "book" and not same_trip(sent, booked_trip):
-        # Another trip: most likely a second job sent without job 2. Nothing is written,
-        # so the booked job stays as it is.
-        return Plan(_another_job_answer(), timing.other_seconds)
-    if request.caller_intent == "book" and not new_note:
-        # The booking again, with no new note: the agent may not have heard the first
-        # answer (a dropped or slow reply), so the caller may not have heard the close.
-        return Plan(_booked_answer(request, old), timing.booking_seconds, details, BOOKED)
+        return Plan(answer, timing.other_seconds, details, BOOKED, "keep")
+    if asking_to_book and before.seconds_since_save < REPEAT_SECONDS:
+        # The booking again right away: the agent never got the first answer, so the
+        # caller hasn't heard the close yet. Anything new that doesn't change the trip is
+        # still added.
+        answer = _booked_answer(request, details)
+        return Plan(answer, timing.booking_seconds, details, BOOKED, "keep")
+    if details != old:
+        answer = _saved(
+            BOOKED,
+            "It's added to the booking. Now say only the goodbye, inside end_call: "
+            f'"{goodbye}" Never the all-set line again.',
+        )
+        return Plan(answer, timing.other_seconds, details, BOOKED, "keep")
     answer = _saved(
         BOOKED,
-        "It's added to the booking. Now say only the goodbye, inside end_call: "
-        f'"{goodbye}" Never the all-set line again.',
+        "Nothing new to add: it's already booked as it was. Now say only the goodbye, inside "
+        f'end_call: "{goodbye}" Never the all-set line again.',
     )
-    return Plan(answer, timing.other_seconds, details, BOOKED)
+    return Plan(answer, timing.other_seconds, details, BOOKED, "keep")
 
 
 # ---------------------------------------------------------------- what gets saved
@@ -258,19 +300,22 @@ def saved_fields(request: SaveDetailsRequest) -> dict[str, Any]:
         digits = sent.pop(name, "")
         if len(digits) >= 4:
             sent[f"{name}_last4"] = digits[-4:]
-    calling_from = re.sub(r"\D", "", request.caller_phone)
-    if "contact_phone_last4" not in sent and len(calling_from) >= 4:
-        # On a phone call the caller may only say "this number": the one they call from.
-        sent["contact_phone_last4"] = calling_from[-4:]
     _keep_points_inside(sent, "pickup", LA_COUNTY_BOXES)
     _keep_points_inside(sent, "dropoff", CALIFORNIA_BOXES)
     for stop in sent.get("stops") or []:
         _keep_points_inside(stop, "", CALIFORNIA_BOXES)
-    if not sent.get("stops"):
-        sent.pop("stops", None)
     if is_placeholder(sent.get("special_notes")):
         sent.pop("special_notes", None)  # "none" is no note for the driver
+    # An empty stops list stays: it says there are no stops (anymore).
     return {name: value for name, value in sent.items() if value != ""}
+
+
+def _fill_number(details: dict[str, Any], request: SaveDetailsRequest) -> None:
+    """On a phone call the caller may only say "this number": the one they call from. It
+    fills the gap only when no number was said, and it never counts as something sent."""
+    calling_from = re.sub(r"\D", "", request.caller_phone)
+    if "contact_phone_last4" not in details and len(calling_from) >= 4:
+        details["contact_phone_last4"] = calling_from[-4:]
 
 
 def _keep_points_inside(fields: dict[str, Any], place: str, boxes: Boxes) -> None:
@@ -292,7 +337,7 @@ def is_placeholder(value: Any) -> bool:
 
 
 def merge(before: SavedJob | None, sent: dict[str, Any]) -> dict[str, Any]:
-    """This save merged into the job's earlier save (before it is booked)."""
+    """This save merged into the job's earlier save."""
     old: dict[str, Any] = json.loads(before.details) if before else {}
     details = dict(old)
     for name, value in sent.items():
@@ -301,22 +346,23 @@ def merge(before: SavedJob | None, sent: dict[str, Any]) -> dict[str, Any]:
         details[name] = value
     for place in ("pickup", "dropoff"):
         # A new address without its own map point must not keep the old place's point.
-        address = sent.get(f"{place}_address")
-        if address and address != old.get(f"{place}_address") and f"{place}_lat" not in sent:
+        changed = details.get(f"{place}_address") != old.get(f"{place}_address")
+        if changed and f"{place}_lat" not in sent:
             details.pop(f"{place}_lat", None)
             details.pop(f"{place}_lng", None)
     return details
 
 
-def add_note(old_notes: str, sent: dict[str, Any]) -> str:
+def add_note(old_notes: str, note: str) -> str:
     """After the booking, a note is something more for the driver: added next to the
-    earlier ones, once. A note that already holds all the earlier ones replaces them."""
-    note = str(sent.get("special_notes", "")).strip()
+    earlier ones, once. A note that already holds all the earlier ones replaces them. When
+    the notes get too long, the oldest words are the ones cut."""
+    note = note.strip()
     if not note or note == old_notes or note in old_notes.split(NOTE_BREAK):
         return old_notes
     if old_notes and old_notes in note:
-        return note
-    return (f"{old_notes}{NOTE_BREAK}{note}" if old_notes else note)[:MAX_NOTES]
+        return note[-MAX_NOTES:]
+    return (f"{old_notes}{NOTE_BREAK}{note}" if old_notes else note)[-MAX_NOTES:]
 
 
 # ---------------------------------------------------------------- is it the trip that was priced?
@@ -326,14 +372,13 @@ def same_trip(job: dict[str, Any], priced: dict[str, Any]) -> bool:
     """Whether get_quote priced this trip: the same service, and the same places (by map
     point, or by address when the job has no point). A tow and a crash tow count as the
     same service: only the extras differ. Anything the job doesn't say isn't compared."""
-    service, priced_service = job.get("reason"), priced.get("reason")
-    both_tows = service in TOW_SERVICES and priced_service in TOW_SERVICES
-    if service and priced_service and service != priced_service and not both_tows:
+    if not _same_service(job, priced):
         return False
     for place in ("pickup", "dropoff"):
         if not _same_place(job, priced, place):
             return False
-    if "stops" in job:
+    is_tow = (job.get("reason") or priced.get("reason")) in TOW_SERVICES
+    if "stops" in job and is_tow:  # stops only change a tow's price
         stops, priced_stops = job["stops"], priced.get("stops") or []
         if len(stops) != len(priced_stops):
             return False
@@ -341,13 +386,36 @@ def same_trip(job: dict[str, Any], priced: dict[str, Any]) -> bool:
     return True
 
 
+def another_job(sent: dict[str, Any], booked_trip: dict[str, Any], booked: dict[str, Any]) -> bool:
+    """Clear proof that a save after the booking is about a different job: another service,
+    a place whose map point is far from the booked one, or another make or model."""
+    if not _same_service(sent, booked_trip):
+        return True
+    for place in ("pickup", "dropoff"):
+        here, there = _point(sent, f"{place}_"), _point(booked_trip, f"{place}_")
+        if here and there and not _near(here, there):
+            return True
+    for name in ("vehicle_make", "vehicle_model"):
+        said, booked_said = _plain(sent.get(name)), _plain(booked.get(name))
+        if said and booked_said and said != booked_said:
+            return True
+    return False
+
+
+def _same_service(job: dict[str, Any], priced: dict[str, Any]) -> bool:
+    service, priced_service = job.get("reason"), priced.get("reason")
+    both_tows = service in TOW_SERVICES and priced_service in TOW_SERVICES
+    return not service or not priced_service or service == priced_service or both_tows
+
+
 def _same_place(job: dict[str, Any], priced: dict[str, Any], place: str) -> bool:
     prefix = f"{place}_" if place else ""
     here, there = _point(job, prefix), _point(priced, prefix)
     if here is not None and there is not None:
-        return all(abs(a - b) <= NEARBY_DEGREES for a, b in zip(here, there, strict=True))
+        return _near(here, there)
     if here is None:
-        said, priced_said = _plain_address(job, prefix), _plain_address(priced, prefix)
+        said = _plain(job.get(f"{prefix}address"))
+        priced_said = _plain(priced.get(f"{prefix}address"))
         return not said or not priced_said or said == priced_said
     return True
 
@@ -359,10 +427,16 @@ def _point(fields: dict[str, Any], prefix: str) -> tuple[float, float] | None:
     return None
 
 
-def _plain_address(fields: dict[str, Any], prefix: str) -> str:
-    """The address with only its letters and digits, so "Dodger Stadium." and "dodger
-    stadium" count as the same."""
-    return re.sub(r"[^a-z0-9]", "", str(fields.get(f"{prefix}address", "")).lower())
+def _near(here: tuple[float, float], there: tuple[float, float]) -> bool:
+    return all(abs(a - b) <= NEARBY_DEGREES for a, b in zip(here, there, strict=True))
+
+
+def _plain(value: Any) -> str:
+    """Only the letters and digits, so "Dodger Stadium." and "dodger stadium" count as the
+    same. A placeholder like "unknown" counts as nothing said."""
+    if value is None or is_placeholder(value):
+        return ""
+    return re.sub(r"[^a-z0-9]", "", str(value).lower())
 
 
 # ---------------------------------------------------------------- what the agent says next
@@ -396,11 +470,12 @@ def _not_booked_answer(status: str, other_trip: bool) -> SaveDetailsAnswer:
             status=status,
             need="requote",
             message_for_agent=(
-                "Not booked: this isn't the trip get_quote priced (the service or a place "
-                "changed), so never tell them it's booked or that they're all set yet. Get the "
-                "price for this trip with get_quote (not as a what-if), say it, and after their "
-                "yes use save_call_details again, with each place's latitude and longitude "
-                "exactly as find_place gave them."
+                "Not booked: this isn't the trip get_quote priced (the service, a place or a "
+                "stop changed), so never tell them it's booked or that they're all set yet. "
+                "Get the price for this trip with get_quote (not as a what-if), say it, and "
+                "after their yes use save_call_details again, with each place's latitude and "
+                "longitude exactly as find_place gave them, and the stops as they are now (an "
+                "empty list if there are none)."
             ),
         )
     return SaveDetailsAnswer(
@@ -425,7 +500,7 @@ def _another_job_answer() -> SaveDetailsAnswer:
         status=BOOKED,
         need="job2",
         message_for_agent=(
-            "Nothing was saved: this is a different trip from the one already booked, which "
+            "Nothing was saved: this is a different job from the one already booked, which "
             "stays as it is. If it's a second job, get its price with get_quote using job 2, "
             "and after their yes save it with save_call_details and job 2. Never tell them the "
             "second one is booked before that."

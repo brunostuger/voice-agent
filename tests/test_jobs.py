@@ -262,6 +262,18 @@ async def test_after_a_new_price_for_the_new_trip_the_yes_books_it(database: D1D
     assert answer.status == "booked"
 
 
+async def test_an_unknown_address_keeps_the_places_map_point(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database, **DODGER_TO_PIER)
+    await save(database, booking(caller_intent="other"))
+    answer = await save(database, booking(pickup_address="unknown", pickup_lat=None))
+    assert answer.status == "booked"
+    details = saved_details(fake)
+    assert details["pickup_address"] == "Dodger Stadium"
+    assert details["pickup_lat"] == 34.073851
+
+
 async def test_a_place_without_a_map_point_is_compared_by_its_address(
     database: D1Database,
 ) -> None:
@@ -387,6 +399,112 @@ async def test_a_short_note_inside_a_longer_one_is_still_added(
     assert saved_details(fake)["special_notes"] == "keys with the caller; keys"
 
 
+def a_while_later(fake: SqliteD1) -> None:
+    """As if the job's last save was a minute ago."""
+    fake.connection.execute("UPDATE jobs SET updated_at = datetime('now', '-60 seconds')")
+
+
+async def test_the_same_booking_a_while_later_gets_only_the_goodbye(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    await save(database, booking())
+    a_while_later(fake)
+    # The caller heard the close and said "that's it", and the agent saved again anyway.
+    answer = await save(database, booking())
+    assert ALL_SET not in answer.message_for_agent
+    assert "Nothing new to add" in answer.message_for_agent
+    assert SEE_YOU in answer.message_for_agent
+
+
+async def test_details_that_dont_change_the_trip_can_be_added_after_the_booking(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    await save(database, booking())
+    a_while_later(fake)
+    answer = await save(
+        database,
+        SaveDetailsRequest(
+            conversation_id=CALL, key_location="under the seat", contact2_phone="2135550199"
+        ),
+    )
+    assert "It's added" in answer.message_for_agent
+    details = saved_details(fake)
+    assert details["key_location"] == "under the seat"
+    assert details["contact2_phone_last4"] == "0199"
+
+
+async def test_full_notes_keep_the_newest_words(fake: SqliteD1, database: D1Database) -> None:
+    await priced(database)
+    await save(database, booking())
+    for number in range(6):
+        await save(
+            database, SaveDetailsRequest(conversation_id=CALL, special_notes=f"{number}" * 290)
+        )
+    notes = saved_details(fake)["special_notes"]
+    assert len(notes) == 1000
+    assert notes.endswith("5" * 290)
+
+
+async def test_another_address_spelling_alone_is_not_another_job(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database, **DODGER_TO_PIER)
+    await save(database, booking())
+    a_while_later(fake)
+    resent = booking(
+        pickup_address="Dodger Stadium, 1000 Vin Scully Ave",
+        pickup_lat=None,
+        dropoff_lat=None,
+        special_notes="gate 12",
+    )
+    answer = await save(database, resent)
+    assert answer.need is None
+    assert saved_details(fake)["special_notes"] == "keys with the caller; gate 12"
+
+
+async def test_another_car_on_the_booked_trip_is_another_job(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database, **DODGER_TO_PIER)
+    await save(database, booking())
+    answer = await save(database, booking(vehicle_make="Toyota", vehicle_model="Camry"))
+    assert answer.need == "job2"
+    assert ALL_SET not in answer.message_for_agent
+    assert saved_details(fake)["vehicle_make"] == "Honda"
+
+
+# ---------------------------------------------------------------- stops
+
+
+async def test_a_stop_can_be_taken_off_again(fake: SqliteD1, database: D1Database) -> None:
+    await priced(database, **DODGER_TO_PIER)
+    stop = {"address": "Pico and Western", "lat": 34.0477, "lng": -118.3095}
+    answer = await save(database, booking(stops=[stop]))
+    assert answer.need == "requote"
+    # The caller drops the stop; the price for the trip without it still stands.
+    answer = await save(database, booking(stops=[]))
+    assert answer.status == "booked"
+    assert saved_details(fake)["stops"] == []
+
+
+async def test_no_stops_said_as_none_also_takes_it_off(database: D1Database) -> None:
+    await priced(database, **DODGER_TO_PIER)
+    stop = {"address": "Pico and Western", "lat": 34.0477, "lng": -118.3095}
+    await save(database, booking(stops=[stop]))
+    answer = await save(database, booking(stops="none"))
+    assert answer.status == "booked"
+
+
+async def test_stops_never_matter_for_roadside_help(database: D1Database) -> None:
+    stop = {"address": "Pico and Western", "lat": 34.0477, "lng": -118.3095}
+    await save(database, booking(caller_intent="other", stops=[stop]))
+    await priced(database, reason="Jump Start", pickup_lat=34.073851, pickup_lng=-118.2399583)
+    answer = await save(database, booking(reason="Jump Start", dropoff_address=None))
+    assert answer.status == "booked"
+
+
 # ---------------------------------------------------------------- later saves
 
 
@@ -429,9 +547,11 @@ async def test_the_booking_saved_again_with_one_more_detail_still_gets_the_close
     await priced(database)
     await save(database, booking())
     # The first answer never reached the agent, so it saves the booking again.
-    answer = await save(database, booking(vehicle_spot="Parking lot"))
+    answer = await save(database, booking(vehicle_spot="Parking lot", dropoff_address="X"))
     assert ALL_SET in answer.message_for_agent
-    assert "vehicle_spot" not in saved_details(fake)  # a booked job is frozen
+    details = saved_details(fake)
+    assert details["vehicle_spot"] == "Parking lot"  # doesn't change the trip: added
+    assert details["dropoff_address"] == "Santa Monica Pier"  # the trip is frozen
     assert rows(fake)[0]["saves"] == 2
 
 
@@ -487,6 +607,28 @@ async def test_notes_after_the_booking_stay_short(fake: SqliteD1, database: D1Da
             SaveDetailsRequest(conversation_id=CALL, special_notes="x" * 290 + str(number)),
         )
     assert len(saved_details(fake)["special_notes"]) <= 1000
+
+
+async def test_a_change_with_nothing_booked_gets_the_demo_line(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    answer = await save(
+        database,
+        SaveDetailsRequest(
+            conversation_id=CALL, caller_intent="change", change_asked=True, special_notes="x"
+        ),
+    )
+    assert "only set up new jobs" in answer.message_for_agent
+    assert rows(fake) == []
+
+
+async def test_a_change_asked_before_the_booking_is_not_kept(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    await save(database, booking(caller_intent="other", change_asked=True))
+    await save(database, booking())
+    assert "change_asked" not in saved_details(fake)
 
 
 async def test_a_change_after_the_booking_goes_to_the_office(database: D1Database) -> None:
@@ -557,16 +699,18 @@ async def test_details_with_no_price_get_the_talk_soon_goodbye(database: D1Datab
     assert TALK_SOON in answer.message_for_agent
 
 
-async def test_a_quote_saved_later_is_not_lowered_to_a_callback(
+async def test_a_kept_price_is_dropped_when_the_trip_changes(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database)
+    await priced(database, **DODGER_TO_PIER)
     await save(database, booking(caller_intent="quote"))
-    fake.connection.execute("DELETE FROM quotes")  # as if the saved price were gone
-    await save(database, booking(caller_intent="other", special_notes="call after 5"))
+    assert rows(fake)[0]["price_cents"] == 16000
+    rose_bowl = {"dropoff_address": "Rose Bowl", "dropoff_lat": 34.1613, "dropoff_lng": -118.1676}
+    await save(database, booking(caller_intent="other", **rose_bowl))
     [row] = rows(fake)
-    assert row["status"] == "quote"
-    assert row["price_cents"] == 16000  # the kept price stays with it
+    assert row["status"] == "callback"  # the $160 was for the pier, not the Rose Bowl
+    assert row["price_cents"] is None
+    assert row["priced_trip"] is None
 
 
 async def test_a_cancel_after_the_booking_gets_the_demo_line_not_a_goodbye(
@@ -634,6 +778,38 @@ async def test_phone_numbers_keep_only_their_last_4_digits(
     text = json.dumps(rows(fake))
     assert "555" not in text
     assert "3105550147" not in text
+
+
+async def test_a_phone_call_save_with_nothing_else_makes_no_booking(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    answer = await save(
+        database,
+        SaveDetailsRequest(conversation_id=CALL, caller_intent="book", caller_phone="+13105550147"),
+    )
+    assert answer.need == "details"
+    assert ALL_SET not in answer.message_for_agent
+    assert rows(fake) == []
+
+
+async def test_the_number_they_call_from_never_replaces_a_number_they_said(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await save(database, booking(caller_intent="other", contact_phone="310-555-0147"))
+    await priced(database)
+    await save(database, booking(contact_phone=None, caller_phone="+1 213-555-0123"))
+    assert saved_details(fake)["contact_phone_last4"] == "0147"
+
+
+@pytest.mark.parametrize("intent", ["other", ""])
+async def test_a_priced_job_saved_without_book_is_never_called_booked(
+    intent: str, database: D1Database
+) -> None:
+    await priced(database)
+    answer = await save(database, booking(caller_intent=intent))
+    assert answer.status == "quote"
+    assert "never tell them it's booked" in answer.message_for_agent
 
 
 async def test_the_number_they_call_from_gives_the_last_4_when_none_was_said(
@@ -719,7 +895,7 @@ def test_odd_values_count_as_not_said() -> None:
             "neutral": "Yes.",
             "driver_calls": "everyone",
             "job": "abc",
-            "stops": "none",
+            "stops": "none",  # no stops
             "pickup_lat": "unknown",
             "needs_winching": "maybe",
             "contact_phone": "call me maybe",
@@ -733,7 +909,7 @@ def test_odd_values_count_as_not_said() -> None:
     assert request.neutral == "yes"
     assert request.driver_calls == ""
     assert request.job is None
-    assert request.stops is None
+    assert request.stops == []
     assert request.pickup_lat is None
     assert request.needs_winching is None
     assert request.contact_phone == ""
@@ -744,6 +920,11 @@ def test_odd_values_count_as_not_said() -> None:
 def test_a_phone_number_sent_as_a_number_keeps_its_own_digits() -> None:
     assert SaveDetailsRequest(contact_phone=3105550147.0).contact_phone == "3105550147"  # type: ignore[arg-type]
     assert SaveDetailsRequest(contact_phone=3105550147).contact_phone == "3105550147"  # type: ignore[arg-type]
+
+
+def test_stops_that_are_neither_a_list_nor_none_count_as_not_said() -> None:
+    assert SaveDetailsRequest.model_validate({"stops": "the gas station"}).stops is None
+    assert SaveDetailsRequest.model_validate({"stops": 3}).stops is None
 
 
 def test_stops_that_are_not_objects_are_left_out() -> None:

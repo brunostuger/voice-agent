@@ -6,7 +6,7 @@ The tables are made by the files in migrations/.
 """
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,13 @@ class SavedJob:
     """How many times it was saved. A new save must name this number (see `save_job`)."""
     priced_trip: str | None
     """What get_quote priced for it, as JSON (the places, the vehicle), or None."""
+    seconds_since_save: int
+    """How long ago it was last saved, in whole seconds."""
+
+
+type PriceUpdate = Literal["from_quote", "none", "keep"]
+"""What a save does with the job's price: copy it (with the discount and what was priced)
+from get_quote's saved quote, clear it, or keep what the job has."""
 
 
 class Database(Protocol):
@@ -81,11 +88,10 @@ class Database(Protocol):
         seen_saves: int,
         status: str,
         details: str,
-        with_price: bool,
+        price: PriceUpdate,
     ) -> bool:
-        """Saves the job. With `with_price`, the price, the discount and what was priced
-        are copied from this job's saved quote (never a number from the agent); without it,
-        the job keeps the ones it had (none for a new job).
+        """Saves the job. The price, the discount and what was priced only ever come from
+        this job's saved quote (never a number from the agent), as `price` says.
 
         `seen_saves` is the `saves` number read just before (0 for a new job). The write
         only happens if nobody saved this job in between, in the same single statement;
@@ -172,15 +178,22 @@ class D1Database:
 
     async def get_job(self, conversation_id: str, job: int) -> SavedJob | None:
         rows = await self._rows(
-            "SELECT status, details, saves, priced_trip FROM jobs"
-            " WHERE conversation_id = ? AND job = ?",
+            "SELECT status, details, saves, priced_trip,"
+            " CAST(strftime('%s', 'now') - strftime('%s', updated_at) AS INTEGER) AS seconds_ago"
+            " FROM jobs WHERE conversation_id = ? AND job = ?",
             conversation_id,
             job,
         )
         if not rows:
             return None
         row = rows[0]
-        return SavedJob(row["status"], row["details"], int(row["saves"]), row["priced_trip"])
+        return SavedJob(
+            row["status"],
+            row["details"],
+            int(row["saves"]),
+            row["priced_trip"],
+            int(row["seconds_ago"]),
+        )
 
     async def save_job(
         self,
@@ -189,23 +202,23 @@ class D1Database:
         seen_saves: int,
         status: str,
         details: str,
-        with_price: bool,
+        price: PriceUpdate,
     ) -> bool:
-        # With `with_price`, these three come from this job's saved quote. Without it, a new
-        # job gets none (a CASE with no ELSE gives NULL) and a saved job keeps its own.
+        # "from_quote": these three come from this job's saved quote. "keep": a saved job
+        # keeps its own. "none", or "keep" for a new job: NULL (a CASE with no match).
         from_quote = "(SELECT {} FROM quotes WHERE conversation_id = ? AND job = ?)"
-        price = from_quote.format("price_cents")
+        quoted_price = from_quote.format("price_cents")
         discount = from_quote.format("discount_cents")
         trip = from_quote.format("details")
-        use_quote = (int(with_price), conversation_id, job)
+        use_quote = (price, conversation_id, job)
         if seen_saves == 0:
             # A new job. If another save made it a moment ago, this changes nothing.
             changed = await self._run(
                 "INSERT INTO jobs (conversation_id, job, status, details,"
                 " price_cents, discount_cents, priced_trip) VALUES (?, ?, ?, ?,"
-                f" CASE WHEN ? = 1 THEN {price} END,"
-                f" CASE WHEN ? = 1 THEN {discount} END,"
-                f" CASE WHEN ? = 1 THEN {trip} END)"
+                f" CASE WHEN ? = 'from_quote' THEN {quoted_price} END,"
+                f" CASE WHEN ? = 'from_quote' THEN {discount} END,"
+                f" CASE WHEN ? = 'from_quote' THEN {trip} END)"
                 " ON CONFLICT (conversation_id, job) DO NOTHING",
                 conversation_id,
                 job,
@@ -218,9 +231,12 @@ class D1Database:
         else:
             changed = await self._run(
                 "UPDATE jobs SET status = ?, details = ?,"
-                f" price_cents = CASE WHEN ? = 1 THEN {price} ELSE price_cents END,"
-                f" discount_cents = CASE WHEN ? = 1 THEN {discount} ELSE discount_cents END,"
-                f" priced_trip = CASE WHEN ? = 1 THEN {trip} ELSE priced_trip END,"
+                f" price_cents = CASE ? WHEN 'from_quote' THEN {quoted_price}"
+                " WHEN 'keep' THEN price_cents END,"
+                f" discount_cents = CASE ? WHEN 'from_quote' THEN {discount}"
+                " WHEN 'keep' THEN discount_cents END,"
+                f" priced_trip = CASE ? WHEN 'from_quote' THEN {trip}"
+                " WHEN 'keep' THEN priced_trip END,"
                 " saves = saves + 1, updated_at = datetime('now')"
                 " WHERE conversation_id = ? AND job = ? AND saves = ?",
                 status,
