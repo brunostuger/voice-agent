@@ -81,7 +81,7 @@ async function runUntil(time, until) {
   }
 }
 
-test("nothing is asked before the visit is open, nor when it opens with no call on", async () => {
+test("nothing is asked before the visit is open; a call that ended keeps its 2 minutes", async () => {
   const { time, asked, watcher } = setUp();
   watcher.checkNow();
   watcher.callEnded();
@@ -189,6 +189,37 @@ test("a hidden tab stops the asking, and coming back asks once", async () => {
   watcher.checkNow();
   await time.step();
   assert.equal(asked.length, whileHidden + 1, "coming back asks once");
+});
+
+test("a 401 from a request sent before the visit reopened is ignored", async () => {
+  let release;
+  const time = fakeTime();
+  let lost = 0;
+  let answers = 0;
+  const watcher = new BoardWatcher({
+    ask: () => {
+      answers += 1;
+      if (answers > 1) return Promise.resolve({ ok: true, status: 200, data: {}, retryAfter: 0 });
+      return new Promise((resolve) => {
+        release = () => resolve({ ok: false, status: 401, data: null, retryAfter: 0 });
+      });
+    },
+    onBoard: () => {},
+    onLost: () => {
+      lost += 1;
+    },
+    now: time.now,
+    timers: time.timers,
+  });
+  watcher.start();
+  watcher.callStarted();
+  const first = time.step(); // sent with the old ticket
+  watcher.start(); // meanwhile the page opened a new visit
+  release();
+  await first;
+  assert.equal(lost, 0, "the old ticket's 401 doesn't close the new visit");
+  await time.step();
+  assert.equal(answers, 2, "and the asking goes on");
 });
 
 test("never two requests at once", async () => {

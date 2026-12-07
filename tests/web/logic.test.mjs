@@ -14,6 +14,7 @@ import {
   canCall,
   clock,
   endedText,
+  failedCallText,
   jobAnnouncement,
   jobCard,
   microphoneProblem,
@@ -189,6 +190,8 @@ test("each problem gets plain words, and the server's own reason when it's writt
     problemText(503, "The robot check isn't answering"),
     "The robot check isn't answering. Try again in a minute.",
   );
+  assert.equal(problemText(503, "Try again in a moment"), "Something on our side didn't answer. Try again in a moment.");
+  assert.equal(problemText(401), "Your visit ran out. Press Try again to open a new one.");
   assert.equal(problemText(503, "Calls are not set up"), "The demo is closed right now. Please try again later.");
   assert.equal(problemText(503, "<b>anything else</b>"), "The demo is closed right now. Please try again later.");
   assert.match(problemText(500), /Something went wrong/);
@@ -205,7 +208,27 @@ test("the end of a call says who ended it", () => {
   assert.equal(endedText({ reason: "user" }), "You hung up.");
   assert.equal(endedText({ reason: "agent" }), "The dispatcher ended the call.");
   assert.equal(endedText({ reason: "error", message: "x" }), "The call dropped.");
+  assert.equal(
+    endedText({ reason: "error", message: "x", context: { type: "max_duration_exceeded" } }),
+    "The call reached its 5-minute limit.",
+  );
   assert.equal(endedText(undefined), "The call dropped.");
+});
+
+test("a call that never connected says it used a call, and suggests again only with one left", () => {
+  assert.equal(
+    failedCallText(true, { yours: 1, demo: 10 }),
+    "The dispatcher didn't pick up. Both demo lines may be busy. This try used one of your calls. Try again in a few minutes.",
+  );
+  assert.equal(
+    failedCallText(true, { yours: 0, demo: 10 }),
+    "The dispatcher didn't pick up. Both demo lines may be busy. This try used one of your calls.",
+  );
+  assert.equal(
+    failedCallText(false, { yours: 1, demo: 0 }),
+    "The call couldn't connect. Some work networks and VPNs block browser calls. This try used one of your calls.",
+  );
+  assert.match(failedCallText(false, { yours: 1, demo: 3 }), /Try again on another network\.$/);
 });
 
 test("the board is asked every 2 seconds during and after a call, and not otherwise", () => {

@@ -67,6 +67,10 @@ def test_the_page_shows_the_servers_own_limits() -> None:
     assert per_visitor is not None and per_day is not None
     assert int(per_visitor.group(1)) == LIMITS.per_visitor
     assert int(per_day.group(1)) == LIMITS.per_day
+    # The page's 5-minute clock: a call counts as its longest length until the real one is known.
+    longest = re.search(r"LONGEST_CALL_SECONDS = (\d+);", logic)
+    assert longest is not None
+    assert int(longest.group(1)) == LIMITS.minutes_per_call * 60
 
 
 def test_the_page_sends_the_robot_check_with_the_right_action() -> None:
@@ -160,7 +164,14 @@ def test_the_security_headers_are_strict() -> None:
 def test_the_page_never_puts_text_in_as_html() -> None:
     for name in ("app.js", "logic.js", "places.js", "watcher.js"):
         text = read(name)
-        risky_words = ("innerHTML", "insertAdjacentHTML", "outerHTML", "eval(", "new Function")
+        risky_words = (
+            "innerHTML",
+            "dangerouslySetInnerHTML",
+            "insertAdjacentHTML",
+            "outerHTML",
+            "eval(",
+            "new Function",
+        )
         for risky in risky_words:
             assert risky not in text, f"{risky} in {name}"
 
