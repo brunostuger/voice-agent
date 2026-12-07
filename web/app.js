@@ -30,6 +30,7 @@ import {
   canCall,
   clock,
   endedText,
+  failedCallText,
   jobAnnouncement,
   jobCard,
   jobKey,
@@ -56,13 +57,12 @@ const PASS_MS = 30_000;
 const ROBOT_CHECK_MS = 90_000;
 /** After this long without the dispatcher picking up, the page says the line is busy. */
 const BUSY_HINT_MS = 8_000;
+/** Talk stays shut this long after a call ends, so a second tap on Hang up (the same spot)
+ * can't start a new call. */
+const AFTER_HANG_UP_MS = 1_500;
 
 const ROBOT_PROBLEM =
   "The robot check didn't finish. If an ad blocker is on, allow challenges.cloudflare.com, then try again.";
-const NO_PICKUP =
-  "The dispatcher didn't pick up. Both demo lines may be busy, so try again in a few minutes.";
-const NO_CONNECTION =
-  "The call couldn't connect. Some work networks and VPNs block browser calls, so try another network.";
 const NOT_LOADED = "The call didn't load. Reload the page and try again. No call was used.";
 const VISIT_RENEWED = "Your visit ran out, so the page opened a new one. Press Talk again.";
 const NO_COOKIE =
@@ -268,8 +268,8 @@ function CallPanel(props) {
       ${lines &&
       html`<p class="left"><strong>${lines.yours}</strong><span> · </span>${lines.demo}</p>`}
       <p class="why">
-        Each call costs real money, so the demo has two limits: ${CALLS_PER_VISITOR} calls per
-        visitor and ${DEMO_CALLS_PER_DAY} in total each day. They reset at midnight LA time.
+        Each call costs real money, so the demo has limits, mainly ${CALLS_PER_VISITOR} calls per
+        visitor and ${DEMO_CALLS_PER_DAY} in total each day. The daily limits reset at midnight LA time.
       </p>
       <div class="action">${action}</div>
       <div class="live">
@@ -365,8 +365,9 @@ function App() {
   const seen = useRef(null);
   const startedAt = useRef(0);
   const reopened = useRef(false);
-  const opening = useRef(false);
+  const opening = useRef(null);
   const starting = useRef(false);
+  const endedAt = useRef(0);
   const talkButton = useRef(null);
   const hangUpButton = useRef(null);
   const noCallsText = useRef(null);
@@ -396,32 +397,36 @@ function App() {
     }
   }
 
-  /** Opens the visit: the board if the ticket works, otherwise the robot check first and
-   * then the board. Only one opening runs at a time. True when the visit is open. */
-  async function openVisit() {
-    if (opening.current) return false;
-    opening.current = true;
-    try {
-      setVisit({ state: "opening", problem: "" });
-      const first = await ask("GET", "/api/board");
-      if (first.ok) return visitOpened(first.data);
-      if (first.status !== 401) return visitFailed(problemText(first.status, first.detail));
-      let token;
-      try {
-        token = await visitCheck.token(visitBox.current);
-      } catch {
-        return visitFailed(ROBOT_PROBLEM);
-      }
-      const session = await ask("POST", "/api/session", { turnstile_token: token });
-      if (!session.ok) return visitFailed(problemText(session.status, session.detail));
-      // The new ticket is in a cookie now; the board only answers if the browser kept it.
-      const board = await ask("GET", "/api/board");
-      if (board.status === 401) return visitFailed(NO_COOKIE);
-      if (!board.ok) return visitFailed(problemText(board.status, board.detail));
-      return visitOpened(board.data);
-    } finally {
-      opening.current = false;
+  /** Opens the visit. Only one opening runs at a time: asking while one runs gets the same
+   * one. True when the visit is open. */
+  function openVisit() {
+    if (!opening.current) {
+      opening.current = openVisitNow().finally(() => {
+        opening.current = null;
+      });
     }
+    return opening.current;
+  }
+
+  /** The board if the ticket works, otherwise the robot check first and then the board. */
+  async function openVisitNow() {
+    setVisit({ state: "opening", problem: "" });
+    const first = await ask("GET", "/api/board");
+    if (first.ok) return visitOpened(first.data);
+    if (first.status !== 401) return visitFailed(problemText(first.status, first.detail));
+    let token;
+    try {
+      token = await visitCheck.token(visitBox.current);
+    } catch {
+      return visitFailed(ROBOT_PROBLEM);
+    }
+    const session = await ask("POST", "/api/session", { turnstile_token: token });
+    if (!session.ok) return visitFailed(problemText(session.status, session.detail));
+    // The new ticket is in a cookie now; the board only answers if the browser kept it.
+    const board = await ask("GET", "/api/board");
+    if (board.status === 401) return visitFailed(NO_COOKIE);
+    if (!board.ok) return visitFailed(problemText(board.status, board.detail));
+    return visitOpened(board.data);
   }
 
   function visitOpened(board) {
@@ -440,7 +445,7 @@ function App() {
    * once. A second loss in the same page shows the problem instead of trying forever.
    * True when a new visit is open. */
   async function visitLost() {
-    if (opening.current) return false;
+    if (opening.current) return opening.current;
     if (reopened.current) return visitFailed(problemText(401));
     reopened.current = true;
     return openVisit();
@@ -497,6 +502,7 @@ function App() {
 
   async function startCall() {
     if (starting.current || call.phase !== "idle" || !canCall(left)) return;
+    if (Date.now() - endedAt.current < AFTER_HANG_UP_MS) return;
     starting.current = true;
     try {
       await placeCall();
@@ -521,6 +527,7 @@ function App() {
     }
 
     let connected = false;
+    let after = null;
     try {
       // 2. ElevenLabs' library, before anything counts: if it can't load, no call is used.
       try {
@@ -559,8 +566,8 @@ function App() {
         }
         return;
       }
-      const next = callsLeftFrom(answer.data);
-      if (next) setLeft(next);
+      after = callsLeftFrom(answer.data);
+      if (after) setLeft(after);
       const pass = callPass(answer.data);
       if (!pass) {
         setCall({ phase: "idle", note: problemText(500) });
@@ -584,6 +591,7 @@ function App() {
         onModeChange: ({ mode: next }) => setMode(next),
         onDisconnect: (details) => {
           if (!connected) return;
+          endedAt.current = Date.now();
           conversation.current = null;
           setCall({ phase: "idle", note: endedText(details) });
           watcher.current.callEnded();
@@ -592,10 +600,13 @@ function App() {
       });
     } catch (error) {
       console.warn("The call didn't start:", error);
+      endedAt.current = Date.now();
       conversation.current = null;
-      // The library gives up after 30 seconds when no agent joins (both lines busy).
-      const busy = String(error?.message ?? "").includes("agent to join");
-      if (!connected) setCall({ phase: "idle", note: busy ? NO_PICKUP : NO_CONNECTION });
+      if (!connected) {
+        // The library gives up after 30 seconds when no agent joins (both lines busy).
+        const busy = String(error?.message ?? "").includes("agent to join");
+        setCall({ phase: "idle", note: failedCallText(busy, after) });
+      }
       watcher.current.callEnded();
     } finally {
       // ElevenLabs' library opened its own microphone, so ours can stop.
@@ -611,6 +622,7 @@ function App() {
       await live.endSession();
     } catch (error) {
       console.warn("Hanging up failed:", error);
+      endedAt.current = Date.now();
       conversation.current = null;
       setCall({ phase: "idle", note: endedText({ reason: "user" }) });
     }
@@ -637,7 +649,7 @@ function App() {
       hangUpButton=${hangUpButton}
       noCallsText=${noCallsText}
     />
-    <${Board} calls=${calls} fresh=${fresh} live=${call.phase !== "idle"} />
+    <${Board} calls=${calls} fresh=${fresh} live=${["connecting", "live", "ending"].includes(call.phase)} />
     <p class="sr-only" aria-live="polite">${announcement}</p>
   `;
 }

@@ -31,12 +31,14 @@ export class BoardWatcher {
     this.timer = null;
     this.busy = false;
     this.again = false;
+    this.visit = 0;
   }
 
   /** The visit is open (and its board already fetched): the board may be asked for again.
    * If a call is still on, the 2-second asking goes on. */
   start() {
     this.open = true;
+    this.visit += 1;
     if (this.now() < this.fastUntil) this.checkNow();
   }
 
@@ -71,8 +73,14 @@ export class BoardWatcher {
     this.timer = null;
     if (!this.open) return;
     this.busy = true;
+    const visit = this.visit;
     const answer = await this.ask("GET", "/api/board");
     this.busy = false;
+    if (answer.status === 401 && visit !== this.visit) {
+      // Sent with the old ticket, before the visit reopened: the new ticket is fine.
+      this.checkNow();
+      return;
+    }
     if (answer.ok) {
       this.failures = 0;
       this.notBefore = 0;

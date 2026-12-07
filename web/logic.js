@@ -137,7 +137,6 @@ const SERVER_WORDS = new Set([
   "No calls left today",
   "The demo line isn't answering. Try again in a minute.",
   "The robot check isn't answering",
-  "Try again in a moment",
 ]);
 
 /**
@@ -146,11 +145,14 @@ const SERVER_WORDS = new Set([
  */
 export function problemText(status, detail = "") {
   if (status === 0) return "We couldn't reach the demo. Check your connection, then try again.";
-  if (status === 401) return "Your visit ran out. Reload the page to start a new one.";
+  if (status === 401) return "Your visit ran out. Press Try again to open a new one.";
   if (status === 403) return "The robot check didn't pass. Try again.";
   if (status === 409) return "No calls left today.";
   if (status === 422) return "The robot check sent something odd. Try again.";
   if (status === 429) return "Too many tries from your internet address. Wait a minute, then try again.";
+  if (status === 503 && detail === "Try again in a moment") {
+    return "Something on our side didn't answer. Try again in a moment.";
+  }
   if (status === 503 && SERVER_WORDS.has(detail)) {
     return detail.endsWith(".") ? detail : `${detail}. Try again in a minute.`;
   }
@@ -182,7 +184,25 @@ export function microphoneProblem(errorName) {
 export function endedText(details) {
   if (details?.reason === "user") return "You hung up.";
   if (details?.reason === "agent") return "The dispatcher ended the call.";
+  if (details?.context?.type === "max_duration_exceeded") return "The call reached its 5-minute limit.";
   return "The call dropped.";
+}
+
+/**
+ * What to tell the visitor when the call got its pass (so it counted) but never connected.
+ * `busy` is true when no dispatcher joined within 30 seconds (both demo lines in use).
+ * Trying again is only suggested when the visitor still has a call left.
+ */
+export function failedCallText(busy, left) {
+  const what = busy
+    ? "The dispatcher didn't pick up. Both demo lines may be busy."
+    : "The call couldn't connect. Some work networks and VPNs block browser calls.";
+  const again = canCall(left)
+    ? busy
+      ? " Try again in a few minutes."
+      : " Try again on another network."
+    : "";
+  return `${what} This try used one of your calls.${again}`;
 }
 
 /**
