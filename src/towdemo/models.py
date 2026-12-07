@@ -222,6 +222,13 @@ def _first_stops(stops: list[Stop] | None) -> list[Stop] | None:
     return stops[:MAX_STOPS] if stops else stops
 
 
+def _stop_list(value: object) -> object:
+    """Only stops written as objects count. Anything else is left out instead of failing."""
+    if not isinstance(value, list):
+        return None
+    return [stop for stop in value if isinstance(stop, dict)]
+
+
 class GetQuoteRequest(BaseModel):
     """What the agent sends to get_quote. Same fields as the agent's tool settings.
 
@@ -321,3 +328,136 @@ class ApplyDiscountAnswer(BaseModel):
     discount_amount: int | None = None
     discount: bool | None = None
     need: str | None = None
+
+
+def _one_of(*allowed: str) -> AfterValidator:
+    """A choice from a fixed list, in any upper or lower case ("tow" is "Tow").
+    Anything else counts as not said (""), so an odd value never stops a save."""
+    spelled = {_plain(choice): choice for choice in allowed}
+
+    def pick(value: str) -> str:
+        return spelled.get(_plain(value), "")
+
+    return AfterValidator(pick)
+
+
+def _digits(value: object) -> str:
+    """A phone number, digits only (at most 20), however the agent wrote it. A number
+    sent as 3105550147.0 loses its ".0" first, so it keeps its own last digits."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return re.sub(r"\D", "", _text(value))[:20]
+
+
+Digits = Annotated[str, BeforeValidator(_digits)]
+ReasonSaid = Annotated[str, BeforeValidator(_text), _one_of(*Reason.__args__)]
+
+
+class SaveDetailsRequest(BaseModel):
+    """What the agent sends to save_call_details. Same fields as the agent's tool settings.
+
+    Nothing is required, like in the tool settings: a save must never fail because the
+    agent left something out or wrote it oddly. Choices outside their list count as not
+    said, numbers and yes/no answers it doesn't have count as not known, and free text
+    is cut to 300 characters.
+    """
+
+    conversation_id: CallId = ""
+    caller_phone: Text = ""
+    caller_intent: Annotated[
+        Text, _one_of("book", "quote", "cancel", "status", "change", "other")
+    ] = ""
+    job: MaybeJob = None
+    reason: ReasonSaid = ""
+    contact_name: Text = ""
+    contact_phone: Digits = ""
+    contact2_name: Text = ""
+    contact2_phone: Digits = ""
+    for_someone_else: MaybeBool = None
+    driver_calls: Annotated[Text, _one_of("caller", "other", "both")] = ""
+    scheduled_at: Text = ""
+    pickup_address: Text = ""
+    pickup_lat: MaybeNumber = None
+    pickup_lng: MaybeNumber = None
+    dropoff_address: Text = ""
+    dropoff_lat: MaybeNumber = None
+    dropoff_lng: MaybeNumber = None
+    stops: Annotated[
+        list[Stop] | None, BeforeValidator(_stop_list), AfterValidator(_first_stops)
+    ] = None
+    vehicle_spot: Annotated[
+        Text,
+        _one_of(
+            "Street",
+            "Highway shoulder",
+            "Underground or parking garage",
+            "Alley",
+            "Parking lot",
+            "In front of a house",
+            "Driveway",
+            "Other",
+        ),
+    ] = ""
+    vehicle_spot_other: Text = ""
+    vehicle_year: Text = ""
+    vehicle_make: Text = ""
+    vehicle_model: Text = ""
+    vehicle_color: Text = ""
+    vehicle_type: Annotated[
+        Text, _one_of("car_truck", "motorcycle", "offroad", "rv", "trailer", "container")
+    ] = ""
+    length_ft: MaybeNumber = None
+    problem: Text = ""
+    vehicle_issue: Annotated[
+        Text,
+        _one_of(
+            "damaged_tire_or_suspension",
+            "electrical_issues",
+            "not_starting",
+            "car_accident",
+            "overheating",
+            "no_key_for_vehicle",
+            "transmission_issues",
+            "mechanical_issues",
+            "unknown",
+            "other",
+        ),
+    ] = ""
+    neutral: Annotated[Said, _one_of("yes", "no", "unknown")] = ""
+    drivable: Annotated[Said, _one_of("yes", "no", "unknown")] = ""
+    needs_winching: MaybeBool = None
+    insurance_full_coverage: Annotated[Said, _one_of("yes", "no", "unsure")] = ""
+    insurance_company: Text = ""
+    insurance_claim: Text = ""
+    fuel_choice: Annotated[Text, _one_of("deliver", "tow_to_station")] = ""
+    has_usable_spare: MaybeBool = None
+    private_property: Annotated[Said, _one_of("yes", "no")] = ""
+    unattended: Annotated[Said, _one_of("yes", "no")] = ""
+    key_location: Text = ""
+    special_notes: Text = ""
+    change_asked: MaybeBool = None
+    cancel_reason: Text = ""
+    earlier_job_number: Text = ""
+
+
+class SaveDetailsAnswer(BaseModel):
+    """What save_call_details answers. `message_for_agent` tells the agent what to say next."""
+
+    ok: bool
+    message_for_agent: str
+    saved: bool
+    status: str | None = None
+    """booked, quote or callback (see jobs.py). Left out when nothing was saved."""
+    need: str | None = None
+
+
+class HoldRequest(BaseModel):
+    """What the agent sends to caller_asked_to_wait: only the values ElevenLabs fills in."""
+
+    conversation_id: CallId = ""
+    caller_phone: Text = ""
+
+
+class HoldAnswer(BaseModel):
+    ok: bool
+    message_for_agent: str

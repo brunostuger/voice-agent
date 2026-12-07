@@ -168,5 +168,33 @@ def test_apply_discount_answers_the_agent(client: TestClient) -> None:
     assert response.json()["need"] == "favor"
 
 
+@pytest.mark.parametrize("path", ["/agent/save-details", "/agent/hold"])
+def test_the_save_and_hold_tools_turn_away_requests_without_the_secret(
+    client: TestClient, path: str
+) -> None:
+    body = {"conversation_id": "conv_123"}
+    assert client.post(path, json=body).status_code == 401
+    assert client.post(path, json=body, headers={"X-Tool-Secret": "guessed"}).status_code == 401
+    app.dependency_overrides[get_env] = lambda: FakeEnv(AGENT_TOOL_SECRET="")
+    assert client.post(path, json=body, headers={"X-Tool-Secret": ""}).status_code == 503
+
+
+def test_save_details_answers_the_agent(client: TestClient) -> None:
+    app.dependency_overrides[get_database] = lambda: D1Database(SqliteD1())
+    # No call id, so nothing is saved and the answer comes back without the booking wait.
+    body = {"caller_intent": "book", "contact_name": "Pat", "stops": "none", "job": "x"}
+    response = client.post("/agent/save-details", json=body, headers={"X-Tool-Secret": TOOL_SECRET})
+    assert response.status_code == 200
+    assert response.json()["saved"] is False
+    assert response.json()["need"] == "call_id"
+    assert None not in response.json().values()
+
+
+def test_the_hold_answers_the_agent(client: TestClient) -> None:
+    response = client.post("/agent/hold", json={}, headers={"X-Tool-Secret": TOOL_SECRET})
+    assert response.status_code == 200
+    assert "skip_turn" in response.json()["message_for_agent"]
+
+
 def test_the_health_check_runs_real_sql() -> None:
     assert asyncio.run(D1Database(SqliteD1()).is_reachable())

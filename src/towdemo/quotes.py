@@ -504,7 +504,7 @@ def on_an_island(request: GetQuoteRequest) -> GetQuoteAnswer | None:
     if _is_tow(request) and not _goes_to_yard(request):
         places.append((request.dropoff_lat, request.dropoff_lng))
     places += [(stop.lat, stop.lng) for stop in _stops(request)]
-    if any(lat and lng and _inside(lat, lng, (ISLANDS,)) for lat, lng in places):
+    if any(lat and lng and inside(lat, lng, (ISLANDS,)) for lat, lng in places):
         return _island_answer()
     return None
 
@@ -529,7 +529,7 @@ def bad_places(request: GetQuoteRequest) -> GetQuoteAnswer | None:
         checks.append(("dropoff", request.dropoff_lat, request.dropoff_lng, CALIFORNIA_BOXES))
     checks += [("stop", stop.lat, stop.lng, CALIFORNIA_BOXES) for stop in _stops(request)]
     for role, lat, lng, boxes in checks:
-        if lat is None or lng is None or not _inside(lat, lng, boxes):
+        if lat is None or lng is None or not inside(lat, lng, boxes):
             return GetQuoteAnswer(
                 ok=False,
                 need=role,
@@ -865,7 +865,8 @@ def _route_points(request: GetQuoteRequest) -> list[Point]:
     return [pickup, *stops, end]
 
 
-def _inside(lat: float, lng: float, boxes: Boxes) -> bool:
+def inside(lat: float, lng: float, boxes: Boxes) -> bool:
+    """Whether a point is in one of the rough area boxes (save_call_details uses it too)."""
     return any(south <= lat <= north and west <= lng <= east for south, west, north, east in boxes)
 
 

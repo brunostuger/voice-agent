@@ -20,6 +20,17 @@ class SavedQuote:
     """How much the discount took off, or None if it wasn't given."""
 
 
+@dataclass(frozen=True)
+class SavedJob:
+    """One job save_call_details saved: a booking, a price the caller kept, or a call-back."""
+
+    status: str
+    details: str
+    """Everything the agent saved for this job, as JSON, every save merged in."""
+    saves: int
+    """How many times it was saved. A new save must name this number (see `save_job`)."""
+
+
 class Database(Protocol):
     """Everything the app needs from a database. It grows as the app does."""
 
@@ -56,6 +67,28 @@ class Database(Protocol):
 
         One SQL statement checks and writes at the same time, so even two requests
         arriving together can't both get the discount.
+        """
+        ...
+
+    async def get_job(self, conversation_id: str, job: int) -> SavedJob | None: ...
+
+    async def save_job(
+        self,
+        conversation_id: str,
+        job: int,
+        seen_saves: int,
+        status: str,
+        details: str,
+        with_price: bool,
+    ) -> bool:
+        """Saves the job. With `with_price`, the price and discount are copied from this
+        job's saved quote (never a number from the agent); without it, the job has no price.
+
+        `seen_saves` is the `saves` number read just before (0 for a new job). The write
+        only happens if nobody saved this job in between, in the same single statement;
+        otherwise it changes nothing and returns False, and the caller reads it again.
+        So two saves arriving together can never wipe out each other's details, and the
+        same job is always one row.
         """
         ...
 
@@ -132,6 +165,62 @@ class D1Database:
             price_cents,
             conversation_id,
         )
+        return changed == 1
+
+    async def get_job(self, conversation_id: str, job: int) -> SavedJob | None:
+        rows = await self._rows(
+            "SELECT status, details, saves FROM jobs WHERE conversation_id = ? AND job = ?",
+            conversation_id,
+            job,
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        return SavedJob(row["status"], row["details"], int(row["saves"]))
+
+    async def save_job(
+        self,
+        conversation_id: str,
+        job: int,
+        seen_saves: int,
+        status: str,
+        details: str,
+        with_price: bool,
+    ) -> bool:
+        # Without a price for this trip, both are NULL (CASE with no ELSE gives NULL).
+        quoted = (
+            "CASE WHEN ? = 1 THEN (SELECT {} FROM quotes WHERE conversation_id = ? AND job = ?) END"
+        )
+        price, discount = quoted.format("price_cents"), quoted.format("discount_cents")
+        price_values = (int(with_price), conversation_id, job)
+        if seen_saves == 0:
+            # A new job. If another save made it a moment ago, this changes nothing.
+            changed = await self._run(
+                "INSERT INTO jobs"
+                " (conversation_id, job, status, details, price_cents, discount_cents)"
+                f" VALUES (?, ?, ?, ?, {price}, {discount})"
+                " ON CONFLICT (conversation_id, job) DO NOTHING",
+                conversation_id,
+                job,
+                status,
+                details,
+                *price_values,
+                *price_values,
+            )
+        else:
+            changed = await self._run(
+                f"UPDATE jobs SET status = ?, details = ?, price_cents = {price},"
+                f" discount_cents = {discount}, saves = saves + 1,"
+                " updated_at = datetime('now')"
+                " WHERE conversation_id = ? AND job = ? AND saves = ?",
+                status,
+                details,
+                *price_values,
+                *price_values,
+                conversation_id,
+                job,
+                seen_saves,
+            )
         return changed == 1
 
     async def _rows(self, sql: str, *values: Any) -> list[dict[str, Any]]:
