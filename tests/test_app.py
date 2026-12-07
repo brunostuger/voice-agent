@@ -12,9 +12,8 @@ from httpx2 import Response
 
 from saved_google import saved_google
 from sqlite_d1 import SqliteD1
-from towdemo import places, quotes
+from towdemo import budget, places, quotes
 from towdemo.app import app, get_database, get_env, get_google
-from towdemo.budget import los_angeles_day
 from towdemo.database import D1Database
 from towdemo.signatures import sign_elevenlabs_payload
 
@@ -211,6 +210,8 @@ def test_a_whole_call_goes_from_a_lookup_to_a_price_with_google_counted(
     place_timing, quote_timing = places.Timing, quotes.Timing
     monkeypatch.setattr(places, "Timing", lambda: place_timing(least_seconds=0))
     monkeypatch.setattr(quotes, "Timing", lambda: quote_timing(price_seconds=0, question_seconds=0))
+    # One fixed day, so a test running at midnight never counts in two days.
+    monkeypatch.setattr(budget, "los_angeles_day", lambda now=None: "2026-12-07")
     call = "conv_routetest2"
     headers = {"X-Tool-Secret": TOOL_SECRET}
     found = client.post(
@@ -264,6 +265,5 @@ def test_a_whole_call_goes_from_a_lookup_to_a_price_with_google_counted(
     assert made_up["need"] == "dropoff"
     # Both places were searched once, and counted for this call: the count is now at 2.
     database = app.dependency_overrides[get_database]()
-    today = los_angeles_day()
-    assert not asyncio.run(database.spend_google(today, call, "text_search", 2))
-    assert asyncio.run(database.spend_google(today, call, "text_search", 3))
+    assert not asyncio.run(database.spend_google("2026-12-07", call, "text_search", 2))
+    assert asyncio.run(database.spend_google("2026-12-07", call, "text_search", 3))

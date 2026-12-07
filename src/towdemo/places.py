@@ -113,7 +113,10 @@ async def find_place(
     if request.conversation_id:
         budget = CallBudget(database, request.conversation_id)
         answer, lookups = await _look_up(request, google.for_call(budget), timing)
-        await _remember(database, request.conversation_id, answer, lookups, timing)
+        if not await _remember(database, request.conversation_id, answer, lookups, timing):
+            # A place get_quote can't check would be refused there ("look it up first"),
+            # over and over. "The map isn't loading, one more try" is honest, and ends.
+            answer = single_answer(request.role, Lookup("down"), None)
     else:
         # The agent's tool settings always fill in the call's id. Without it there's no
         # budget to count against and nothing to remember the place for, so no lookup.
@@ -160,20 +163,22 @@ async def _remember(
     answer: FindPlaceAnswer,
     lookups: list[Lookup],
     timing: Timing,
-) -> None:
+) -> bool:
     """Keeps every place the answer gives the agent, for this call only.
 
-    If it fails, the answer still goes out: get_quote then asks for the place to be
-    looked up again, instead of pricing a place it can't check.
+    False if that failed: then the agent must not get the places, because get_quote
+    would refuse to price them.
     """
     spots = found_spots(answer, lookups)
     if not spots:
-        return
+        return True
     try:
         async with asyncio.timeout(timing.remember_seconds):
             await database.remember_places(conversation_id, spots)
     except Exception:
         logger.exception("find_place: couldn't remember the places it found")
+        return False
+    return True
 
 
 def found_spots(answer: FindPlaceAnswer, lookups: list[Lookup]) -> list[FoundSpot]:

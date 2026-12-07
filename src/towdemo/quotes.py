@@ -220,21 +220,17 @@ async def _quote(
     )
     quote = price(job)
     if request.what_if:
-        discounted = bool(request.conversation_id) and await database.discount_given(
-            request.conversation_id
-        )
+        discounted = await database.discount_given(request.conversation_id)
         off = discount(quote.total) if discounted else None
         return _what_if_answer(request, quote.total, off), timing.price_seconds
 
-    off = None
-    if request.conversation_id:
-        off = await database.save_quote(
-            request.conversation_id,
-            job_number,
-            _details(request),
-            quote.total,
-            discount(quote.total),
-        )
+    off = await database.save_quote(
+        request.conversation_id,
+        job_number,
+        _details(request),
+        quote.total,
+        discount(quote.total),
+    )
     return _price_answer(request, quote.total, quote.miles, off, when), timing.price_seconds
 
 
