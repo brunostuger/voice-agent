@@ -14,8 +14,10 @@ The Python backend for a live demo of my AI phone dispatcher, for a made-up towi
 | `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). |
 | `POST /agent/quote` | The agent's price tool. Until it knows enough, it tells the agent the next question to ask ("Does it go into neutral, do you know?"). Then it measures the drive with Google Routes, works out the price from the made-up price list, and gives the agent the exact sentence to say ("So it's going to be $160."). |
 | `POST /agent/discount` | The one-time discount after the caller pushes back on the price. It takes 10% off the last price it gave in this call, rounded down to whole dollars, and only once per call. |
+| `POST /agent/save-details` | The booking tool, used after the caller's yes, phone and name. It saves the job and gives the agent its closing words ("Alright, you're all set..."). A job only counts as booked when the price tool gave it a price in this same call; if saving fails, the agent is told never to say it's booked. |
+| `POST /agent/hold` | The first half of a hold. When the caller asks for a moment ("hold on, let me find the address"), it tells the agent to wait in silence until the caller is back. |
 
-Only the agent can use the `/agent/` tools: every request needs the tool secret. The booking tool and the live screen are being built in this repo.
+Only the agent can use the `/agent/` tools: every request needs the tool secret. The live screen is being built in this repo.
 
 ## Try a price yourself
 
@@ -36,6 +38,13 @@ The first one prints a $135 tow: $95 for the first 5 miles, then 8 more miles at
 - **The discount can't be given twice.** The last price of each call is saved in the database. One SQL statement checks and marks the discount at the same time, so even two requests arriving together get it only once. A new price saved a moment later keeps the discount instead of wiping it out.
 - **The agent never does the math.** The discount comes off the price the backend saved, never a number the agent sends.
 
+## How a booking is saved once
+
+- **One row per call and job.** A booking is saved under the call's id and the job number (a caller can book a second job in the same call). Saving the same job again fills in the same row, so a retry never makes a second booking.
+- **Later saves add, they don't erase.** Each save is merged into the one before. A blank, or a placeholder like "unknown", never wipes out what the caller already said. A note added after the booking ("the gate code is 1234") goes next to the earlier notes instead of replacing them.
+- **Two saves at the same time can't overwrite each other.** Each job keeps a count of its saves. A save only writes if the count is still the one it read; if another save landed in between, it reads the job again and merges into that one.
+- **The price is the backend's own.** The booking copies the price and any discount from the price tool's saved quote, never a number from the agent. A yes with no price in this call, or for a different trip than the one priced, is not booked.
+
 ## How the tools stay fast
 
 The agent waits at most 20 seconds for a tool. Google usually answers in under half a second, but not always, so:
@@ -44,13 +53,14 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 - **Every lookup has a stopwatch** (`asyncio.timeout`): 5 seconds per Google request, 8 seconds per lookup. If Google is too slow, the agent gets a plain "still looking" answer instead of silence.
 - **A lookup never answers in under 4 seconds**, on purpose, so the agent's "one sec, let me look that up" is finished first. A question like "do you cover Burbank?" is answered at once, and so is anything turned away without a lookup, like "my house".
 - **The price tools wait on purpose too:** a price takes at least 5 seconds (one that comes back instantly sounds made up on the phone), and the discount "hold" takes 15. Google Routes gets 8 seconds; if it's slower, the agent says "Almost there, one more second." and asks again. A whole price gets 14 seconds at most, database included.
+- **A booking takes at least 4 seconds**, so the agent's "One moment while I get this saved" is finished before the closing words arrive. Any other save takes 2.
 
 ## How the tools stay safe
 
 - **When something fails, the tool still answers.** A dropped connection, a database that doesn't answer or an odd reply from Google turns into a plain line for the agent ("my map isn't loading"), never a crashed tool.
 - **Text from outside is cleaned.** Business owners write their own names on Google Maps, and the agent reads our answers as instructions. So Google's text keeps only letters, digits and the marks addresses use (no quote marks, line breaks or brackets), and long names are cut short. Inside the agent's instructions, the caller's own words come back only in short, plain pieces, like the make in "And what model is the Honda?".
 - **Places outside the area get no coordinates.** A pickup outside Los Angeles County never comes back from the place lookup with map coordinates, so the agent has nothing to price it with. The price tool also checks every place against a rough box around the area.
-- **Nothing extra is kept.** The saved price never includes the caller's phone number, and every free-text field is cut to 300 characters.
+- **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the numbers the caller gives (enough for the on-screen text message) and never an insurance claim number. Every free-text field is cut to 300 characters.
 - **Each call keeps its own price.** Prices are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). Anything else, like "unknown", saves nothing, so a placeholder can't mix two calls.
 
 ## How it's built
@@ -66,7 +76,7 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 | File or folder | What it is |
 |---|---|
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app. |
-| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the signature check and the database. |
+| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the signature check and the database. |
 | `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
