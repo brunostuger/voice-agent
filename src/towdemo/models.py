@@ -8,7 +8,7 @@ import math
 import re
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, StringConstraints
 
 
 class Hello(BaseModel):
@@ -471,3 +471,17 @@ class HoldRequest(BaseModel):
 class HoldAnswer(BaseModel):
     ok: bool
     message_for_agent: str
+
+
+class SessionRequest(BaseModel):
+    """What the demo page sends to /api/session."""
+
+    turnstile_token: Annotated[str, StringConstraints(max_length=2048)] = ""
+    """The robot check's one-time token. Only needed when the visitor has no working ticket."""
+
+
+class SessionAnswer(BaseModel):
+    """How many calls are left today, for the demo page to show."""
+
+    your_calls_left: int
+    demo_calls_left: int

@@ -1,8 +1,8 @@
 """The web routes of the demo backend (FastAPI).
 
-Cloudflare hands every request to `app` (see src/entry.py). Secrets, the
-database and Google come in through `get_env`, `get_database` and `get_google`,
-so the tests can swap them for fakes.
+Cloudflare hands every request to `app` (see src/entry.py). Secrets, the database,
+Google, the web client and the rate limit come in through `get_env`, `get_database`,
+`get_google`, `get_http` and `get_session_limit`, so the tests can swap them for fakes.
 """
 
 import hmac
@@ -11,11 +11,12 @@ import platform
 import time
 from typing import Annotated, Any, Protocol, cast
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import ValidationError
 
+from towdemo import visitors
 from towdemo.database import D1Database, Database
-from towdemo.google import GoogleMaps
+from towdemo.google import GoogleMaps, HttpClient
 from towdemo.hold import caller_asked_to_wait
 from towdemo.jobs import save_call_details
 from towdemo.models import (
@@ -33,10 +34,13 @@ from towdemo.models import (
     Received,
     SaveDetailsAnswer,
     SaveDetailsRequest,
+    SessionAnswer,
+    SessionRequest,
 )
 from towdemo.places import find_place
 from towdemo.quotes import apply_discount, get_quote
 from towdemo.signatures import InvalidSignatureError, verify_elevenlabs_signature
+from towdemo.turnstile import RobotCheckDownError, passed_robot_check
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +53,16 @@ class WorkerEnv(Protocol):
     ELEVENLABS_WEBHOOK_SECRET: str
     AGENT_TOOL_SECRET: str
     GOOGLE_MAPS_API_KEY: str
+    TURNSTILE_SECRET_KEY: str
+    VISITOR_HASH_SECRET: str
     DB: Any
+    SESSION_LIMIT: Any
+
+
+class RateLimit(Protocol):
+    """A brake on floods: counts requests per visitor in short windows (see wrangler.jsonc)."""
+
+    async def allow(self, key: str) -> bool: ...
 
 
 def get_env(request: Request) -> WorkerEnv:
@@ -65,6 +78,23 @@ def get_google(env: Annotated[WorkerEnv, Depends(get_env)]) -> GoogleMaps:
     from towdemo.workers_fetch import WorkersHttpClient
 
     return GoogleMaps(WorkersHttpClient(), getattr(env, "GOOGLE_MAPS_API_KEY", ""))
+
+
+def get_http() -> HttpClient:
+    from towdemo.workers_fetch import WorkersHttpClient
+
+    return WorkersHttpClient()
+
+
+def get_session_limit(env: Annotated[WorkerEnv, Depends(get_env)]) -> RateLimit:
+    binding = getattr(env, "SESSION_LIMIT", None)
+    if binding is None:
+        logger.error("The SESSION_LIMIT rate limit is missing, so visits are locked")
+        raise HTTPException(status_code=503, detail="Visits are not set up")
+    # Imported here because it needs Cloudflare's JavaScript, which the tests don't have.
+    from towdemo.workers_ratelimit import WorkersRateLimit
+
+    return WorkersRateLimit(binding)
 
 
 def check_tool_secret(
@@ -86,6 +116,8 @@ def check_tool_secret(
 Env = Annotated[WorkerEnv, Depends(get_env)]
 Db = Annotated[Database, Depends(get_database)]
 Google = Annotated[GoogleMaps, Depends(get_google)]
+Http = Annotated[HttpClient, Depends(get_http)]
+SessionLimit = Annotated[RateLimit, Depends(get_session_limit)]
 
 
 @app.get("/")
@@ -191,3 +223,67 @@ async def agent_save_details(request: SaveDetailsRequest, database: Db) -> SaveD
 async def agent_hold(request: HoldRequest) -> HoldAnswer:
     """The agent's caller_asked_to_wait tool: tells it to wait quietly while the caller is busy."""
     return await caller_asked_to_wait(request)
+
+
+@app.post("/api/session")
+async def api_session(
+    body: SessionRequest,
+    request: Request,
+    response: Response,
+    env: Env,
+    database: Db,
+    http: Http,
+    limit: SessionLimit,
+) -> SessionAnswer:
+    """The demo page asks who the visitor is and how many calls are left today.
+
+    A visitor with a working ticket (the cookie) keeps it. Anyone else must pass the
+    robot check first, then gets a new ticket. Errors: 403 when the robot check fails,
+    429 after too many requests from one internet address, 503 when something it needs
+    isn't set up or isn't answering.
+    """
+    response.headers["cache-control"] = "no-store"
+    secret = getattr(env, "VISITOR_HASH_SECRET", "")
+    robot_secret = getattr(env, "TURNSTILE_SECRET_KEY", "")
+    if len(secret) < visitors.MIN_SECRET or not robot_secret:
+        logger.error("VISITOR_HASH_SECRET or TURNSTILE_SECRET_KEY is not set, so visits are locked")
+        raise HTTPException(status_code=503, detail="Visits are not set up")
+
+    # Cloudflare sets this header to the visitor's real internet address; nobody can fake it.
+    ip = request.headers.get("cf-connecting-ip", "")
+    try:
+        address = visitors.address_key(ip, secret)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="No visitor address") from error
+
+    try:
+        allowed = await limit.allow(f"session:{address}")
+    except Exception as error:
+        logger.exception("The rate limit check failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many requests. Try again in a minute.")
+
+    async def robot_check() -> bool:
+        return await passed_robot_check(http, robot_secret, body.turnstile_token, ip)
+
+    try:
+        visit = await visitors.open_visit(
+            database, request.cookies.get(visitors.COOKIE, ""), address, robot_check
+        )
+    except visitors.RobotCheckFailedError as error:
+        raise HTTPException(status_code=403, detail="The robot check didn't pass") from error
+    except RobotCheckDownError as error:
+        raise HTTPException(status_code=503, detail="The robot check isn't answering") from error
+
+    if visit.new_ticket:
+        response.set_cookie(
+            visitors.COOKIE,
+            visit.new_ticket,
+            max_age=visitors.VISITOR_DAYS * 24 * 60 * 60,
+            path="/",
+            secure=True,
+            httponly=True,
+            samesite="strict",
+        )
+    return SessionAnswer(your_calls_left=visit.left.yours, demo_calls_left=visit.left.demo)

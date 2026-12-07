@@ -14,6 +14,17 @@
     }
   ],
 
+  // A brake on floods: at most 10 requests a minute from one internet address to
+  // /api/session (per Cloudflare location, counted roughly). The exact daily call limits
+  // are counted in the database (see src/towdemo/visitors.py).
+  "ratelimits": [
+    {
+      "name": "SESSION_LIMIT",
+      "namespace_id": "1421",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+
   // At most 1 second of computing per request, so a bug or abuse can't run up the bill.
   "limits": { "cpu_ms": 1000 },
 
@@ -31,6 +42,7 @@
   //   ELEVENLABS_WEBHOOK_SECRET  checks that after-call reports really come from ElevenLabs
   //   AGENT_TOOL_SECRET          the voice agent sends it with every tool request (locked without it)
   //   TURNSTILE_SECRET_KEY       checks that a visitor passed the robot check (Cloudflare Turnstile)
+  //   VISITOR_HASH_SECRET        scrambles visitors' internet addresses and phone numbers before they're saved
   //   OPENAI_API_KEY             the judge that scores each call
   //   GOOGLE_MAPS_API_KEY        finds places, measures the miles and draws the maps
   //   SLACK_WEBHOOK_URL          posts a short summary of each call in Slack
