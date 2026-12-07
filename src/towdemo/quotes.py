@@ -827,8 +827,10 @@ def _limit_answer(whole_day: bool) -> GetQuoteAnswer:
         ok=False,
         limit_reached="day" if whole_day else "call",
         message_for_agent=(
-            "Don't give a price, and don't use get_quote again in this call: the demo's "
-            f'price lookups are used up. Say: "{line}" Then say goodbye inside end_call.'
+            "Don't give a new price, and don't use get_quote again in this call: the demo's "
+            "price lookups are used up. If the caller wants a price you already gave earlier "
+            "in this call, you can still book that one as usual. Otherwise say: "
+            f'"{line}" Then say goodbye inside end_call.'
         ),
     )
 

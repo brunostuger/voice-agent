@@ -222,7 +222,7 @@ def test_both_places_at_once_with_the_budget_spent_never_ask_for_more_lookups() 
     for spent in (Lookup("call_limit"), Lookup("day_limit")):
         for pickup, dropoff in ((spent, Lookup("found")), (Lookup("none"), spent)):
             answer = both_answer(pickup, dropoff)
-            assert answer.limit_reached in ("call", "day")
+            assert answer.limit_reached == ("day" if spent.outcome == "day_limit" else "call")
             assert "look the drop-off up" not in answer.message_for_agent
             assert "look it up again" not in answer.message_for_agent
 
@@ -403,6 +403,7 @@ async def test_a_call_with_its_routes_used_up_gets_no_price() -> None:
     assert answer.limit_reached == "call"
     assert office.fake.route_bodies == []
     assert "don't use get_quote again" in answer.message_for_agent
+    assert "you can still book that one" in answer.message_for_agent
     assert "goodbye inside end_call" in answer.message_for_agent
     assert "say them in the caller's language" in answer.message_for_agent
 
