@@ -46,7 +46,8 @@ class FoundSpot:
 
 
 MOST_SPOTS = 20
-"""The most places one find_place answer can remember at once (it gives at most a few)."""
+"""The most places one find_place answer can remember at once (it gives at most a few).
+D1 takes at most 100 values per statement, and each place needs 4."""
 
 
 type PriceUpdate = Literal["from_quote", "none", "keep"]
@@ -125,7 +126,9 @@ class Database(Protocol):
         ...
 
     async def remember_places(self, conversation_id: str, spots: list[FoundSpot]) -> None:
-        """Keeps the places find_place gave the agent in this call (each place once)."""
+        """Keeps the places find_place gave the agent in this call (each place once; a
+        place found in the area once stays in the area). More than `MOST_SPOTS` at once
+        is an error, never a quiet cut: a place the agent got must be remembered."""
         ...
 
     async def found_places(self, conversation_id: str) -> list[FoundSpot]:
@@ -297,7 +300,8 @@ class D1Database:
         return changed == 1
 
     async def remember_places(self, conversation_id: str, spots: list[FoundSpot]) -> None:
-        spots = spots[:MOST_SPOTS]
+        if len(spots) > MOST_SPOTS:
+            raise ValueError(f"Can't remember {len(spots)} places at once")
         if not spots:
             return
         values: list[Any] = []
@@ -305,8 +309,9 @@ class D1Database:
             values += [conversation_id, spot.lat, spot.lng, int(spot.in_area)]
         rows = ", ".join("(?, ?, ?, ?)" for _ in spots)
         await self._run(
-            "INSERT OR IGNORE INTO found_places (conversation_id, lat, lng, in_area)"
-            f" VALUES {rows}",
+            "INSERT INTO found_places (conversation_id, lat, lng, in_area)"
+            f" VALUES {rows} ON CONFLICT (conversation_id, lat, lng)"
+            " DO UPDATE SET in_area = max(in_area, excluded.in_area)",
             *values,
         )
 
