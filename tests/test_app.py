@@ -12,7 +12,9 @@ from httpx2 import Response
 
 from saved_google import saved_google
 from sqlite_d1 import SqliteD1
+from towdemo import places, quotes
 from towdemo.app import app, get_database, get_env, get_google
+from towdemo.budget import los_angeles_day
 from towdemo.database import D1Database
 from towdemo.signatures import sign_elevenlabs_payload
 
@@ -50,8 +52,10 @@ class FakeDatabase:
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
+    # One database for the whole test, so one tool request sees what an earlier one saved.
+    database = D1Database(SqliteD1())
     app.dependency_overrides[get_env] = lambda: FakeEnv()
-    app.dependency_overrides[get_database] = lambda: FakeDatabase()
+    app.dependency_overrides[get_database] = lambda: database
     app.dependency_overrides[get_google] = lambda: saved_google()[0]
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -112,7 +116,7 @@ def test_after_call_fails_loudly_when_the_secret_is_missing(client: TestClient) 
 
 def find_place(client: TestClient, secret: str | None) -> Response:
     headers = {"X-Tool-Secret": secret} if secret is not None else {}
-    body = {"role": "pickup", "query": "Burbank", "conversation_id": "conv_123"}
+    body = {"role": "pickup", "query": "Burbank", "conversation_id": "conv_routetest1"}
     return client.post("/agent/find-place", json=body, headers=headers)
 
 
@@ -198,3 +202,68 @@ def test_the_hold_answers_the_agent(client: TestClient) -> None:
 
 def test_the_health_check_runs_real_sql() -> None:
     assert asyncio.run(D1Database(SqliteD1()).is_reachable())
+
+
+def test_a_whole_call_goes_from_a_lookup_to_a_price_with_google_counted(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No waiting on purpose in this test: the tools' pauses are tested in their own files.
+    place_timing, quote_timing = places.Timing, quotes.Timing
+    monkeypatch.setattr(places, "Timing", lambda: place_timing(least_seconds=0))
+    monkeypatch.setattr(quotes, "Timing", lambda: quote_timing(price_seconds=0, question_seconds=0))
+    call = "conv_routetest2"
+    headers = {"X-Tool-Secret": TOOL_SECRET}
+    found = client.post(
+        "/agent/find-place",
+        json={
+            "role": "pickup",
+            "query": "Dodger Stadium",
+            "dropoff_query": "Santa Monica Pier",
+            "conversation_id": call,
+        },
+        headers=headers,
+    ).json()
+    pickup, dropoff = found["pickup"], found["dropoff"]
+    quote = client.post(
+        "/agent/quote",
+        json={
+            "conversation_id": call,
+            "reason": "Jump Start",
+            "pickup_address": pickup["address"],
+            "pickup_lat": pickup["lat"],
+            "pickup_lng": pickup["lng"],
+            "vehicle_year": "2015",
+            "vehicle_make": "Honda",
+            "vehicle_model": "Civic",
+            "vehicle_color": "gray",
+        },
+        headers=headers,
+    ).json()
+    assert quote["price"] in (65, 90)  # $65, or $90 at night and on weekends
+    # The drop-off was never priced, so a made-up point there still gets "look it up".
+    made_up = client.post(
+        "/agent/quote",
+        json={
+            "conversation_id": call,
+            "reason": "Tow",
+            "pickup_address": pickup["address"],
+            "pickup_lat": pickup["lat"],
+            "pickup_lng": pickup["lng"],
+            "dropoff_address": dropoff["address"],
+            "dropoff_lat": dropoff["lat"] + 0.01,
+            "dropoff_lng": dropoff["lng"],
+            "vehicle_year": "2015",
+            "vehicle_make": "Honda",
+            "vehicle_model": "Civic",
+            "vehicle_color": "gray",
+            "vehicle_issue": "not_starting",
+            "goes_into_neutral": "yes",
+        },
+        headers=headers,
+    ).json()
+    assert made_up["need"] == "dropoff"
+    # Both places were searched once, and counted for this call: the count is now at 2.
+    database = app.dependency_overrides[get_database]()
+    today = los_angeles_day()
+    assert not asyncio.run(database.spend_google(today, call, "text_search", 2))
+    assert asyncio.run(database.spend_google(today, call, "text_search", 3))

@@ -5,12 +5,16 @@ In order:
 2. Ask Google. Cross streets go to Geocoding in three spellings at the same time;
    anything else goes to Places Text Search. When the caller already said where
    the car is going, the pickup and the drop-off are looked up at the same time.
+   Every request is counted against the call's and the day's Google budget first
+   (budget.py), and a call with no id gets no lookups at all.
 3. Every lookup has its own deadline (`Timing.lookup_seconds`), so the tool always
    answers well before ElevenLabs gives up at 20 seconds.
 4. Check the area: Bruno's Towing picks up only in Los Angeles County.
    Drop-offs can be anywhere in California.
 5. Write the dispatcher's next words in `message_for_agent`, built from what
    Google found, so she never reads back a place no lookup gave her.
+6. Remember every place the answer gives, for this call, so get_quote only prices
+   places that really came from find_place.
 """
 
 import asyncio
@@ -21,7 +25,16 @@ from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Literal
 
-from towdemo.google import GoogleMaps, GoogleRefusedError, HttpError, Place, Point
+from towdemo.budget import CallBudget
+from towdemo.database import Database, FoundSpot
+from towdemo.google import (
+    BudgetSpentError,
+    GoogleMaps,
+    GoogleRefusedError,
+    HttpError,
+    Place,
+    Point,
+)
 from towdemo.models import FindPlaceAnswer, FindPlaceRequest, FoundPlace
 from towdemo.spoken import (
     corner_streets,
@@ -51,6 +64,9 @@ class Timing:
     """The shortest time the tool takes, so the dispatcher's "one sec, let me look
     that up" is finished before the answer arrives. A city question skips it."""
 
+    remember_seconds: float = 2.0
+    """The longest saving the found places may take, after the lookup."""
+
 
 Outcome = Literal[
     "found",
@@ -62,6 +78,8 @@ Outcome = Literal[
     "outside_state",
     "down",
     "slow",
+    "call_limit",
+    "day_limit",
 ]
 Kind = Literal["business", "address", "corner", "nearest"]
 
@@ -80,7 +98,10 @@ class Lookup:
 
 
 async def find_place(
-    request: FindPlaceRequest, google: GoogleMaps, timing: Timing | None = None
+    request: FindPlaceRequest,
+    google: GoogleMaps,
+    database: Database,
+    timing: Timing | None = None,
 ) -> FindPlaceAnswer:
     timing = timing or Timing()
     started = time.monotonic()
@@ -89,24 +110,15 @@ async def find_place(
     if refusal:
         return refusal
 
-    near = _near_point(request)
-    if request.nearest and near:
-        lookup = await _with_deadline(_find_nearest(google, request.query, near), timing)
-        answer = nearest_answer(lookup, request.query, near)
-    elif request.role == "pickup" and request.dropoff_query.strip():
-        # Both at the same time: the slower of the two sets the waiting time, not their sum.
-        pickup_search = _search(google, request.query, bool(request.cross_streets), HOME_BASE)
-        dropoff_search = _search(google, request.dropoff_query, False, HOME_BASE)
-        pickup, dropoff = await asyncio.gather(
-            _with_deadline(pickup_search, timing), _with_deadline(dropoff_search, timing)
-        )
-        answer = both_answer(pickup, dropoff)
+    if request.conversation_id:
+        budget = CallBudget(database, request.conversation_id)
+        answer, lookups = await _look_up(request, google.for_call(budget), timing)
+        await _remember(database, request.conversation_id, answer, lookups, timing)
     else:
-        lookup = await _with_deadline(
-            _search(google, request.query, bool(request.cross_streets), near or HOME_BASE),
-            timing,
-        )
-        answer = single_answer(request.role, lookup, near)
+        # The agent's tool settings always fill in the call's id. Without it there's no
+        # budget to count against and nothing to remember the place for, so no lookup.
+        logger.error("find_place got no conversation_id; check the tool's settings")
+        answer = single_answer(request.role, Lookup("down"), None)
 
     logger.info(
         "find_place role=%s found=%s ms=%d",
@@ -117,6 +129,68 @@ async def find_place(
     if answer.vague != "city":
         await _wait_until(started + timing.least_seconds)
     return answer
+
+
+async def _look_up(
+    request: FindPlaceRequest, google: GoogleMaps, timing: Timing
+) -> tuple[FindPlaceAnswer, list[Lookup]]:
+    """The answer, and what each search found (to remember the places it gives)."""
+    near = _near_point(request)
+    if request.nearest and near:
+        lookup = await _with_deadline(_find_nearest(google, request.query, near), timing)
+        return nearest_answer(lookup, request.query, near), [lookup]
+    if request.role == "pickup" and request.dropoff_query.strip():
+        # Both at the same time: the slower of the two sets the waiting time, not their sum.
+        pickup_search = _search(google, request.query, bool(request.cross_streets), HOME_BASE)
+        dropoff_search = _search(google, request.dropoff_query, False, HOME_BASE)
+        pickup, dropoff = await asyncio.gather(
+            _with_deadline(pickup_search, timing), _with_deadline(dropoff_search, timing)
+        )
+        return both_answer(pickup, dropoff), [pickup, dropoff]
+    lookup = await _with_deadline(
+        _search(google, request.query, bool(request.cross_streets), near or HOME_BASE),
+        timing,
+    )
+    return single_answer(request.role, lookup, near), [lookup]
+
+
+async def _remember(
+    database: Database,
+    conversation_id: str,
+    answer: FindPlaceAnswer,
+    lookups: list[Lookup],
+    timing: Timing,
+) -> None:
+    """Keeps every place the answer gives the agent, for this call only.
+
+    If it fails, the answer still goes out: get_quote then asks for the place to be
+    looked up again, instead of pricing a place it can't check.
+    """
+    spots = found_spots(answer, lookups)
+    if not spots:
+        return
+    try:
+        async with asyncio.timeout(timing.remember_seconds):
+            await database.remember_places(conversation_id, spots)
+    except Exception:
+        logger.exception("find_place: couldn't remember the places it found")
+
+
+def found_spots(answer: FindPlaceAnswer, lookups: list[Lookup]) -> list[FoundSpot]:
+    """The map points the answer gives the agent, each marked in or out of the pickup area.
+
+    Only the answer's own points count: a place Google found but the answer left out
+    (like a pickup outside the county) never becomes a place the agent may use.
+    """
+    by_point = {(place.lat, place.lng): place for lookup in lookups for place in lookup.places}
+    given = [*(answer.places or []), *(answer.dropoff_places or [])]
+    given += [place for place in (answer.pickup, answer.dropoff) if place is not None]
+    spots: dict[tuple[float, float], FoundSpot] = {}
+    for found in given:
+        place = by_point.get((found.lat, found.lng))
+        if place is not None:
+            spots[(found.lat, found.lng)] = FoundSpot(found.lat, found.lng, in_service_area(place))
+    return list(spots.values())
 
 
 PLACEHOLDERS = {
@@ -173,6 +247,9 @@ async def _with_deadline(search: Awaitable[Lookup], timing: Timing) -> Lookup:
     except TimeoutError:
         logger.warning("find_place: Google was too slow")
         return Lookup("slow")
+    except BudgetSpentError as error:
+        logger.warning("find_place: %s", error)
+        return Lookup("day_limit" if error.whole_day else "call_limit")
     except (GoogleRefusedError, HttpError) as error:
         logger.warning("find_place: Google refused or failed: %s", error)
         return Lookup("down")
@@ -547,6 +624,8 @@ def single_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAns
                 "line can't look up places right now."
             ),
         )
+    if lookup.outcome in ("call_limit", "day_limit"):
+        return limit_answer(whole_day=lookup.outcome == "day_limit")
     if lookup.outcome == "slow":
         return FindPlaceAnswer(
             ok=False,
@@ -559,6 +638,29 @@ def single_answer(role: str, lookup: Lookup, near: Point | None) -> FindPlaceAns
             ),
         )
     return _miss_answer(lookup)
+
+
+def limit_answer(whole_day: bool) -> FindPlaceAnswer:
+    """The Google budget is spent: for this call, or for the whole demo today."""
+    if whole_day:
+        line = (
+            "Sorry, the demo line has used up today's map lookups, so I can't look up "
+            "places right now. Please try again tomorrow."
+        )
+    else:
+        line = (
+            "Sorry, this demo call can't look up any more places. You're welcome to start "
+            "a new demo call."
+        )
+    return FindPlaceAnswer(
+        ok=False,
+        found=0,
+        limit_reached="day" if whole_day else "call",
+        message_for_agent=(
+            "Don't use find_place again in this call: the demo's map lookups are used up. "
+            f'Say: "{line}" Then say goodbye inside end_call.'
+        ),
+    )
 
 
 def _for_pickup(lookup: Lookup) -> Lookup:
@@ -736,6 +838,10 @@ def nearest_answer(lookup: Lookup, what: str, near: Point) -> FindPlaceAnswer:
 
 def both_answer(pickup: Lookup, dropoff: Lookup) -> FindPlaceAnswer:
     """The caller gave both places at once, and both were looked up at the same time."""
+    for lookup in (pickup, dropoff):
+        if lookup.outcome in ("call_limit", "day_limit"):
+            # With the lookups used up, neither place can be settled in this call.
+            return limit_answer(whole_day=lookup.outcome == "day_limit")
     pickup = _for_pickup(pickup)
     pickup_answer = single_answer("pickup", pickup, None)
     # Only one clear place in the service area can be read back together with the drop-off.

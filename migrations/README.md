@@ -6,5 +6,6 @@ The SQL that makes the tables in the database (Cloudflare D1). Each change to th
 |---|---|
 | `0001_quotes.sql` | `quotes`: the last price get_quote gave for each job in each call, and whether the discount was given. `apply_discount` reads it, so the discount always comes off the backend's own price, and only once per call. |
 | `0002_jobs.sql` | `jobs`: each job the agent saved with `save_call_details` (booked, a price the caller kept, or a call-back), with everything it saved merged into one row per call and job, and the price, the discount and exactly what was priced copied from `quotes`. The live screen will show these as job cards. |
+| `0003_google_budget_and_found_places.sql` | `google_use`: how many requests each call, and all calls together each day, sent to each Google service, so the tools can stop before Google's daily quotas run out. `found_places`: every place `find_place` gave the agent in each call, so `get_quote` only prices places a lookup really found. |
 
 Run them on the live database with `uv run pywrangler d1 migrations apply brunostuger-demo-db --remote`, or on your computer's copy with `--local`. The tests run the same files on Python's own SQLite (see `tests/sqlite_d1.py`).

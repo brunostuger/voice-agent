@@ -73,6 +73,8 @@ class FindPlaceAnswer(BaseModel):
     covered: bool | None = None
     lookup_down: bool | None = None
     slow: bool | None = None
+    limit_reached: Literal["call", "day"] | None = None
+    """The Google budget is spent, for this call or for the whole demo today (budget.py)."""
 
 
 def _number_or_none(value: object) -> object:
@@ -315,6 +317,8 @@ class GetQuoteAnswer(BaseModel):
     what_if: bool | None = None
     lookup_down: bool | None = None
     slow: bool | None = None
+    limit_reached: Literal["call", "day"] | None = None
+    """The Google budget is spent, for this call or for the whole demo today (budget.py)."""
 
 
 class ApplyDiscountRequest(BaseModel):

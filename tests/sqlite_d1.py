@@ -18,7 +18,8 @@ class SqliteD1:
     """Behaves like the Worker's `DB` binding, in memory."""
 
     def __init__(self) -> None:
-        self.connection = sqlite3.connect(":memory:")
+        # The test client runs the app in a second thread, on the same database.
+        self.connection = sqlite3.connect(":memory:", check_same_thread=False)
         self.connection.row_factory = sqlite3.Row
         for migration in sorted(MIGRATIONS.glob("*.sql")):
             self.connection.executescript(migration.read_text())
