@@ -16,7 +16,7 @@ from sqlite_d1 import SqliteD1
 from towdemo import budget, turnstile, visitors
 from towdemo.database import D1Database
 from towdemo.google import HttpError, JsonObject
-from towdemo.turnstile import RobotCheckDownError, passed_robot_check
+from towdemo.turnstile import CALL, VISIT, RobotCheckDownError, passed_robot_check
 from towdemo.visitors import (
     LIMITS,
     CallsLeft,
@@ -531,11 +531,15 @@ async def test_anything_but_four_digits_is_not_a_code(typed: str) -> None:
 
 
 class FakeSiteverify:
-    """Answers like Cloudflare's Siteverify, and remembers what it was asked."""
+    """Answers like Cloudflare's Siteverify, and remembers what it was asked.
+
+    Unless a test sets its own answer, a token passes, and like a real widget's token it
+    names the action it was made for: tokens that start with "call" are made for starting
+    a call, every other one for opening a visit.
+    """
 
     def __init__(self, answer: JsonObject | None = None, error: Exception | None = None) -> None:
-        good = {"success": True, "hostname": "demo.brunostuger.com"}
-        self.answer = good if answer is None else answer
+        self.answer = answer
         self.error = error
         self.asked: list[JsonObject] = []
         self.pause = 0.0
@@ -549,40 +553,53 @@ class FakeSiteverify:
         await asyncio.sleep(self.pause)
         if self.error:
             raise self.error
-        return self.answer
+        if self.answer is not None:
+            return self.answer
+        made_for = CALL if str(body["response"]).startswith("call") else VISIT
+        return {"success": True, "hostname": "demo.brunostuger.com", "action": made_for}
 
 
 async def test_a_good_token_from_our_site_passes() -> None:
     siteverify = FakeSiteverify()
-    assert await passed_robot_check(siteverify, "robot-secret", "token", HOME)
+    assert await passed_robot_check(siteverify, "robot-secret", "token", HOME, VISIT)
     assert siteverify.asked == [{"secret": "robot-secret", "response": "token", "remoteip": HOME}]
+
+
+async def test_a_token_made_for_another_action_fails() -> None:
+    siteverify = FakeSiteverify()
+    assert not await passed_robot_check(siteverify, "robot-secret", "token", HOME, CALL)
+    assert not await passed_robot_check(siteverify, "robot-secret", "call-token", HOME, VISIT)
+    assert await passed_robot_check(siteverify, "robot-secret", "call-token", HOME, CALL)
 
 
 @pytest.mark.parametrize(
     "answer",
     [
         {"success": False, "error-codes": ["timeout-or-duplicate"]},
-        {"success": True, "hostname": "example.com"},
-        {"success": True},
-        {"success": "true", "hostname": "demo.brunostuger.com"},
+        {"success": True, "hostname": "example.com", "action": "visit"},
+        {"success": True, "action": "visit"},
+        {"success": True, "hostname": "demo.brunostuger.com"},
+        {"success": True, "hostname": "demo.brunostuger.com", "action": "Visit"},
+        {"success": "true", "hostname": "demo.brunostuger.com", "action": "visit"},
         {},
     ],
 )
 async def test_anything_but_a_clear_yes_for_our_site_fails(answer: JsonObject) -> None:
-    assert not await passed_robot_check(FakeSiteverify(answer), "robot-secret", "token", HOME)
+    siteverify = FakeSiteverify(answer)
+    assert not await passed_robot_check(siteverify, "robot-secret", "token", HOME, VISIT)
 
 
 @pytest.mark.parametrize("token", ["", "x" * 2049])
 async def test_a_missing_or_too_long_token_fails_without_asking(token: str) -> None:
     siteverify = FakeSiteverify()
-    assert not await passed_robot_check(siteverify, "robot-secret", token, HOME)
+    assert not await passed_robot_check(siteverify, "robot-secret", token, HOME, VISIT)
     assert siteverify.asked == []
 
 
 @pytest.mark.parametrize("error", [HttpError(500, "down"), ConnectionError("dropped")])
 async def test_siteverify_failing_is_not_the_visitors_fault(error: Exception) -> None:
     with pytest.raises(RobotCheckDownError):
-        await passed_robot_check(FakeSiteverify(error=error), "robot-secret", "token", HOME)
+        await passed_robot_check(FakeSiteverify(error=error), "robot-secret", "token", HOME, VISIT)
 
 
 @pytest.mark.parametrize("code", sorted(turnstile.OUR_FAULT))
@@ -591,7 +608,7 @@ async def test_a_wrong_secret_or_a_cloudflare_problem_is_not_the_visitors_fault(
 ) -> None:
     siteverify = FakeSiteverify({"success": False, "error-codes": [code]})
     with pytest.raises(RobotCheckDownError):
-        await passed_robot_check(siteverify, "robot-secret", "token", HOME)
+        await passed_robot_check(siteverify, "robot-secret", "token", HOME, VISIT)
 
 
 async def test_a_slow_siteverify_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -599,4 +616,4 @@ async def test_a_slow_siteverify_is_given_up_on(monkeypatch: pytest.MonkeyPatch)
     siteverify = FakeSiteverify()
     siteverify.pause = 5
     with pytest.raises(RobotCheckDownError):
-        await passed_robot_check(siteverify, "robot-secret", "token", HOME)
+        await passed_robot_check(siteverify, "robot-secret", "token", HOME, VISIT)

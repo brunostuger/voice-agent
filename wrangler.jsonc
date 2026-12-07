@@ -14,14 +14,20 @@
     }
   ],
 
-  // A brake on floods: at most 10 requests a minute from one internet address to
-  // /api/session (per Cloudflare location, counted roughly). The exact daily call limits
-  // are counted in the database (see src/towdemo/visitors.py).
+  // Brakes on floods, per internet address and per Cloudflare location, counted roughly:
+  // at most 10 requests a minute to /api/session and 10 to /api/token, and 120 to
+  // /api/board (the page asks for the board every 2 seconds). The exact daily call
+  // limits are counted in the database (see src/towdemo/visitors.py).
   "ratelimits": [
     {
       "name": "SESSION_LIMIT",
       "namespace_id": "1421",
       "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "BOARD_LIMIT",
+      "namespace_id": "1422",
+      "simple": { "limit": 120, "period": 60 }
     }
   ],
 
@@ -43,6 +49,8 @@
   //   AGENT_TOOL_SECRET          the voice agent sends it with every tool request (locked without it)
   //   TURNSTILE_SECRET_KEY       checks that a visitor passed the robot check (Cloudflare Turnstile)
   //   VISITOR_HASH_SECRET        scrambles visitors' internet addresses and phone numbers before they're saved
+  //   ELEVENLABS_API_KEY         asks ElevenLabs for a pass for each browser call
+  //   ELEVENLABS_AGENT_ID        which ElevenLabs agent takes the demo calls
   //   OPENAI_API_KEY             the judge that scores each call
   //   GOOGLE_MAPS_API_KEY        finds places, measures the miles and draws the maps
   //   SLACK_WEBHOOK_URL          posts a short summary of each call in Slack

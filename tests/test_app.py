@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,16 +13,20 @@ from httpx2 import Response
 
 from saved_google import saved_google
 from sqlite_d1 import SqliteD1
+from test_calls import FakeElevenLabs
 from test_visitors import FakeSiteverify
 from towdemo import budget, places, quotes, visitors
 from towdemo.app import (
     app,
+    get_board_limit,
     get_database,
+    get_elevenlabs,
     get_env,
     get_google,
     get_http,
     get_session_limit,
 )
+from towdemo.calls import START_PROCEDURES, call_start_values
 from towdemo.database import D1Database
 from towdemo.google import HttpError
 from towdemo.signatures import sign_elevenlabs_payload
@@ -49,6 +54,8 @@ class FakeEnv:
     GOOGLE_MAPS_API_KEY: str = "test-key"
     TURNSTILE_SECRET_KEY: str = "test-robot-secret"
     VISITOR_HASH_SECRET: str = "test-visitor-secret-twenty-plus"
+    ELEVENLABS_API_KEY: str = "test-elevenlabs-key"
+    ELEVENLABS_AGENT_ID: str = "agent_test"
     DB: object = None
 
 
@@ -307,6 +314,8 @@ class Visits:
     siteverify: FakeSiteverify
     limit: FakeRateLimit
     database: D1Database
+    elevenlabs: FakeElevenLabs
+    board_limit: FakeRateLimit
 
 
 @pytest.fixture
@@ -318,11 +327,15 @@ def visits(monkeypatch: pytest.MonkeyPatch) -> Iterator[Visits]:
         FakeSiteverify(),
         FakeRateLimit(),
         D1Database(SqliteD1()),
+        FakeElevenLabs(),
+        FakeRateLimit(limit=120),
     )
     app.dependency_overrides[get_env] = lambda: FakeEnv()
     app.dependency_overrides[get_database] = lambda: found.database
     app.dependency_overrides[get_http] = lambda: found.siteverify
+    app.dependency_overrides[get_elevenlabs] = lambda: found.elevenlabs
     app.dependency_overrides[get_session_limit] = lambda: found.limit
+    app.dependency_overrides[get_board_limit] = lambda: found.board_limit
     yield found
     app.dependency_overrides.clear()
 
@@ -446,3 +459,214 @@ def test_visits_stay_locked_until_the_secrets_are_set(visits: Visits, env: FakeE
 def test_visits_stay_locked_without_the_rate_limit(visits: Visits) -> None:
     del app.dependency_overrides[get_session_limit]
     assert open_session(visits).status_code == 503
+
+
+# Starting a browser call
+
+
+def start_call(visits: Visits, token: str = "call-token", **headers: str) -> Response:
+    return visits.client.post(
+        "/api/token", json={"turnstile_token": token}, headers={**VISITOR_ADDRESS, **headers}
+    )
+
+
+def counted_calls(visits: Visits) -> list[str]:
+    connection = visits.database._binding.connection  # the test's SQLite
+    rows = connection.execute("SELECT conversation_id FROM demo_calls ORDER BY id").fetchall()
+    return [found["conversation_id"] for found in rows]
+
+
+def test_a_visitor_gets_a_pass_for_one_call(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    response = start_call(visits)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    answer = response.json()
+    call = "conv_test000000000000000000000001"
+    assert answer["conversation_token"] == f"token-for-{call}"
+    assert answer["conversation_id"] == call
+    assert set(answer["dynamic_variables"]) == set(call_start_values())
+    assert answer["dynamic_variables"]["agent_name"] == "Bruno"
+    assert answer["start_procedure_ids"] == START_PROCEDURES
+    assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
+    assert counted_calls(visits) == [call]
+    assert visits.elevenlabs.asked == [
+        (
+            "https://api.elevenlabs.io/v1/convai/conversation/token",
+            {"agent_id": "agent_test"},
+            {"xi-api-key": "test-elevenlabs-key"},
+        )
+    ]
+    # The second robot check was a fresh one, made for starting a call.
+    assert [asked["response"] for asked in visits.siteverify.asked] == ["good-token", "call-token"]
+
+
+def test_a_visitor_without_a_ticket_gets_no_pass(visits: Visits) -> None:
+    response = start_call(visits)
+    assert response.status_code == 401
+    assert visits.siteverify.asked == []
+    assert visits.elevenlabs.asked == []
+
+
+def test_a_ticket_alone_isnt_enough_the_robot_check_must_pass_again(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    for token in ("", "good-token"):  # none, or a token made for opening a visit
+        assert start_call(visits, token=token).status_code == 403
+    assert visits.elevenlabs.asked == []
+    assert counted_calls(visits) == []
+
+
+def test_after_two_calls_a_visitor_gets_no_more_passes(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    assert [start_call(visits).status_code for _ in range(3)] == [200, 200, 409]
+    assert start_call(visits).json()["detail"] == "No calls left today"
+    assert len(visits.elevenlabs.asked) == 2
+    assert open_session(visits).json() == {"your_calls_left": 0, "demo_calls_left": 18}
+
+
+def test_when_elevenlabs_cant_give_a_pass_no_call_is_counted(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    visits.elevenlabs.error = HttpError(503, "busy")
+    response = start_call(visits)
+    assert response.status_code == 503
+    assert counted_calls(visits) == []
+    assert open_session(visits).json() == {"your_calls_left": 2, "demo_calls_left": 20}
+
+
+def test_a_call_id_already_counted_for_someone_else_gets_no_pass(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    visits.elevenlabs.answer = {"token": "t", "conversation_id": "conv_same0000000000000000000001"}
+    assert start_call(visits).status_code == 200
+    visits.client.cookies.clear()
+    assert open_session(visits).status_code == 200  # a second visitor, same address
+    response = start_call(visits)
+    assert response.status_code == 409
+    assert counted_calls(visits) == ["conv_same0000000000000000000001"]
+
+
+class WritingTheCallFails(D1Database):
+    async def start_call(self, *args: Any) -> bool:
+        raise RuntimeError("D1 is down")
+
+
+def test_when_the_call_cant_be_written_down_no_pass_goes_out(visits: Visits) -> None:
+    database = WritingTheCallFails(SqliteD1())
+    app.dependency_overrides[get_database] = lambda: database
+    assert open_session(visits).status_code == 200
+    response = start_call(visits)
+    assert response.status_code == 503
+    assert "conversation_token" not in response.text
+
+
+class CountFailsAfterTheCall(D1Database):
+    async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[Any]:
+        raise RuntimeError("D1 is down")
+
+    async def count_calls(self, *args: Any) -> Any:
+        if self.started:
+            raise RuntimeError("D1 is down")
+        return await super().count_calls(*args)
+
+    async def start_call(self, *args: Any) -> bool:
+        self.started = await super().start_call(*args)
+        return self.started
+
+    started = False
+
+
+def test_a_counted_call_still_gets_its_pass_when_the_count_fails(visits: Visits) -> None:
+    database = CountFailsAfterTheCall(SqliteD1())
+    app.dependency_overrides[get_database] = lambda: database
+    assert open_session(visits).status_code == 200
+    response = start_call(visits)
+    assert response.status_code == 200
+    assert (response.json()["your_calls_left"], response.json()["demo_calls_left"]) == (1, 19)
+
+
+def test_calls_from_one_address_share_the_rate_limit(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    first = visits.client.cookies[visitors.COOKIE]
+    visits.client.cookies.clear()
+    assert open_session(visits).status_code == 200  # a second visitor, same address
+    visits.limit.limit = 1
+    assert start_call(visits).status_code == 200
+    # The first visitor still has both calls, but their address has made too many requests.
+    visits.client.cookies.clear()
+    visits.client.cookies.set(visitors.COOKIE, first)
+    assert start_call(visits).status_code == 429
+    assert len(visits.elevenlabs.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        FakeEnv(ELEVENLABS_API_KEY=""),
+        FakeEnv(ELEVENLABS_AGENT_ID=""),
+        FakeEnv(TURNSTILE_SECRET_KEY=""),
+        FakeEnv(VISITOR_HASH_SECRET=""),
+    ],
+)
+def test_calls_stay_locked_until_the_secrets_are_set(visits: Visits, env: FakeEnv) -> None:
+    assert open_session(visits).status_code == 200
+    app.dependency_overrides[get_env] = lambda: env
+    assert start_call(visits).status_code == 503
+    assert visits.elevenlabs.asked == []
+
+
+# The live board
+
+
+def board(visits: Visits, **headers: str) -> Response:
+    return visits.client.get("/api/board", headers={**VISITOR_ADDRESS, **headers})
+
+
+def test_the_board_needs_a_ticket(visits: Visits) -> None:
+    assert board(visits).status_code == 401
+
+
+def test_the_board_shows_the_visitors_own_call_and_its_job(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    empty = board(visits)
+    assert empty.status_code == 200
+    assert empty.headers["cache-control"] == "no-store"
+    assert empty.json() == {"your_calls_left": 2, "demo_calls_left": 20, "calls": []}
+
+    call = start_call(visits).json()["conversation_id"]
+    connection = visits.database._binding.connection
+    connection.execute(
+        "INSERT INTO jobs (conversation_id, job, status, details, price_cents, discount_cents)"
+        " VALUES (?, 1, 'booked', ?, 16000, 1600)",
+        (call, json.dumps({"reason": "Tow", "pickup_address": "Dodger Stadium"})),
+    )
+    answer = board(visits).json()
+    assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
+    assert [found["conversation_id"] for found in answer["calls"]] == [call]
+    (job,) = answer["calls"][0]["jobs"]
+    assert (job["service"], job["pickup"], job["you_pay_cents"]) == ("Tow", "Dodger Stadium", 14400)
+
+    # Another visitor never sees it, even from the same internet address.
+    visits.client.cookies.clear()
+    assert open_session(visits).status_code == 200
+    assert board(visits).json()["calls"] == []
+
+
+def test_the_board_has_its_own_looser_rate_limit(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    visits.limit.limit = 0  # the visit and call limit is used up
+    visits.board_limit.limit = 3
+    assert [board(visits).status_code for _ in range(4)] == [200, 200, 200, 429]
+
+
+def test_a_failing_database_leaves_the_board_saying_try_again(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    app.dependency_overrides[get_database] = lambda: CountFailsAfterTheCall(
+        visits.database._binding
+    )
+    response = board(visits)
+    assert response.status_code == 503
+
+
+def test_the_board_stays_locked_without_its_rate_limit(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    del app.dependency_overrides[get_board_limit]
+    assert board(visits).status_code == 503

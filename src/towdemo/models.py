@@ -485,3 +485,61 @@ class SessionAnswer(BaseModel):
 
     your_calls_left: int
     demo_calls_left: int
+
+
+class TokenRequest(BaseModel):
+    """What the demo page sends to /api/token when the visitor presses "Talk to the dispatcher"."""
+
+    turnstile_token: Annotated[str, StringConstraints(max_length=2048)] = ""
+    """A fresh robot check token, made for starting a call (its action is "call")."""
+
+
+class TokenAnswer(BaseModel):
+    """Everything the page needs to start the call with ElevenLabs' browser client."""
+
+    conversation_token: str
+    """ElevenLabs' pass for this one call (for its WebRTC connection), good for 15 minutes."""
+    conversation_id: str
+    """ElevenLabs' id for this call, so the page can find it on the board."""
+    dynamic_variables: dict[str, str]
+    """The values the call starts with. The page passes them on unchanged."""
+    start_procedure_ids: list[str]
+    """The agent's procedures that start with the call."""
+    your_calls_left: int
+    demo_calls_left: int
+
+
+class JobCard(BaseModel):
+    """One job on the live board. Money is in whole cents."""
+
+    job: int
+    status: str
+    """booked, quote (a price the caller kept) or callback (a person calls them back)."""
+    service: str
+    """Tow, Accident, Jump Start and so on."""
+    pickup: str
+    dropoff: str | None = None
+    vehicle: str | None = None
+    price_cents: int | None = None
+    """The price get_quote gave, before the discount. None when there's no price."""
+    discount_cents: int | None = None
+    you_pay_cents: int | None = None
+    """What the caller pays: the price minus the discount, or 0 when insurance pays."""
+    insurance_pays: bool = False
+
+
+class CallCard(BaseModel):
+    """One of the visitor's calls on the live board, with the jobs saved in it."""
+
+    conversation_id: str
+    started_at: str
+    """When the call was started, in UTC, like "2026-12-07T23:31:00Z"."""
+    jobs: list[JobCard]
+
+
+class BoardAnswer(BaseModel):
+    """The live board: this visitor's calls from the last day, newest first."""
+
+    your_calls_left: int
+    demo_calls_left: int
+    calls: list[CallCard]

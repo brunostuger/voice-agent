@@ -187,7 +187,7 @@ async def _quote(
     budget = CallBudget(database, request.conversation_id)
     try:
         async with asyncio.timeout(timing.route_seconds):
-            if _is_tow(request):
+            if is_tow(request):
                 meters = await google.for_call(budget).driving_meters(points)
             else:
                 meters = 0
@@ -208,7 +208,7 @@ async def _quote(
 
     when = scheduled_time(request.scheduled_at, now)
     job = Job(
-        service=_service(request),
+        service=service_of(request),
         meters=meters,
         size=vehicle_size(request),
         accident=is_crash(request),
@@ -304,7 +304,7 @@ def missing(request: GetQuoteRequest) -> list[Question]:
                 dont_know="false",
             )
         )
-    if _is_tow(request) and not _goes_to_yard(request) and not request.what_if:
+    if is_tow(request) and not _goes_to_yard(request) and not request.what_if:
         if _placeholder(request.dropoff_address):
             questions.append(Question("dropoff", "And where are we taking it?", lookup="dropoff"))
         elif not (request.dropoff_lat and request.dropoff_lng):
@@ -459,7 +459,7 @@ def no_spare(request: GetQuoteRequest) -> GetQuoteAnswer | None:
 def vehicle_size_question(request: GetQuoteRequest) -> GetQuoteAnswer | None:
     """Pickups come in two sizes. A regular one costs a little more than a car; a
     heavier work truck needs a bigger tow truck, so a person takes it from there."""
-    if not _is_tow(request) or not is_pickup(request):
+    if not is_tow(request) or not is_pickup(request):
         return None
     # One question per turn, but one get_quote round: the size, then the load on the
     # agent's next turn. A light truck (1) counts as a regular pickup; 3 and up go to a person.
@@ -513,7 +513,7 @@ def too_heavy(request: GetQuoteRequest) -> GetQuoteAnswer | None:
 def on_an_island(request: GetQuoteRequest) -> GetQuoteAnswer | None:
     """Catalina and San Clemente are in the county, but our trucks can't drive there."""
     places = [(request.pickup_lat, request.pickup_lng)]
-    if _is_tow(request) and not _goes_to_yard(request):
+    if is_tow(request) and not _goes_to_yard(request):
         places.append((request.dropoff_lat, request.dropoff_lng))
     places += [(stop.lat, stop.lng) for stop in _stops(request)]
     if any(lat and lng and inside(lat, lng, (ISLANDS,)) for lat, lng in places):
@@ -543,7 +543,7 @@ def bad_places(request: GetQuoteRequest, found: list[FoundSpot]) -> GetQuoteAnsw
     """Every place must be one find_place gave the agent in this call (`found`), and the
     pickup must be in Los Angeles County. Anything else gets looked up first."""
     checks = [("pickup", request.pickup_lat, request.pickup_lng, True)]
-    if _is_tow(request) and not _goes_to_yard(request):
+    if is_tow(request) and not _goes_to_yard(request):
         checks.append(("dropoff", request.dropoff_lat, request.dropoff_lng, False))
     checks += [("stop", stop.lat, stop.lng, False) for stop in _stops(request)]
     for role, lat, lng, needs_area in checks:
@@ -729,12 +729,12 @@ def _price_answer(
         trip_distance=distance_words(miles) if miles else None,
         weight_class=request.weight_class,
         pickup_address=request.pickup_address,
-        dropoff_address=_dropoff_name(request) if _is_tow(request) else None,
+        dropoff_address=dropoff_name(request) if is_tow(request) else None,
         stops=[stop.address for stop in stops] or None,
         fuel_gallons=FUEL_GALLONS if request.reason == "Fuel Delivery" else None,
     )
 
-    if _insurance_pays(request):
+    if insurance_pays(request):
         answer.insurance = Insurance(customer_pays=0, bill_insurance=whole_dollars(total))
         answer.message_for_agent = (
             "Don't say a price: their insurance pays. Say: \"Good news, with full coverage "
@@ -870,15 +870,15 @@ def whole_dollars(cents: Cents) -> int:
     return dollars_part
 
 
-def _is_tow(request: GetQuoteRequest) -> bool:
+def is_tow(request: GetQuoteRequest) -> bool:
     return request.reason in TOW_SERVICES
 
 
-def _service(request: GetQuoteRequest) -> Service:
+def service_of(request: GetQuoteRequest) -> Service:
     return "Accident" if is_crash(request) else request.reason
 
 
-def _insurance_pays(request: GetQuoteRequest) -> bool:
+def insurance_pays(request: GetQuoteRequest) -> bool:
     return (
         is_crash(request)
         and bool(request.full_coverage)
@@ -888,26 +888,26 @@ def _insurance_pays(request: GetQuoteRequest) -> bool:
 
 
 def _goes_to_yard(request: GetQuoteRequest) -> bool:
-    return bool(request.dropoff_is_our_yard) or _insurance_pays(request)
+    return bool(request.dropoff_is_our_yard) or insurance_pays(request)
 
 
-def _dropoff_name(request: GetQuoteRequest) -> str:
+def dropoff_name(request: GetQuoteRequest) -> str:
     return YARD_NAME if _goes_to_yard(request) else request.dropoff_address
 
 
 def _storage_days(request: GetQuoteRequest) -> int:
-    if not (_is_tow(request) and request.dropoff_is_our_yard):
+    if not (is_tow(request) and request.dropoff_is_our_yard):
         return 0
     return max(1, min(request.storage_days or 1, 60))
 
 
 def _stops(request: GetQuoteRequest) -> list[Stop]:
-    return list(request.stops or []) if _is_tow(request) else []
+    return list(request.stops or []) if is_tow(request) else []
 
 
 def _route_points(request: GetQuoteRequest) -> list[Point]:
     pickup = Point(request.pickup_lat or 0.0, request.pickup_lng or 0.0)
-    if not _is_tow(request):
+    if not is_tow(request):
         return [pickup, pickup]
     stops = [Point(stop.lat or 0.0, stop.lng or 0.0) for stop in _stops(request)]
     if _goes_to_yard(request):

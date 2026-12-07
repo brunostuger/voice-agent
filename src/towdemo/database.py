@@ -110,6 +110,22 @@ class CodeOwner:
     address_key: str
 
 
+@dataclass(frozen=True)
+class BoardRow:
+    """One of a visitor's calls, joined with one of its saved jobs (or none yet)."""
+
+    conversation_id: str
+    started_at: str
+    """When the call was started, UTC, like "2026-12-07 23:31:00"."""
+    job: int | None
+    """The job's number in the call, or None when the call has no saved job yet."""
+    status: str | None
+    details: str | None
+    price_cents: int | None
+    discount_cents: int | None
+    priced_trip: str | None
+
+
 MOST_SPOTS = 20
 """The most places one find_place answer can remember at once (it gives at most a few).
 D1 takes at most 100 values per statement, and each place needs 4."""
@@ -244,6 +260,11 @@ class Database(Protocol):
     async def use_code(self, code: str) -> CodeOwner | None:
         """Uses up the code and says whose it is. None if no working code has those digits.
         One statement, so a code can never be used twice."""
+        ...
+
+    async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
+        """This visitor's last `most` calls from the last `hours` hours that ElevenLabs gave
+        an id, newest first, each joined with its saved jobs in job order."""
         ...
 
 
@@ -576,6 +597,33 @@ class D1Database:
         if not rows:
             return None
         return CodeOwner(rows[0]["visitor_id"], rows[0]["address_key"])
+
+    async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
+        rows = await self._rows(
+            "SELECT c.conversation_id, c.started_at, j.job, j.status, j.details,"
+            " j.price_cents, j.discount_cents, j.priced_trip"
+            " FROM (SELECT id, conversation_id, started_at FROM demo_calls"
+            "   WHERE visitor_id = ? AND conversation_id IS NOT NULL"
+            "   AND started_at > datetime('now', ?) ORDER BY id DESC LIMIT ?) AS c"
+            " LEFT JOIN jobs AS j ON j.conversation_id = c.conversation_id"
+            " ORDER BY c.id DESC, j.job",
+            visitor_id,
+            f"-{hours} hours",
+            most,
+        )
+        return [
+            BoardRow(
+                row["conversation_id"],
+                row["started_at"],
+                None if row["job"] is None else int(row["job"]),
+                row["status"],
+                row["details"],
+                None if row["price_cents"] is None else int(row["price_cents"]),
+                None if row["discount_cents"] is None else int(row["discount_cents"]),
+                row["priced_trip"],
+            )
+            for row in rows
+        ]
 
     async def _rows(self, sql: str, *values: Any) -> list[dict[str, Any]]:
         statement = self._binding.prepare(sql)

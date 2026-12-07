@@ -1,8 +1,9 @@
 """The web routes of the demo backend (FastAPI).
 
 Cloudflare hands every request to `app` (see src/entry.py). Secrets, the database,
-Google, the web client and the rate limit come in through `get_env`, `get_database`,
-`get_google`, `get_http` and `get_session_limit`, so the tests can swap them for fakes.
+Google, the web clients and the rate limits come in through `get_env`, `get_database`,
+`get_google`, `get_http`, `get_elevenlabs`, `get_session_limit` and `get_board_limit`,
+so the tests can swap them for fakes.
 """
 
 import hmac
@@ -14,7 +15,14 @@ from typing import Annotated, Any, Protocol, cast
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import ValidationError
 
-from towdemo import visitors
+from towdemo import board, visitors
+from towdemo.calls import (
+    START_PROCEDURES,
+    CallTokenError,
+    ElevenLabsHttp,
+    call_start_values,
+    get_call_token,
+)
 from towdemo.database import D1Database, Database
 from towdemo.google import GoogleMaps, HttpClient
 from towdemo.hold import caller_asked_to_wait
@@ -23,6 +31,7 @@ from towdemo.models import (
     AfterCallEvent,
     ApplyDiscountAnswer,
     ApplyDiscountRequest,
+    BoardAnswer,
     FindPlaceAnswer,
     FindPlaceRequest,
     GetQuoteAnswer,
@@ -36,11 +45,13 @@ from towdemo.models import (
     SaveDetailsRequest,
     SessionAnswer,
     SessionRequest,
+    TokenAnswer,
+    TokenRequest,
 )
 from towdemo.places import find_place
 from towdemo.quotes import apply_discount, get_quote
 from towdemo.signatures import InvalidSignatureError, verify_elevenlabs_signature
-from towdemo.turnstile import RobotCheckDownError, passed_robot_check
+from towdemo.turnstile import CALL, VISIT, RobotCheckDownError, passed_robot_check
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +66,11 @@ class WorkerEnv(Protocol):
     GOOGLE_MAPS_API_KEY: str
     TURNSTILE_SECRET_KEY: str
     VISITOR_HASH_SECRET: str
+    ELEVENLABS_API_KEY: str
+    ELEVENLABS_AGENT_ID: str
     DB: Any
     SESSION_LIMIT: Any
+    BOARD_LIMIT: Any
 
 
 class RateLimit(Protocol):
@@ -86,15 +100,31 @@ def get_http() -> HttpClient:
     return WorkersHttpClient()
 
 
-def get_session_limit(env: Annotated[WorkerEnv, Depends(get_env)]) -> RateLimit:
-    binding = getattr(env, "SESSION_LIMIT", None)
+def get_elevenlabs() -> ElevenLabsHttp:
+    from towdemo.workers_fetch import WorkersHttpClient
+
+    return WorkersHttpClient()
+
+
+def _rate_limit(env: WorkerEnv, name: str) -> RateLimit:
+    binding = getattr(env, name, None)
     if binding is None:
-        logger.error("The SESSION_LIMIT rate limit is missing, so visits are locked")
+        logger.error("The %s rate limit is missing, so visits are locked", name)
         raise HTTPException(status_code=503, detail="Visits are not set up")
     # Imported here because it needs Cloudflare's JavaScript, which the tests don't have.
     from towdemo.workers_ratelimit import WorkersRateLimit
 
     return WorkersRateLimit(binding)
+
+
+def get_session_limit(env: Annotated[WorkerEnv, Depends(get_env)]) -> RateLimit:
+    """10 requests a minute per internet address, for opening a visit and starting a call."""
+    return _rate_limit(env, "SESSION_LIMIT")
+
+
+def get_board_limit(env: Annotated[WorkerEnv, Depends(get_env)]) -> RateLimit:
+    """A looser limit for the live board, which the page asks for every 2 seconds."""
+    return _rate_limit(env, "BOARD_LIMIT")
 
 
 def check_tool_secret(
@@ -117,7 +147,9 @@ Env = Annotated[WorkerEnv, Depends(get_env)]
 Db = Annotated[Database, Depends(get_database)]
 Google = Annotated[GoogleMaps, Depends(get_google)]
 Http = Annotated[HttpClient, Depends(get_http)]
+ElevenLabs = Annotated[ElevenLabsHttp, Depends(get_elevenlabs)]
 SessionLimit = Annotated[RateLimit, Depends(get_session_limit)]
+BoardLimit = Annotated[RateLimit, Depends(get_board_limit)]
 
 
 @app.get("/")
@@ -225,6 +257,60 @@ async def agent_hold(request: HoldRequest) -> HoldAnswer:
     return await caller_asked_to_wait(request)
 
 
+def _visitor_address(request: Request, env: WorkerEnv) -> tuple[str, str]:
+    """The visitor's real internet address, and its scrambled stand-in (the address key).
+
+    503 when the scrambling secret isn't set, 400 when there's no real address.
+    """
+    secret = getattr(env, "VISITOR_HASH_SECRET", "")
+    if len(secret) < visitors.MIN_SECRET:
+        logger.error("VISITOR_HASH_SECRET is not set, so visits are locked")
+        raise HTTPException(status_code=503, detail="Visits are not set up")
+    # Cloudflare sets this header to the visitor's real internet address; nobody can fake it.
+    ip = request.headers.get("cf-connecting-ip", "")
+    try:
+        return ip, visitors.scramble_address(ip, secret)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="No visitor address") from error
+
+
+async def _slow_down(limit: RateLimit, key: str) -> None:
+    """429 after too many requests for `key` in a minute; 503 if the count can't be made."""
+    try:
+        allowed = await limit.allow(key)
+    except Exception as error:
+        logger.exception("The rate limit check failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Try again in a minute.",
+            headers={"retry-after": "60"},
+        )
+
+
+async def _known_visitor(request: Request, database: Database) -> str:
+    """The visitor's id from their ticket (the cookie). 401 when they have no working
+    ticket: the page must open a visit first (/api/session)."""
+    known = visitors.visitor_id(request.cookies.get(visitors.COOKIE, ""))
+    try:
+        found = known is not None and await database.visitor_known(known, visitors.VISITOR_DAYS)
+    except Exception as error:
+        logger.exception("Checking a visitor's ticket failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    if known is None or not found:
+        raise HTTPException(status_code=401, detail="Open the demo page again")
+    return known
+
+
+async def _robot_check(http: HttpClient, secret: str, token: str, ip: str, action: str) -> bool:
+    """The robot check, with "isn't answering" turned into 503 (try again)."""
+    try:
+        return await passed_robot_check(http, secret, token, ip, action)
+    except RobotCheckDownError as error:
+        raise HTTPException(status_code=503, detail="The robot check isn't answering") from error
+
+
 @app.post("/api/session")
 async def api_session(
     body: SessionRequest,
@@ -238,38 +324,21 @@ async def api_session(
     """The demo page asks who the visitor is and how many calls are left today.
 
     A visitor with a working ticket (the cookie) keeps it. Anyone else must pass the
-    robot check first, then gets a new ticket. Errors: 403 when the robot check fails,
-    429 after too many requests from one internet address, 503 when something it needs
-    (the secrets, the rate limit, the robot check, the database) isn't set up or answering.
+    robot check first (made for the "visit" action), then gets a new ticket. Errors: 403
+    when the robot check fails, 429 after too many requests from one internet address,
+    503 when something it needs (the secrets, the rate limit, the robot check, the
+    database) isn't set up or answering.
     """
     response.headers["cache-control"] = "no-store"
-    secret = getattr(env, "VISITOR_HASH_SECRET", "")
     robot_secret = getattr(env, "TURNSTILE_SECRET_KEY", "")
-    if len(secret) < visitors.MIN_SECRET or not robot_secret:
-        logger.error("VISITOR_HASH_SECRET or TURNSTILE_SECRET_KEY is not set, so visits are locked")
+    if not robot_secret:
+        logger.error("TURNSTILE_SECRET_KEY is not set, so visits are locked")
         raise HTTPException(status_code=503, detail="Visits are not set up")
-
-    # Cloudflare sets this header to the visitor's real internet address; nobody can fake it.
-    ip = request.headers.get("cf-connecting-ip", "")
-    try:
-        address = visitors.scramble_address(ip, secret)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail="No visitor address") from error
-
-    try:
-        allowed = await limit.allow(f"session:{address}")
-    except Exception as error:
-        logger.exception("The rate limit check failed")
-        raise HTTPException(status_code=503, detail="Try again in a moment") from error
-    if not allowed:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many requests. Try again in a minute.",
-            headers={"retry-after": "60"},
-        )
+    ip, address = _visitor_address(request, env)
+    await _slow_down(limit, f"session:{address}")
 
     async def robot_check() -> bool:
-        return await passed_robot_check(http, robot_secret, body.turnstile_token, ip)
+        return await _robot_check(http, robot_secret, body.turnstile_token, ip, VISIT)
 
     try:
         visit = await visitors.open_visit(
@@ -277,8 +346,8 @@ async def api_session(
         )
     except visitors.RobotCheckFailedError as error:
         raise HTTPException(status_code=403, detail="The robot check didn't pass") from error
-    except RobotCheckDownError as error:
-        raise HTTPException(status_code=503, detail="The robot check isn't answering") from error
+    except HTTPException:
+        raise
     except Exception as error:
         logger.exception("Opening a visit failed")
         raise HTTPException(status_code=503, detail="Try again in a moment") from error
@@ -294,3 +363,103 @@ async def api_session(
             samesite="strict",
         )
     return SessionAnswer(your_calls_left=visit.left.yours, demo_calls_left=visit.left.demo)
+
+
+@app.post("/api/token")
+async def api_token(
+    body: TokenRequest,
+    request: Request,
+    response: Response,
+    env: Env,
+    database: Db,
+    http: Http,
+    elevenlabs: ElevenLabs,
+    limit: SessionLimit,
+) -> TokenAnswer:
+    """The visitor pressed "Talk to the dispatcher": ElevenLabs' pass for one browser call.
+
+    In order: the visitor must have a working ticket (401 otherwise) and pass a fresh robot
+    check made for the "call" action (403); they must have a call left (409 "No calls left
+    today"); ElevenLabs gives a pass and the call's id (503 when it can't); the call is
+    written down under that id, inside the limits (409 if someone used the last call in
+    the meantime). Only then does the page get the pass. 429 after too many requests from
+    one internet address, 503 when the secrets or the database aren't there.
+    """
+    response.headers["cache-control"] = "no-store"
+    robot_secret = getattr(env, "TURNSTILE_SECRET_KEY", "")
+    api_key = getattr(env, "ELEVENLABS_API_KEY", "")
+    agent_id = getattr(env, "ELEVENLABS_AGENT_ID", "")
+    if not (robot_secret and api_key and agent_id):
+        logger.error("A secret for browser calls is missing, so calls are locked")
+        raise HTTPException(status_code=503, detail="Calls are not set up")
+    ip, address = _visitor_address(request, env)
+    await _slow_down(limit, f"call:{address}")
+    visitor = await _known_visitor(request, database)
+    if not await _robot_check(http, robot_secret, body.turnstile_token, ip, CALL):
+        raise HTTPException(status_code=403, detail="The robot check didn't pass")
+
+    no_calls = HTTPException(status_code=409, detail="No calls left today")
+    try:
+        before = await visitors.calls_left(database, visitor, address)
+    except Exception as error:
+        logger.exception("Counting a visitor's calls failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    if before.yours == 0:
+        raise no_calls
+
+    try:
+        call = await get_call_token(elevenlabs, api_key, agent_id)
+    except CallTokenError as error:
+        raise HTTPException(
+            status_code=503, detail="The demo line isn't answering. Try again in a minute."
+        ) from error
+
+    try:
+        started = await visitors.start_call(
+            database, visitor, address, "browser", conversation_id=call.conversation_id
+        )
+    except Exception as error:
+        logger.exception("Writing down a call failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    if not started:
+        raise no_calls
+
+    # The call is written down, so the pass goes out even if the count below fails.
+    try:
+        left = await visitors.calls_left(database, visitor, address)
+    except Exception:
+        logger.exception("Counting the calls left failed after a call started")
+        left = visitors.CallsLeft(yours=max(0, before.yours - 1), demo=max(0, before.demo - 1))
+    return TokenAnswer(
+        conversation_token=call.token,
+        conversation_id=call.conversation_id,
+        dynamic_variables=call_start_values(),
+        start_procedure_ids=START_PROCEDURES,
+        your_calls_left=left.yours,
+        demo_calls_left=left.demo,
+    )
+
+
+@app.get("/api/board")
+async def api_board(
+    request: Request, response: Response, env: Env, database: Db, limit: BoardLimit
+) -> BoardAnswer:
+    """The live board: this visitor's calls from the last day, with the jobs saved in them,
+    and the calls left. The page asks for it every 2 seconds.
+
+    401 without a working ticket, 429 after too many requests from one internet address
+    (a looser limit than the other routes), 503 when the database isn't answering.
+    """
+    response.headers["cache-control"] = "no-store"
+    _, address = _visitor_address(request, env)
+    await _slow_down(limit, f"board:{address}")
+    visitor = await _known_visitor(request, database)
+    try:
+        rows = await database.visitor_calls(visitor, board.BOARD_HOURS, board.MOST_CALLS)
+        left = await visitors.calls_left(database, visitor, address)
+    except Exception as error:
+        logger.exception("Reading the board failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    return BoardAnswer(
+        your_calls_left=left.yours, demo_calls_left=left.demo, calls=board.board(rows)
+    )
