@@ -1,4 +1,4 @@
-"""Prints a Bruno's Towing price, the same way the voice agent's get_quote works it out.
+"""Prints a BSV Towing price, the same way the voice agent's get_quote works it out.
 
 Anyone can run it after downloading the code. It needs no accounts, keys or internet:
 you give the miles yourself instead of asking Google.
@@ -50,7 +50,7 @@ def main(arguments: list[str] | None = None) -> None:
     off = discount(quote.total)
     width = max(len(line.label) for line in quote.lines) + 4
 
-    print("Bruno's Towing (a made-up company, made-up prices)")
+    print("BSV Towing (a made-up company, made-up prices)")
     if quote.miles:
         print(f"Trip: {options.miles:g} miles, billed as {quote.miles}")
     print()
@@ -67,7 +67,7 @@ def main(arguments: list[str] | None = None) -> None:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="uv run quote.py",
-        description="Prints a Bruno's Towing price. No accounts or internet needed.",
+        description="Prints a BSV Towing price. No accounts or internet needed.",
     )
     parser.add_argument("service", choices=SERVICES, help="what the caller needs")
     parser.add_argument("--miles", type=float, help="driving miles from pickup to drop-off")

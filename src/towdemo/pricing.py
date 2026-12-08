@@ -1,4 +1,4 @@
-"""Bruno's Towing's price list and the quote engine. Every price here is made up.
+"""BSV Towing's price list and the quote engine. Every price here is made up.
 
 Money is always a whole number of cents (an `int`), never a decimal: $185 is 18500.
 Decimals can't hold most cents exactly (0.1 + 0.2 is 0.30000000000000004 in Python),
@@ -33,7 +33,7 @@ METERS_PER_MILE_TIMES_1000 = 1_609_344
 
 @dataclass(frozen=True)
 class PriceList:
-    """Bruno's Towing's made-up prices, in cents."""
+    """BSV Towing's made-up prices, in cents."""
 
     hook_up: Cents = 95_00
     included_miles: int = 5

@@ -153,6 +153,249 @@ async def test_once_priced_the_same_yes_books_it(fake: SqliteD1, database: D1Dat
     assert row["price_cents"] == 16000
 
 
+# ---------------------------------------------------------------- a number the driver can call
+
+
+def browser_booking(**fields: Any) -> SaveDetailsRequest:
+    """A booking from a browser call: no number it's calling from, and none said yet."""
+    return booking(**{"caller_phone": "", "contact_phone": None, **fields})
+
+
+async def test_a_browser_call_with_no_number_is_not_booked_and_asks_for_one(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    answer = await save(database, browser_booking())
+    assert not answer.ok and answer.saved
+    assert answer.status == "quote" and answer.need == "phone"
+    assert "What's the best number to reach you?" in answer.message_for_agent
+    assert "never ask whether the number they're calling from" in answer.message_for_agent
+    assert "never tell them it's booked" in answer.message_for_agent
+    assert ALL_SET not in answer.message_for_agent
+    assert "in contact_phone" in answer.message_for_agent
+    # If they won't give one: any made-up number works on the demo line, and no promise to
+    # call back "at this number", there isn't one.
+    assert "This is a demo line, so a made-up number works too." in answer.message_for_agent
+    assert "The driver needs a number to call" in answer.message_for_agent
+    assert TAKE_CARE in answer.message_for_agent
+    assert "this number" not in answer.message_for_agent
+    [row] = rows(fake)
+    assert row["status"] == "quote"
+    assert row["price_cents"] == 16000  # the price stays with the job
+
+
+async def test_the_number_they_give_next_books_it(fake: SqliteD1, database: D1Database) -> None:
+    await priced(database)
+    await save(database, browser_booking())
+    answer = await save(database, browser_booking(contact_phone="310 555 0147"))
+    assert answer.status == "booked"
+    assert ALL_SET in answer.message_for_agent
+    [row] = rows(fake)
+    assert row["status"] == "booked"
+    assert saved_details(fake)["contact_phone_last4"] == "0147"
+
+
+async def test_a_number_given_in_an_earlier_save_counts(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await save(database, browser_booking(caller_intent="other", contact_phone="3105550147"))
+    await priced(database)
+    answer = await save(database, browser_booking())
+    assert answer.status == "booked"
+
+
+async def test_the_other_contacts_number_counts_too(database: D1Database) -> None:
+    # The agent put a typed number in contact2_phone in a test chat.
+    await priced(database)
+    answer = await save(database, browser_booking(contact2_phone="213-555-0199"))
+    assert answer.status == "booked"
+
+
+@pytest.mark.parametrize(
+    ("number", "digits"), [("555-0147", "7 digits"), ("0147", "4 digits"), ("7", "1 digit,")]
+)
+@pytest.mark.parametrize("field", ["contact_phone", "contact2_phone"])
+async def test_a_number_without_its_area_code_is_asked_for_again(
+    number: str, digits: str, field: str, fake: SqliteD1, database: D1Database
+) -> None:
+    # Visitors are told to use a made-up number, and many will say "555-0147".
+    await priced(database)
+    answer = await save(database, browser_booking(**{field: number}))
+    assert answer.need == "phone"
+    assert f"has only {digits}" in answer.message_for_agent
+    assert "Could I get the whole number again, with the area code?" in answer.message_for_agent
+    assert f"in {field}." in answer.message_for_agent
+    assert "best number to reach you" not in answer.message_for_agent
+    assert f"{field}_last4" not in saved_details(fake)
+
+
+@pytest.mark.parametrize("words", ["unknown", "the one I'm calling from"])
+async def test_words_instead_of_a_number_get_the_number_question(
+    words: str, database: D1Database
+) -> None:
+    await priced(database)
+    answer = await save(database, browser_booking(contact_phone=words))
+    assert answer.need == "phone"
+    assert "What's the best number to reach you?" in answer.message_for_agent
+
+
+async def test_a_number_said_without_its_area_code_on_a_phone_call_is_asked_again(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    # Never booked under the number they call from: they said they wanted another one.
+    await priced(database)
+    answer = await save(database, booking(contact_phone="555-0199", caller_phone="+13105550147"))
+    assert answer.need == "phone"
+    assert "Could I get the whole number again, with the area code?" in answer.message_for_agent
+    assert "calling from" not in answer.message_for_agent
+    assert "contact_phone_last4" not in saved_details(fake)
+    answer = await save(database, booking(contact_phone="2135550199", caller_phone="+13105550147"))
+    assert answer.status == "booked"
+    assert saved_details(fake)["contact_phone_last4"] == "0199"
+
+
+async def test_a_short_other_number_on_a_phone_call_is_asked_again(database: D1Database) -> None:
+    # The agent's steps put the number they call from in contact_phone and the other in
+    # contact2_phone: "No, use 555-0199" must not book under the number they call from.
+    await priced(database)
+    answer = await save(
+        database,
+        booking(
+            contact_phone="+13105550147", contact2_phone="555-0199", caller_phone="+13105550147"
+        ),
+    )
+    assert answer.need == "phone"
+    assert "in contact2_phone." in answer.message_for_agent
+
+
+async def test_a_short_number_after_the_booking_is_asked_for_again(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    await save(database, booking())
+    late = SaveDetailsRequest(
+        conversation_id=CALL, contact2_phone="555-0199", key_location="under the mat"
+    )
+    answer = await save(database, late)
+    assert answer.status == "booked"
+    assert "The rest is saved, but not the number." in answer.message_for_agent
+    assert 'caller_intent "other"' in answer.message_for_agent
+    assert SEE_YOU in answer.message_for_agent  # if they'd rather not
+    assert "Could I get the whole number again, with the area code?" in answer.message_for_agent
+    assert "in contact2_phone." in answer.message_for_agent
+    details = saved_details(fake)
+    assert details["key_location"] == "under the mat"
+    assert "contact2_phone_last4" not in details
+    assert rows(fake)[0]["status"] == "booked"
+
+
+async def test_a_corrected_number_right_after_the_booking_gets_no_second_close(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    # Fixing a short number takes only seconds, and the agent may send the whole booking
+    # again: that's a correction, not the booking's answer getting lost.
+    await priced(database)
+    await save(database, booking())
+    fake.connection.execute("UPDATE jobs SET updated_at = datetime('now', '-40 seconds')")
+    await save(database, SaveDetailsRequest(conversation_id=CALL, contact2_phone="555-0199"))
+    answer = await save(database, booking(contact2_phone="213-555-0199"))
+    assert ALL_SET not in answer.message_for_agent
+    assert "It's added to the booking." in answer.message_for_agent
+    assert saved_details(fake)["contact2_phone_last4"] == "0199"
+
+
+async def test_when_the_driver_calls_someone_else_it_needs_their_number(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    for_mom = {"for_someone_else": True, "driver_calls": "other", "contact2_name": "Mom"}
+    answer = await save(database, booking(**for_mom))
+    assert answer.need == "phone"
+    assert "best number to reach them?" in answer.message_for_agent
+    assert "in contact2_phone." in answer.message_for_agent
+    answer = await save(database, booking(**for_mom, contact2_phone="2135550199"))
+    assert answer.status == "booked"
+
+
+async def test_when_the_driver_calls_someone_else_only_their_number_must_be_whole(
+    database: D1Database,
+) -> None:
+    await priced(database)
+    for_mom = {"for_someone_else": True, "driver_calls": "other", "contact2_phone": "2135550199"}
+    # The caller's own number was cut short, but the driver calls mom, and hers is whole.
+    answer = await save(database, browser_booking(**for_mom, contact_phone="555-0147"))
+    assert answer.status == "booked"
+
+
+async def test_a_hidden_caller_id_is_not_a_number(database: D1Database) -> None:
+    # Twilio sends a hidden caller as digits that aren't a whole number.
+    await priced(database)
+    answer = await save(database, booking(contact_phone=None, caller_phone="+266696687"))
+    assert answer.need == "phone"
+    assert "What's the best number to reach you?" in answer.message_for_agent
+
+
+async def test_no_number_yet_waits_like_a_booking(database: D1Database) -> None:
+    # The agent said "One moment while I get this saved": the answer comes after that line.
+    await priced(database)
+    timing = Timing(booking_seconds=0.3, other_seconds=0, problem_seconds=0)
+    started = time.monotonic()
+    answer = await save_call_details(browser_booking(), database, timing)
+    assert answer.need == "phone"
+    assert time.monotonic() - started >= 0.3
+
+
+async def test_a_phone_call_with_no_number_said_books_with_the_number_it_comes_from(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    answer = await save(database, booking(contact_phone=None, caller_phone="+13105550147"))
+    assert answer.status == "booked"
+    assert saved_details(fake)["contact_phone_last4"] == "0147"
+
+
+async def test_a_second_job_uses_the_number_given_for_the_first(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    await priced(database, job=2, cents=6500)
+    await save(database, browser_booking(contact_phone="3105550147"))
+    second = browser_booking(job=2, reason="Jump Start", dropoff_address=None)
+    answer = await save(database, second)
+    assert answer.status == "booked"
+    assert [row["status"] for row in rows(fake)] == ["booked", "booked"]
+    # The second job's card has the number too, for its text message.
+    assert saved_details(fake, 2)["contact_phone_last4"] == "0147"
+
+
+async def test_a_third_job_uses_the_newest_number(fake: SqliteD1, database: D1Database) -> None:
+    for job, cents in ((1, 16000), (2, 6500), (3, 6500)):
+        await priced(database, job=job, cents=cents)
+    await save(database, browser_booking(contact_phone="3105550147"))
+    jump = {"reason": "Jump Start", "dropoff_address": None}
+    await save(database, browser_booking(job=2, contact_phone="2135550199", **jump))
+    await save(database, browser_booking(job=3, **jump))
+    assert saved_details(fake, 3)["contact_phone_last4"] == "0199"
+
+
+async def test_a_second_job_with_no_number_anywhere_asks_for_one(database: D1Database) -> None:
+    await priced(database, job=2, cents=6500)
+    answer = await save(database, browser_booking(job=2, reason="Jump Start", dropoff_address=None))
+    assert answer.need == "phone"
+
+
+async def test_the_other_persons_number_from_the_first_job_isnt_the_callers(
+    database: D1Database,
+) -> None:
+    # Job 1 was mom's car: her number is no way to reach the caller about job 2.
+    await priced(database)
+    await priced(database, job=2, cents=6500)
+    await save(database, browser_booking(driver_calls="other", contact2_phone="2135550199"))
+    second = browser_booking(job=2, reason="Jump Start", dropoff_address=None)
+    answer = await save(database, second)
+    assert answer.need == "phone"
+
+
 # ---------------------------------------------------------------- saved once, never twice
 
 
@@ -671,7 +914,9 @@ async def test_a_second_job_is_its_own_row_and_gets_a_short_close(
 
 async def test_someone_else_with_the_car_gets_take_care(database: D1Database) -> None:
     await priced(database)
-    answer = await save(database, booking(for_someone_else=True, driver_calls="other"))
+    someone_else = booking(for_someone_else=True, driver_calls="other", contact2_phone="2135550199")
+    answer = await save(database, someone_else)
+    assert answer.status == "booked"
     assert TAKE_CARE in answer.message_for_agent
     assert SEE_YOU not in answer.message_for_agent
 

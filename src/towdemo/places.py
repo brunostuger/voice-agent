@@ -9,7 +9,7 @@ In order:
    (budget.py), and a call with no id gets no lookups at all.
 3. Every lookup has its own deadline (`Timing.lookup_seconds`), so the tool always
    answers well before ElevenLabs gives up at 20 seconds.
-4. Check the area: Bruno's Towing picks up only in Los Angeles County.
+4. Check the area: BSV Towing picks up only in Los Angeles County.
    Drop-offs can be anywhere in California.
 5. Write the dispatcher's next words in `message_for_agent`, built from what
    Google found, so she never reads back a place no lookup gave her.
@@ -467,7 +467,7 @@ def classify(query: str, places: list[Place]) -> Lookup:
 
 
 def in_service_area(place: Place) -> bool:
-    """Bruno's Towing picks up in Los Angeles County. Google names the county in the address."""
+    """BSV Towing picks up in Los Angeles County. Google names the county in the address."""
     return place.county == SERVICE_AREA
 
 
@@ -735,7 +735,7 @@ def _outside_answer(place: Place) -> FindPlaceAnswer:
         # No coordinates: a place we don't serve must never reach get_quote.
         say_as=said,
         message_for_agent=(
-            "That place is outside Los Angeles County, the only area Bruno's Towing picks up "
+            "That place is outside Los Angeles County, the only area BSV Towing picks up "
             f"in. Check the spot first: \"I'm showing that at {said}, and that's outside the "
             'area we cover. Is that where the car is?" If yes: "We only cover Los Angeles '
             "County, so we can't get a truck out there. Anything else I can help you with?\" "
@@ -775,7 +775,7 @@ def _city_answer(role: str, place: Place) -> FindPlaceAnswer:
             vague="city",
             covered=False,
             message_for_agent=(
-                f"{city} is outside Los Angeles County, the only area Bruno's Towing picks up "
+                f"{city} is outside Los Angeles County, the only area BSV Towing picks up "
                 f"in. Say: \"Sorry, we only cover Los Angeles County, so we can't get a truck "
                 f'out to {city}. Anything else I can help you with?"'
             ),

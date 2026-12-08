@@ -11,9 +11,15 @@ What it does, in order:
 4. It books the job only when the caller said yes AND get_quote priced this very trip in
    this call (same service, same places). A yes without that is not booked: the agent is
    told to get the price first. The booked job keeps a copy of exactly what was priced.
+   A booking also needs a whole number the driver can call: one the caller said, one they
+   gave for an earlier job in this call, or the number a phone call comes from. When the
+   driver calls someone else, it needs that person's number. A browser call has no number
+   of its own, so the agent is told to ask for it, and a number said without its area
+   code is asked for again.
 5. Once booked, the trip and its price are frozen. Later saves can add a note for the
    driver, details that don't change the trip (a second phone number, where the keys
-   are), or ask the office to call back about a change.
+   are), or ask the office to call back about a change. A number said without its area
+   code is asked for again here too.
 6. It tells the agent its next words: the all-set close after a booking, the goodbye after
    anything else, and plain "it didn't save" words when something failed.
 
@@ -23,8 +29,9 @@ right after it was saved means the agent never got the first answer, so it gets 
 again; later, it only gets the goodbye.
 
 The caller's phone numbers are never saved whole: only their last 4 digits, enough for
-the on-screen text message. The insurance claim number is never saved. Map points outside
-the area are left out (they didn't come from find_place), like get_quote does.
+the on-screen text message, and only for a whole number (10 digits or more, area code
+included). The insurance claim number is never saved. Map points outside the area are
+left out (they didn't come from find_place), like get_quote does.
 """
 
 import asyncio
@@ -50,7 +57,7 @@ from towdemo.quotes import (
 
 logger = logging.getLogger(__name__)
 
-COMPANY = "Bruno's Towing"
+COMPANY = "BSV Towing"
 """Must match the agent's {{company_name}} value."""
 
 BOOKED, QUOTE, CALLBACK = "booked", "quote", "callback"
@@ -118,6 +125,9 @@ SAVE_TRIES = 3
 NEARBY_DEGREES = 0.002
 """How far apart (about 200 meters) a booked place may be from the priced one. find_place
 gives the same point every time, so anything farther is another place."""
+PHONE_DIGITS = 10
+"""A whole phone number, area code included (310 555 0147). Anything shorter isn't saved."""
+NUMBER_FIELDS = ("contact_phone_last4", "contact2_phone_last4")
 REPEAT_SECONDS = 12
 """The same booking sent again this soon after it was saved means the agent never got the
 first answer: speaking the close alone takes longer, before the caller even answers."""
@@ -187,6 +197,7 @@ async def _save(
     job = request.job or 1
     quote = await database.last_quote(request.conversation_id, job)
     sent = saved_fields(request)
+    earlier = await _earlier_number(database, request.conversation_id, job)
     for _ in range(SAVE_TRIES):
         before = await database.get_job(request.conversation_id, job)
         booked = before is not None and before.status == BOOKED
@@ -197,7 +208,7 @@ async def _save(
         if before is not None and booked:
             plan = _after_booking(request, before, sent, timing)
         else:
-            plan = _before_booking(request, before, sent, quote, timing)
+            plan = _before_booking(request, before, sent, quote, timing, earlier)
         if plan.details is None:
             return plan.answer, plan.wait
         if await database.save_job(
@@ -223,13 +234,21 @@ def _before_booking(
     sent: dict[str, Any],
     quote: SavedQuote | None,
     timing: Timing,
+    earlier: str | None = None,
 ) -> Plan:
+    """`earlier`: the last 4 digits of the number the caller gave for an earlier job in
+    this call, if any."""
     # change_asked only means something after a booking: then the office calls back.
     details = merge(before, {k: v for k, v in sent.items() if k != "change_asked"})
-    _fill_number(details, request)
+    _fill_number(details, request, earlier)
     priced = quote is not None and same_trip(details, json.loads(quote.details))
     price: PriceUpdate = "from_quote" if priced else "none"
     if request.caller_intent == "book" and priced:
+        no_number = _no_number_answer(request, details)
+        if no_number:
+            # The price and details are kept; it's booked once the number comes. The answer
+            # waits like a booking, for the agent's "One moment while I get this saved" line.
+            return Plan(no_number, timing.booking_seconds, details, QUOTE, price)
         answer = _booked_answer(request, details)
         return Plan(answer, timing.booking_seconds, details, BOOKED, price)
     status = QUOTE if priced else CALLBACK
@@ -267,10 +286,22 @@ def _after_booking(
         line = f"Got it. The office will call you right back about that change. {goodbye}"
         answer = _saved(BOOKED, f'It\'s noted for the office. Now say inside end_call: "{line}"')
         return Plan(answer, timing.other_seconds, details, BOOKED, "keep")
-    if asking_to_book and before.seconds_since_save < REPEAT_SECONDS:
+    short = _short_number(request)
+    if short:
+        field, count = short
+        answer = _saved(
+            BOOKED,
+            f"The rest is saved, but not the number. {_too_short(count)} Then use "
+            f'save_call_details again with caller_intent "other" and only that number, in '
+            f"{field}. If they'd rather not, say only the goodbye, inside end_call: "
+            f'"{goodbye}"',
+        )
+        return Plan(answer, timing.other_seconds, details, BOOKED, "keep")
+    new_number = any(sent.get(k) not in (None, old.get(k)) for k in NUMBER_FIELDS)
+    if asking_to_book and before.seconds_since_save < REPEAT_SECONDS and not new_number:
         # The booking again right away: the agent never got the first answer, so the
         # caller hasn't heard the close yet. Anything new that doesn't change the trip is
-        # still added.
+        # still added. A number the booking didn't have means it's a correction, not that.
         answer = _booked_answer(request, details)
         return Plan(answer, timing.booking_seconds, details, BOOKED, "keep")
     if details != old:
@@ -298,7 +329,7 @@ def saved_fields(request: SaveDetailsRequest) -> dict[str, Any]:
     sent = request.model_dump(exclude=NOT_SAVED_FIELDS, exclude_none=True)
     for name in ("contact_phone", "contact2_phone"):
         digits = sent.pop(name, "")
-        if len(digits) >= 4:
+        if len(digits) >= PHONE_DIGITS:
             sent[f"{name}_last4"] = digits[-4:]
     _keep_points_inside(sent, "pickup", LA_COUNTY_BOXES)
     _keep_points_inside(sent, "dropoff", CALIFORNIA_BOXES)
@@ -310,12 +341,51 @@ def saved_fields(request: SaveDetailsRequest) -> dict[str, Any]:
     return {name: value for name, value in sent.items() if value != ""}
 
 
-def _fill_number(details: dict[str, Any], request: SaveDetailsRequest) -> None:
-    """On a phone call the caller may only say "this number": the one they call from. It
-    fills the gap only when no number was said, and it never counts as something sent."""
-    calling_from = re.sub(r"\D", "", request.caller_phone)
-    if "contact_phone_last4" not in details and len(calling_from) >= 4:
-        details["contact_phone_last4"] = calling_from[-4:]
+def _fill_number(details: dict[str, Any], request: SaveDetailsRequest, earlier: str | None) -> None:
+    """When no number was said for this job, the caller's number from an earlier job in this
+    call fills the gap, or else, on a phone call, the number they call from (the caller may
+    only say "this number"). A filled number never counts as something sent, and a number
+    said without its area code is never replaced: the agent asks for it again."""
+    if "contact_phone_last4" in details or request.contact_phone:
+        return
+    if earlier:
+        details["contact_phone_last4"] = earlier
+    elif has_caller_number(request):
+        details["contact_phone_last4"] = re.sub(r"\D", "", request.caller_phone)[-4:]
+
+
+def has_caller_number(request: SaveDetailsRequest) -> bool:
+    """Whether this call comes with a whole number of its own (a phone call). A browser
+    call has none, and a hidden caller id isn't a whole number."""
+    return len(re.sub(r"\D", "", request.caller_phone)) >= PHONE_DIGITS
+
+
+def has_number(details: dict[str, Any]) -> bool:
+    """Whether the job has a number the driver can call: the caller's or the other contact's."""
+    return any(details.get(name) for name in NUMBER_FIELDS)
+
+
+def _short_number(request: SaveDetailsRequest) -> tuple[str, int] | None:
+    """A number sent in this save that isn't whole (no area code): its field and how many
+    digits it has. It isn't saved, so the agent must ask for it again."""
+    for field in ("contact_phone", "contact2_phone"):
+        digits: str = getattr(request, field)
+        if 0 < len(digits) < PHONE_DIGITS:
+            return field, len(digits)
+    return None
+
+
+async def _earlier_number(database: Database, conversation_id: str, job: int) -> str | None:
+    """A second job in the same call is for the same caller: the last 4 digits of the
+    caller's own number from the latest earlier job that has one (never the other
+    contact's)."""
+    for earlier in range(job - 1, 0, -1):  # the newest first
+        saved = await database.get_job(conversation_id, earlier)
+        if saved is not None:
+            last4 = json.loads(saved.details).get("contact_phone_last4")
+            if last4:
+                return str(last4)
+    return None
 
 
 def _keep_points_inside(fields: dict[str, Any], place: str, boxes: Boxes) -> None:
@@ -489,6 +559,62 @@ def _not_booked_answer(status: str, other_trip: bool) -> SaveDetailsAnswer:
             "price with get_quote, then use save_call_details again. If no price can be "
             "given, say: \"I've passed this to our team, and they'll call you right back "
             f'to finish setting it up." and then inside end_call: "{TALK_SOON}"'
+        ),
+    )
+
+
+def _no_number_answer(
+    request: SaveDetailsRequest, details: dict[str, Any]
+) -> SaveDetailsAnswer | None:
+    """The agent's next words when a yes to the price can't be booked for want of a number
+    the driver can call, or None when there is one."""
+    someone_else = details.get("driver_calls") == "other"
+    short = _short_number(request)
+    # When the driver calls someone else, only their number matters.
+    if short and not (someone_else and short[0] != "contact2_phone"):
+        field, count = short
+        return _need_number_answer(_too_short(count), field)
+    if someone_else:
+        if details.get("contact2_phone_last4"):
+            return None
+        ask = (
+            "There's no number for the person the driver should call. Ask: \"And what's the "
+            'best number to reach them?"'
+        )
+        return _need_number_answer(ask, "contact2_phone")
+    if has_number(details):
+        return None
+    # A phone call's own number would have filled the gap, so this call has none.
+    ask = (
+        "This call has no number of its own, so never ask whether the number they're calling "
+        'from is the best one. Ask: "What\'s the best number to reach you?"'
+    )
+    return _need_number_answer(ask, "contact_phone")
+
+
+def _too_short(digits: int) -> str:
+    said = "1 digit" if digits == 1 else f"{digits} digits"
+    return (
+        f"The number they gave has only {said}, so it wasn't saved: a whole number has 10, "
+        'area code included. Ask: "Could I get the whole number again, with the area code?"'
+    )
+
+
+def _need_number_answer(ask: str, field: str) -> SaveDetailsAnswer:
+    """Not booked yet: `ask` gets the number, and `field` is where it goes."""
+    return SaveDetailsAnswer(
+        ok=False,
+        saved=True,
+        status=QUOTE,
+        need="phone",
+        message_for_agent=(
+            "Not booked yet: it needs a whole phone number for the driver to call, so never "
+            f"tell them it's booked or that they're all set yet. {ask} Then use "
+            'save_call_details again with caller_intent "book" and the whole number, area '
+            f"code included, in {field}. If they'd rather not give a number, say: \"No "
+            'problem. This is a demo line, so a made-up number works too." If they still '
+            "won't, say: \"Okay. The driver needs a number to call, so I can't book it "
+            f'without one." and then inside end_call: "{TAKE_CARE}"'
         ),
     )
 

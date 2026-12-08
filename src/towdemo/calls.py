@@ -10,12 +10,13 @@ The agent only takes calls that bring a pass like this (its "authentication" set
 on), so knowing the agent's id isn't enough to call it and skip the limits.
 
 Every call starts with the same values (the agent's {{dynamic variables}}): the company,
-the dispatcher's name, the services, the time in Los Angeles, and so on. The server
-decides them and the page hands them to ElevenLabs, along with the agent's two booking
-procedures to start right away ("Quote and book" never starts by itself in the middle of
-a call). The page runs in the visitor's browser, so a visitor could change these values
-for their own call. Nothing on the server reads them back: prices, places and bookings
-are checked by the agent's tools on the server, whatever the agent was told.
+the dispatcher's name, the services, the time in Los Angeles, that a browser call has no
+caller number, and so on. The server decides them and the page hands them to ElevenLabs,
+along with the agent's two booking procedures to start right away ("Quote and book" never
+starts by itself in the middle of a call). The page runs in the visitor's browser, so a
+visitor could change these values for their own call. Nothing on the server reads them
+back: prices, places and bookings are checked by the agent's tools on the server, whatever
+the agent was told.
 """
 
 import asyncio
@@ -44,7 +45,7 @@ LONGEST_TOKEN = 4096
 """Anything longer isn't a pass we'd hand to a browser. A real one is about 1,000
 characters (measured in December 2026) and works for 15 minutes."""
 
-AGENT_NAME = "Bruno"
+AGENT_NAME = "Daniel"
 """The dispatcher's name on the demo line."""
 
 COLLECT_JOB_DETAILS = "agtprc_0001m8yje9yde5hbhx5424j8q1n1"
@@ -112,6 +113,16 @@ SERVICES = (
     "Private property tow: handled by a PERSON (a colleague calls back)"
 )
 
+NO_CALLER_NUMBER = (
+    "unknown: this is a browser call, so there's no number it's calling from. When you "
+    'need their number, ask "What\'s the best number to reach you?" and never whether the '
+    "number they're calling from is the best one."
+)
+"""What the agent hears for "the caller is calling from" on a browser call. Its booking
+steps ask "Is the number you're calling from the best one?" unless this says "unknown",
+and in a test call it asked that anyway, so the value says why and what to ask instead.
+save_call_details won't book without a number either way."""
+
 PRIVATE_PROPERTY = (
     "a PERSON at this company handles private property tows, but only once the caller has "
     "told you the car is actually on their property (pulled into their driveway, in their "
@@ -119,9 +130,9 @@ PRIVATE_PROPERTY = (
     "never hand it off (ask that first). Once they have: transfers are off on this line, so "
     "one short call-back line with no tool, then finish the call kindly (see Transfers). "
     "Pick one, and vary it: \"Gotcha, so it's on your property. My colleague will give you "
-    'a call back on this number to set that up." / "Okay, since it\'s on your property, '
-    "I'll have my colleague call you back on this number.\" / \"Got it, it's on your "
-    'property. My colleague will call you right back on this number to take care of it."'
+    "a call back to set that up.\" / \"Okay, since it's on your property, I'll have my "
+    'colleague call you back." / "Got it, it\'s on your property. My colleague will call '
+    'you right back to take care of it."'
 )
 
 SERVICE_AREA_ANSWER = (
@@ -147,8 +158,12 @@ TOWING_CAPACITY = (
 
 
 def call_start_values(now: datetime | None = None) -> dict[str, str]:
-    """The 24 values every demo call starts with. The agent's prompt reads them as
+    """The 24 values a browser call starts with. The agent's prompt reads them as
     {{name}}; a call that's missing one doesn't start.
+
+    They're a browser call's values: they say there's no number the call comes from, and
+    the private-property lines promise no call-back "on this number". A phone call needs
+    the caller's number and its own words in their place.
 
     The time is the real time in Los Angeles. The arrival time, fuel and storage match
     what get_quote says, so the agent and the prices never disagree.
@@ -159,7 +174,7 @@ def call_start_values(now: datetime | None = None) -> dict[str, str]:
         "active_bookings": "none",
         "agent_name": AGENT_NAME,
         "caller_phone": "",
-        "caller_phone_spoken": "unknown",
+        "caller_phone_spoken": NO_CALLER_NUMBER,
         "company_name": COMPANY,
         "discount_rule": "go straight to the discount (A).",
         "eta": ETA,

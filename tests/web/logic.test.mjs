@@ -275,14 +275,14 @@ test("a call only starts with a whole pass from the server", () => {
   const answer = {
     conversation_token: "abc.def.ghi",
     conversation_id: "conv_123",
-    dynamic_variables: { agent_name: "Bruno", caller_phone: "" },
+    dynamic_variables: { agent_name: "Daniel", caller_phone: "" },
     start_procedure_ids: ["agtprc_1", "agtprc_2"],
     your_calls_left: 1,
     demo_calls_left: 19,
   };
   assert.deepEqual(callPass(answer), {
     conversationToken: "abc.def.ghi",
-    dynamicVariables: { agent_name: "Bruno", caller_phone: "" },
+    dynamicVariables: { agent_name: "Daniel", caller_phone: "" },
     startProcedureIds: ["agtprc_1", "agtprc_2"],
   });
   assert.equal(callPass({ ...answer, conversation_token: "" }), null);
