@@ -4,7 +4,7 @@
 [project]
 name = "towdemo"
 version = "0.1.0"
-description = "Backend for the Bruno's Towing AI dispatcher demo, on Cloudflare Python Workers"
+description = "Backend for the BSV Towing AI dispatcher demo, on Cloudflare Python Workers"
 readme = "README.md"
 requires-python = ">=3.14"
 # Only these go up to Cloudflare with the Worker.

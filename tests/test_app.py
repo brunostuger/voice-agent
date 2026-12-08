@@ -41,7 +41,7 @@ REPORT = json.dumps(
         "data": {
             "agent_id": "agent_demo",
             "conversation_id": "conv_123",
-            "transcript": [{"role": "agent", "message": "Bruno's Towing, how can I help?"}],
+            "transcript": [{"role": "agent", "message": "BSV Towing, how can I help?"}],
         },
     }
 ).encode()
@@ -479,7 +479,7 @@ def test_a_visitor_gets_a_pass_for_one_call(visits: Visits) -> None:
     assert answer["conversation_token"] == f"token-for-{call}"
     assert answer["conversation_id"] == call
     assert set(answer["dynamic_variables"]) == set(call_start_values())
-    assert answer["dynamic_variables"]["agent_name"] == "Bruno"
+    assert answer["dynamic_variables"]["agent_name"] == "Daniel"
     assert answer["start_procedure_ids"] == START_PROCEDURES
     assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
     assert counted_calls(visits) == [call]

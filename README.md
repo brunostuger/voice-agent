@@ -1,4 +1,4 @@
-# Bruno's Towing: AI dispatcher demo
+# BSV Towing: AI dispatcher demo
 
 [![Checks](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml)
 
@@ -14,7 +14,7 @@ A live demo of my AI phone dispatcher, for a made-up towing company in Los Angel
 | `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). |
 | `POST /agent/quote` | The agent's price tool. Until it knows enough, it tells the agent the next question to ask ("Does it go into neutral, do you know?"). Then it measures the drive with Google Routes, works out the price from the made-up price list, and gives the agent the exact sentence to say ("So it's going to be $160."). |
 | `POST /agent/discount` | The one-time discount after the caller pushes back on the price. It takes 10% off the last price it gave in this call, rounded down to whole dollars, and only once per call. |
-| `POST /agent/save-details` | The booking tool, used after the caller's yes, phone and name. It saves the job and gives the agent its closing words ("Alright, you're all set..."). A job only counts as booked when the price tool gave it a price in this same call; if saving fails, the agent is told never to say it's booked. |
+| `POST /agent/save-details` | The booking tool, used after the caller's yes, phone and name. It saves the job and gives the agent its closing words ("Alright, you're all set..."). A job only counts as booked when the price tool gave it a price in this same call and there's a number the driver can call (a browser call has none, so the agent asks for it); if saving fails, the agent is told never to say it's booked. |
 | `POST /agent/hold` | The first half of a hold. When the caller asks for a moment ("hold on, let me find the address"), it tells the agent to wait in silence until the caller is back. |
 | `POST /api/session` | For the demo page: who the visitor is and how many calls they have left today. A new visitor first passes Cloudflare's robot check (Turnstile), then gets a ticket in a cookie. See "Limits for visitors" below. |
 | `POST /api/token` | For the demo page's "Talk to the dispatcher" button: a pass from ElevenLabs for one browser call (it runs out after 15 minutes), with the values the call starts with. The visitor needs a ticket, a fresh robot check and a call left. ElevenLabs' answer names the call, and the call is counted under that name before the pass goes out. |
@@ -28,7 +28,7 @@ Open [demo.brunostuger.com](https://demo.brunostuger.com), pick two places in Lo
 
 - **Plain files, no build step.** The page is HTML, CSS and JavaScript in `web/`, with [Preact](https://preactjs.com) and [htm](https://github.com/developit/htm) for the parts that move. Cloudflare serves the files as they are; everything else goes to the Python code.
 - **The microphone comes first.** The page asks for the microphone before it asks for a call, so a visitor who says no never uses up one of their 2 calls.
-- **A fresh robot check for every call.** Cloudflare Turnstile runs when a new visitor opens the page ("visit") and again at every call ("call"). Most people never see it.
+- **A fresh robot check for every call.** Cloudflare Turnstile runs when a new visitor opens the page ("visit") and again at every call ("call"). Often nobody sees it; sometimes Cloudflare asks for a click.
 - **The call goes straight from the browser to ElevenLabs** (WebRTC), with ElevenLabs' own browser library. The page only gets a pass for that one call from `/api/token`, never a key.
 - **The board is asked every 2 seconds** while a call is on and for 2 minutes after it ends, then not at all until the next call (`web/watcher.js`, tested with a fake clock). After "too many requests" it waits at least a minute, and after a failure it waits longer each time, up to 30 seconds.
 - **Strict security headers** (`web/_headers`): the page only runs scripts from itself, Cloudflare's robot check and Cloudflare's visitor counter, only talks to itself, ElevenLabs and that counter, can't be shown inside another site, and only it may use the microphone. Everything on a job card is shown as plain text, never as HTML.
@@ -79,7 +79,7 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 - **Places outside the area get no coordinates.** A pickup outside Los Angeles County never comes back from the place lookup with map coordinates, so the agent has nothing to price it with.
 - **Only looked-up places get a price.** The place lookup remembers every place it gives the agent, for that call only. The price tool prices a place only if the lookup gave it in this same call (and the pickup only if it's in Los Angeles County). A place from another call, or numbers the agent made up, get "look it up first".
 - **Google has a budget.** Google's daily quotas would stop the map for every visitor, so the tools count each Google request in the database before sending it. One call may send at most 10 place searches, 20 Geocoding requests (a corner takes 3 to 6) and 10 routes. All calls together stop a little before Google's own daily quotas. When a budget is used up, the agent says so plainly and ends the call, instead of retrying.
-- **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the numbers the caller gives (enough for the on-screen text message) and never an insurance claim number. Every free-text field is cut to 300 characters.
+- **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the whole numbers the caller gives (enough for the on-screen text message) and never an insurance claim number. Every free-text field is cut to 300 characters.
 - **Each call keeps its own prices and places.** Prices and looked-up places are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). A request without a real id, like "unknown", gets no Google lookup and no price, so a placeholder can't mix two calls or skip the budget.
 
 ## Limits for visitors

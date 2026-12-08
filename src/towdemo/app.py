@@ -55,7 +55,7 @@ from towdemo.turnstile import CALL, VISIT, RobotCheckDownError, passed_robot_che
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Bruno's Towing demo backend")
+app = FastAPI(title="BSV Towing demo backend")
 
 
 class WorkerEnv(Protocol):

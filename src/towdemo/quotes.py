@@ -1,7 +1,7 @@
 """get_quote and apply_discount: the dispatcher's two price tools.
 
 get_quote, in order:
-1. Turn away what Bruno's Towing doesn't do (RVs, trailers, off-road vehicles), pass
+1. Turn away what BSV Towing doesn't do (RVs, trailers, off-road vehicles), pass
    heavy work trucks and island jobs to a person, and make a tire change with no good
    spare a tow (we carry no spare tires).
 2. If something the price needs is missing, tell the dispatcher the one next thing to
@@ -61,7 +61,7 @@ ETA = "30 to 45 minutes"
 """How soon a driver gets there. Must match the agent's {{eta}} value."""
 
 YARD = Point(34.0013, -118.2148)
-"""Bruno's Towing's made-up yard, in the industrial area south of downtown LA."""
+"""BSV Towing's made-up yard, in the industrial area south of downtown LA."""
 YARD_NAME = "our yard in Vernon"
 
 FUEL_GALLONS = 2
@@ -80,9 +80,7 @@ FAVOR = (
     "still call around after this discount and another company matches our price, give "
     "us a call back before you go with them. Alright?"
 )
-CALL_BACK_GOODBYE = (
-    "No problem at all. If you need us, just call us back at this number. Have a good one."
-)
+CALL_BACK_GOODBYE = "No problem at all. If you need us, just give us a call back. Have a good one."
 IN_THEIR_LANGUAGE = " The quoted lines are English examples: say them in the caller's language."
 
 DEMO_ONLY_NEW_JOBS = (
@@ -246,7 +244,7 @@ VEHICLES_WE_DONT_TOW = {
 
 
 def refuse(request: GetQuoteRequest) -> GetQuoteAnswer | None:
-    """Bruno's Towing tows cars, SUVs, pickups, vans and motorcycles, nothing bigger."""
+    """BSV Towing tows cars, SUVs, pickups, vans and motorcycles, nothing bigger."""
     kind = request.vehicle_type.strip().lower()
     if kind in VEHICLES_WE_DONT_TOW:
         return GetQuoteAnswer(
@@ -437,7 +435,7 @@ def ask_one(question: Question) -> str:
 
 
 def no_spare(request: GetQuoteRequest) -> GetQuoteAnswer | None:
-    """Bruno's Towing carries no spare tires: without a good spare, a tire change is a tow."""
+    """BSV Towing carries no spare tires: without a good spare, a tire change is a tow."""
     if request.reason != "Tire Service" or request.has_usable_spare is not False:
         return None
     return GetQuoteAnswer(

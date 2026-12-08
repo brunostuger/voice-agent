@@ -149,12 +149,22 @@ def test_every_call_starts_with_all_24_values_as_text() -> None:
 
 def test_the_values_match_what_the_tools_say() -> None:
     values = call_start_values()
-    assert values["agent_name"] == "Bruno"
-    assert values["company_name"] == "Bruno's Towing"
+    assert values["agent_name"] == "Daniel"
+    assert values["company_name"] == "BSV Towing"
     assert values["eta"] == quotes.ETA
     assert values["fuel_gallons"] == str(quotes.FUEL_GALLONS)
     assert values["storage_per_day"] == "50"
     assert values["transfer_available"] == "no"
+
+
+def test_a_browser_call_says_plainly_that_it_has_no_caller_number() -> None:
+    values = call_start_values()
+    assert values["caller_phone"] == ""
+    # The booking steps check for "unknown" before asking about "the number you're calling from".
+    assert values["caller_phone_spoken"].startswith("unknown: this is a browser call")
+    assert "What's the best number to reach you?" in values["caller_phone_spoken"]
+    # And no call-back promise "on this number": there isn't one.
+    assert "this number" not in values["private_property"]
 
 
 @pytest.mark.parametrize(

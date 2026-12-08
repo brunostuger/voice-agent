@@ -298,7 +298,7 @@ async def test_an_i_dont_know_is_an_answer_and_is_never_asked_again(
 
 
 async def test_no_good_spare_turns_a_tire_change_into_a_tow_with_no_price() -> None:
-    # Bruno's Towing carries no spare tires, so a $75 tire change can't happen.
+    # BSV Towing carries no spare tires, so a $75 tire change can't happen.
     request = tow(reason="Tire Service", has_usable_spare=False)
     answer = await Desk().quote(request)
     assert answer.price is None
