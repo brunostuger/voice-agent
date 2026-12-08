@@ -18,6 +18,7 @@
 
 import { html, render, useEffect, useRef, useState } from "./vendor/preact-htm.js";
 import { AREAS } from "./places.js";
+import { RobotCheck } from "./robot.js";
 import { BoardWatcher } from "./watcher.js";
 import {
   CALLS_PER_VISITOR,
@@ -123,67 +124,14 @@ function loadScript(src) {
   return scripts.get(src);
 }
 
-/**
- * One robot check (a Turnstile widget) for one action: "visit" or "call". Each token
- * works once, so every `token()` runs the check again. Most people never see it; it only
- * shows itself in `box` when Cloudflare wants a click.
- */
-class RobotCheck {
-  constructor(action) {
-    this.action = action;
-    this.widget = null;
-    this.waiting = null;
-  }
-
-  async token(box) {
-    await loadScript(TURNSTILE_SCRIPT);
-    const turnstile = window.turnstile;
-    if (!turnstile) throw new Error("Turnstile didn't start");
-    this.settle(null, new Error("A newer check started"));
-    if (typeof this.widget !== "string") {
-      this.widget = null;
-      const widget = turnstile.render(box, {
-        sitekey: TURNSTILE_SITE_KEY,
-        action: this.action,
-        execution: "execute",
-        appearance: "interaction-only",
-        retry: "never",
-        "refresh-expired": "never",
-        "refresh-timeout": "never",
-        callback: (token) => this.settle(token, null),
-        "error-callback": (code) => {
-          this.settle(null, new Error(`Turnstile error ${code}`));
-          return true;
-        },
-        "timeout-callback": () => this.settle(null, new Error("Turnstile timed out")),
-      });
-      if (typeof widget !== "string") throw new Error("Turnstile didn't show the check");
-      this.widget = widget;
-    } else {
-      turnstile.reset(this.widget);
-    }
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => this.settle(null, new Error("Turnstile took too long")),
-        ROBOT_CHECK_MS,
-      );
-      this.waiting = { resolve, reject, timer };
-      turnstile.execute(this.widget);
-    });
-  }
-
-  settle(token, error) {
-    const waiting = this.waiting;
-    this.waiting = null;
-    if (!waiting) return;
-    clearTimeout(waiting.timer);
-    if (error) waiting.reject(error);
-    else waiting.resolve(token);
-  }
-}
-
-const visitCheck = new RobotCheck("visit");
-const callCheck = new RobotCheck("call");
+const robotOptions = {
+  siteKey: TURNSTILE_SITE_KEY,
+  load: () => loadScript(TURNSTILE_SCRIPT),
+  turnstile: () => window.turnstile,
+  timeoutMs: ROBOT_CHECK_MS,
+};
+const visitCheck = new RobotCheck("visit", robotOptions);
+const callCheck = new RobotCheck("call", robotOptions);
 
 // ---------------------------------------------------------------- the page
 
@@ -291,7 +239,8 @@ function CallPanel(props) {
       <${RobotBox} boxRef=${callBox} />
       <p class="small">
         Your browser will ask to use the microphone. Calls are recorded, so use a made-up name
-        and phone number. A call ends after 5 minutes.
+        and a made-up phone number with its area code, like (310) 555-0147. A call ends after
+        5 minutes.
       </p>
     </section>
   `;

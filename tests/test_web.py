@@ -43,7 +43,7 @@ def test_every_route_the_page_calls_exists() -> None:
 
 
 def test_the_page_reads_only_fields_the_server_sends() -> None:
-    logic = read("logic.js") + read("app.js") + read("watcher.js")
+    logic = read("logic.js") + read("app.js") + read("watcher.js") + read("robot.js")
     answers = {
         *SessionAnswer.model_fields,
         *TokenAnswer.model_fields,
@@ -75,8 +75,9 @@ def test_the_page_shows_the_servers_own_limits() -> None:
 
 def test_the_page_sends_the_robot_check_with_the_right_action() -> None:
     app_js = read("app.js")
-    assert 'new RobotCheck("visit")' in app_js
-    assert 'new RobotCheck("call")' in app_js
+    assert 'new RobotCheck("visit", robotOptions)' in app_js
+    assert 'new RobotCheck("call", robotOptions)' in app_js
+    assert "action: this.action" in read("robot.js")
     assert '"/api/session", { turnstile_token: token }' in app_js
     assert '"/api/token", { turnstile_token: token }' in app_js
 
@@ -162,7 +163,7 @@ def test_the_security_headers_are_strict() -> None:
 
 
 def test_the_page_never_puts_text_in_as_html() -> None:
-    for name in ("app.js", "logic.js", "places.js", "watcher.js"):
+    for name in ("app.js", "logic.js", "places.js", "robot.js", "watcher.js"):
         text = read(name)
         risky_words = (
             "innerHTML",
