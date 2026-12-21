@@ -121,6 +121,19 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .robot-box:empty { display: none; }
 .robot-box { margin-top: .75rem; }
 
+/* Phone code */
+.phone { margin-top: .6rem; display: grid; gap: .6rem; }
+.button.wide { width: 100%; justify-self: stretch; }
+.button.small-button { min-height: 2.5rem; padding: .45rem 1rem; font-size: .9375rem; }
+.code-box {
+  display: grid; gap: .5rem; padding: 1rem; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line-2);
+}
+.code-title { font: 500 .75rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.number { font-weight: 500; white-space: nowrap; }
+.code { font: 500 2.25rem/1.1 var(--mono); letter-spacing: .08em; color: var(--green); }
+.code-small { color: var(--muted); font-size: .875rem; }
+
 .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--green); flex: none; }
 .dot.speaking { background: #60a5fa; }
 @media (prefers-reduced-motion: no-preference) {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { AFTER_CALL_MS, FAST_POLL_MS } from "../../web/logic.js";
+import { AFTER_CALL_MS, AFTER_CODE_MS, FAST_POLL_MS } from "../../web/logic.js";
 import { BoardWatcher } from "../../web/watcher.js";
 
 /** A fake clock and timers: time only moves when the test says so. */
@@ -220,6 +220,40 @@ test("a 401 from a request sent before the visit reopened is ignored", async () 
   assert.equal(lost, 0, "the old ticket's 401 doesn't close the new visit");
   await time.step();
   assert.equal(answers, 2, "and the asking goes on");
+});
+
+test("while a phone code works, every 2 seconds, until a minute after it runs out", async () => {
+  const { time, asked, watcher } = setUp();
+  watcher.start();
+  watcher.codeShown(600_000);
+  await runUntil(time, 60 * 60_000);
+  assert.ok(asked.length >= 300, `${asked.length} asks`);
+  assert.ok(asked.every((at, i) => i === 0 || at - asked[i - 1] === FAST_POLL_MS));
+  const last = asked.at(-1);
+  assert.ok(last <= 600_000 + AFTER_CODE_MS && last > 600_000 + AFTER_CODE_MS - 2 * FAST_POLL_MS, `last at ${last}`);
+});
+
+test("a phone call that came in is watched for about 8 minutes, then nothing", async () => {
+  const { time, asked, watcher } = setUp();
+  watcher.start();
+  watcher.codeShown(600_000);
+  await runUntil(time, 100_000);
+  watcher.phoneCallCameIn();
+  await runUntil(time, 60 * 60_000);
+  const last = asked.at(-1);
+  // The phone call's end is never heard: 5 minutes, a minute's margin and 2 minutes after.
+  assert.ok(last > 100_000 + 7 * 60_000 && last <= 100_000 + 8 * 60_000, `last at ${last}`);
+});
+
+test("a browser call that ends doesn't cut the phone code's watching short", async () => {
+  const { time, asked, watcher } = setUp();
+  watcher.start();
+  watcher.codeShown(600_000);
+  watcher.callStarted();
+  await runUntil(time, 30_000);
+  watcher.callEnded();
+  await runUntil(time, 60 * 60_000);
+  assert.ok(asked.at(-1) > 600_000, `last at ${asked.at(-1)}`);
 });
 
 test("never two requests at once", async () => {

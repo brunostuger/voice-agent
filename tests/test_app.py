@@ -638,6 +638,7 @@ def test_the_board_shows_the_visitors_own_call_and_its_job(visits: Visits) -> No
     answer = board(visits).json()
     assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
     assert [found["conversation_id"] for found in answer["calls"]] == [call]
+    assert answer["calls"][0]["way"] == "browser"
     (job,) = answer["calls"][0]["jobs"]
     assert (job["service"], job["pickup"], job["you_pay_cents"]) == ("Tow", "Dodger Stadium", 14400)
 
@@ -863,6 +864,8 @@ def test_a_phone_call_with_the_pages_code_shows_up_on_that_visitors_board(
     assert [call["conversation_id"] for call in answer["calls"]] == [
         "conv_phone00000000000000000000001"
     ]
+    # The board says it's a phone call: that's how the page sees its code was used.
+    assert answer["calls"][0]["way"] == "phone"
     # The page's next code is a new one: the first worked once.
     assert get_code(visits).json()["code"] != code
 

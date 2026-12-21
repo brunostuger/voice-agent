@@ -4,6 +4,9 @@
 //   and nothing again after the ticket stops working (the page opens a new visit first).
 // - Every 2 seconds while a call is on (callStarted), then for 2 minutes after it ends
 //   (callEnded), then not at all until the next call.
+// - Every 2 seconds while a phone code is shown, until a minute after it runs out
+//   (codeShown), so the phone call shows up on the board as soon as it comes in. A phone
+//   call that came in is watched like a call that never says when it ends (phoneCallCameIn).
 // - Once whenever the visitor comes back to the tab (checkNow).
 // - Never two requests at once, at least a minute's pause after "too many requests", and a
 //   longer wait after each failure (see nextPoll in logic.js).
@@ -11,7 +14,7 @@
 // The network, the clock, the timers and "is the tab hidden" come in from outside, so
 // tests/web/ can run it with fakes.
 
-import { AFTER_CALL_MS, LONGEST_CALL_SECONDS, nextPoll } from "./logic.js";
+import { AFTER_CALL_MS, AFTER_CODE_MS, LONGEST_CALL_SECONDS, nextPoll } from "./logic.js";
 
 /** How long the page keeps asking after a call starts, in case it never hears the end. */
 const LONGEST_WATCH_MS = (LONGEST_CALL_SECONDS + 60) * 1000 + AFTER_CALL_MS;
@@ -25,13 +28,22 @@ export class BoardWatcher {
     this.timers = timers;
     this.isHidden = isHidden;
     this.open = false;
-    this.fastUntil = 0;
+    // Asking every 2 seconds runs until the later of these two: one for a browser call, one
+    // for a phone code and its call. Kept apart, so a browser call that ends can't cut the
+    // phone's watching short.
+    this.callUntil = 0;
+    this.phoneUntil = 0;
     this.notBefore = 0;
     this.failures = 0;
     this.timer = null;
     this.busy = false;
     this.again = false;
     this.visit = 0;
+  }
+
+  /** Until when the board is asked for every 2 seconds. */
+  get fastUntil() {
+    return Math.max(this.callUntil, this.phoneUntil);
   }
 
   /** The visit is open (and its board already fetched): the board may be asked for again.
@@ -44,13 +56,27 @@ export class BoardWatcher {
 
   /** A call is starting: ask every 2 seconds until it ends (at most 8 minutes). */
   callStarted() {
-    this.fastUntil = this.now() + LONGEST_WATCH_MS;
+    this.callUntil = this.now() + LONGEST_WATCH_MS;
     this.checkNow();
   }
 
   /** The call ended (or never started): keep asking every 2 seconds for 2 more minutes. */
   callEnded() {
-    this.fastUntil = this.now() + AFTER_CALL_MS;
+    this.callUntil = this.now() + AFTER_CALL_MS;
+    this.checkNow();
+  }
+
+  /** A phone code is on the page until `expiresAt` (on this clock): ask every 2 seconds
+   * until a minute after that, in case the code was typed at the last moment. */
+  codeShown(expiresAt) {
+    this.phoneUntil = expiresAt + AFTER_CODE_MS;
+    this.checkNow();
+  }
+
+  /** The board shows the phone call that used the code. The page never hears when a phone
+   * call ends, so it's watched like a call that started now and never says it ended. */
+  phoneCallCameIn() {
+    this.phoneUntil = this.now() + LONGEST_WATCH_MS;
     this.checkNow();
   }
 

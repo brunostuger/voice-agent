@@ -36,6 +36,7 @@ def row(**fields: Any) -> BoardRow:
     found: dict[str, Any] = {
         "conversation_id": CALL,
         "started_at": "2026-12-07 23:31:00",
+        "way": "browser",
         "job": 1,
         "status": "booked",
         "details": "{}",
@@ -169,6 +170,7 @@ def test_calls_are_grouped_newest_first_with_their_jobs_in_order() -> None:
     calls = board(rows)
     assert [call.conversation_id for call in calls] == [newer, CALL]
     assert calls[0].started_at == "2026-12-08T01:00:00Z"
+    assert [call.way for call in calls] == ["browser", "browser"]
     assert calls[0].jobs == []
     assert [(job.job, job.status) for job in calls[1].jobs] == [(1, "booked"), (2, "quote")]
 
@@ -176,12 +178,18 @@ def test_calls_are_grouped_newest_first_with_their_jobs_in_order() -> None:
 # Which calls the board reads (the real SQL, on SQLite)
 
 
-def add_call(sqlite: SqliteD1, visitor: str, conversation_id: str | None, hours_ago: int) -> None:
+def add_call(
+    sqlite: SqliteD1,
+    visitor: str,
+    conversation_id: str | None,
+    hours_ago: int,
+    way: str = "browser",
+) -> None:
     sqlite.connection.execute(
         "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, way, day, month,"
-        " started_at) VALUES (?, ?, 'address', 'browser', '2026-12-07', '2026-12',"
+        " started_at) VALUES (?, ?, 'address', ?, '2026-12-07', '2026-12',"
         " datetime('now', ?))",
-        (conversation_id, visitor, f"-{hours_ago} hours"),
+        (conversation_id, visitor, way, f"-{hours_ago} hours"),
     )
 
 
@@ -200,7 +208,7 @@ def test_the_board_reads_only_this_visitors_recent_calls() -> None:
     add_call(sqlite, "me", "conv_mine0000000000000000000002", hours_ago=2)
     add_call(sqlite, "me", None, hours_ago=1)  # no id from ElevenLabs: never on the board
     add_call(sqlite, "someone else", "conv_them0000000000000000000001", hours_ago=1)
-    add_call(sqlite, "me", "conv_mine0000000000000000000003", hours_ago=0)
+    add_call(sqlite, "me", "conv_mine0000000000000000000003", hours_ago=0, way="phone")
     add_job(sqlite, "conv_mine0000000000000000000002", 2)
     add_job(sqlite, "conv_mine0000000000000000000002", 1)
     add_job(sqlite, "conv_them0000000000000000000001", 1)
@@ -213,6 +221,9 @@ def test_the_board_reads_only_this_visitors_recent_calls() -> None:
     ]
     assert rows[1].price_cents == 160_00
     assert rows[0].status is None
+    # Each row says how its call came in, so the page can tell a phone call from a browser call.
+    assert [found.way for found in rows] == ["phone", "browser", "browser"]
+    assert [call.way for call in board(rows)] == ["phone", "browser"]
 
     # The limit counts calls, not rows: the second call keeps both its jobs.
     two = asyncio.run(database.visitor_calls("me", 24, 2))

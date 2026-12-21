@@ -61,6 +61,10 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="BSV Towing demo backend")
 
+TOO_MANY_CODES = "Too many phone codes from your internet address. Try again in 10 minutes."
+"""What /api/code says when one address holds too many working codes. The page shows these
+exact words (web/logic.js has the same line)."""
+
 
 class WorkerEnv(Protocol):
     """What Cloudflare hands the Worker on every request: its secrets and services."""
@@ -474,7 +478,7 @@ async def api_code(
     except visitors.TooManyCodesError as error:
         raise HTTPException(
             status_code=429,
-            detail="Too many phone codes from your internet address. Try again in 10 minutes.",
+            detail=TOO_MANY_CODES,
             headers={"retry-after": str(visitors.CODE_MINUTES * 60)},
         ) from error
     except Exception as error:

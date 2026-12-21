@@ -11,6 +11,10 @@
 //    starts with and the agent's two booking procedures, all decided by the server.
 // 4. While the call is on, and for 2 minutes after, the page asks for the board every
 //    2 seconds (watcher.js), so the job card pops up a few seconds after the agent saves it.
+// 5. "Call from your phone instead" runs the same "call" robot check, then /api/code hands
+//    back a 4-digit code and the demo's number. The page keeps asking for the board while
+//    the code works. A new phone call on the board means the code was used: the page says
+//    so and keeps asking while that call can still be on.
 //
 // The page never holds a key: the robot check's site key is public, and the call's pass
 // only works for one call. Everything on a job card came from a caller or from Google,
@@ -24,9 +28,11 @@ import {
   CALLS_PER_VISITOR,
   DEMO_CALLS_PER_DAY,
   LONGEST_CALL_SECONDS,
+  callHeading,
   callPass,
   callTime,
   callsLeftFrom,
+  codeUsed,
   callsLeftLines,
   canCall,
   clock,
@@ -37,6 +43,8 @@ import {
   jobKey,
   microphoneProblem,
   noCallsReason,
+  phoneCallIds,
+  phoneCode,
   pickPair,
   problemText,
   retryAfter,
@@ -66,6 +74,9 @@ const ROBOT_PROBLEM =
   "The robot check didn't finish. If an ad blocker is on, allow challenges.cloudflare.com, then try again.";
 const NOT_LOADED = "The call didn't load. Reload the page and try again. No call was used.";
 const VISIT_RENEWED = "Your visit ran out, so the page opened a new one. Press Talk again.";
+const VISIT_RENEWED_CODE = "Your visit ran out, so the page opened a new one. Ask for a code again.";
+/** How long a phone call that came in counts as still on: the longest call, plus a minute. */
+const PHONE_CALL_MS = (LONGEST_CALL_SECONDS + 60) * 1000;
 const NO_COOKIE =
   "Your browser didn't keep the demo's cookie, so it can't count your calls. Allow cookies for demo.brunostuger.com, then reload.";
 
@@ -149,7 +160,10 @@ function HowTo({ pair, onSuggest }) {
           Pick two places in Los Angeles County: where your car broke down and where it should
           go. A street address, a corner like Sunset and Vine, or a business name all work.
         </li>
-        <li>Press <strong>Talk to the dispatcher</strong> and say what happened, with both places and your car.</li>
+        <li>
+          Press <strong>Talk to the dispatcher</strong>, or call from your phone, and say what
+          happened, with both places and your car.
+        </li>
         <li>Hear the price and say yes. Your job card shows up below a few seconds later.</li>
       </ol>
       <div class="pair">
@@ -176,7 +190,7 @@ const WAITING_WORDS = {
 
 function CallPanel(props) {
   const { visit, left, call, mode, seconds, busyHint, onTalk, onHangUp, onRetryVisit } = props;
-  const { callBox, talkButton, hangUpButton, noCallsText } = props;
+  const { callBox, talkButton, hangUpButton, noCallsText, codeBusy } = props;
   const lines = left ? callsLeftLines(left) : null;
   const reason = noCallsReason(left);
   const waiting = WAITING_WORDS[call.phase];
@@ -204,7 +218,7 @@ function CallPanel(props) {
     `;
   } else {
     action = html`
-      <button type="button" class="button talk" ref=${talkButton} onClick=${onTalk} disabled=${!idle}>
+      <button type="button" class="button talk" ref=${talkButton} onClick=${onTalk} disabled=${!idle || codeBusy}>
         <span class="mic" aria-hidden="true"></span>Talk to the dispatcher
       </button>
     `;
@@ -220,6 +234,7 @@ function CallPanel(props) {
         visitor and ${DEMO_CALLS_PER_DAY} in total each day. The daily limits reset at midnight LA time.
       </p>
       <div class="action">${action}</div>
+      ${props.phone}
       <div class="live">
         <div class="said" aria-live="polite">
           ${waiting && html`<p class="status">${waiting}</p>`}
@@ -238,11 +253,82 @@ function CallPanel(props) {
       </div>
       <${RobotBox} boxRef=${callBox} />
       <p class="small">
-        Your browser will ask to use the microphone. Calls are recorded, so use a made-up name
-        and a made-up phone number with its area code, like (310) 555-0147. A call ends after
-        5 minutes.
+        Talk asks to use your microphone. Calls are recorded, so use a made-up name, and when
+        the dispatcher asks for your number, a made-up one with its area code, like
+        (310) 555-0147. A call ends after 5 minutes.
       </p>
     </section>
+  `;
+}
+
+const CODE_WAITING = { robot: "Checking that you're a person…", asking: "Getting your code…" };
+
+/** Calling the demo number instead: the button, then the code, then what happened to it. */
+function PhonePanel(props) {
+  const { code, left, call, visit, onGetCode, codeBox, phoneButton } = props;
+  if (visit.state !== "ready") return null;
+  const idle = call.phase === "idle";
+  const can = canCall(left);
+  const waiting = CODE_WAITING[code.phase];
+  const shown = code.code;
+
+  let content = null;
+  if (code.phase === "used" && shown) {
+    content = html`
+      <div class="code-box" tabindex="-1" ref=${codeBox}>
+        <p class="code-title">Call from your phone</p>
+        <p>
+          We got your call with code ${shown.spoken}. Your job card shows up below a few seconds
+          after the dispatcher saves it.
+        </p>
+        ${can &&
+        html`<button type="button" class="button ghost" ref=${phoneButton} onClick=${onGetCode} disabled=${!idle}>
+          Get a code for another call
+        </button>`}
+      </div>
+    `;
+  } else if (code.phase === "shown" && shown && can) {
+    content = code.expired
+      ? html`
+          <div class="code-box" tabindex="-1" ref=${codeBox}>
+            <p class="code-title">Call from your phone</p>
+            <p>Your code ran out at ${callTime(shown.expiresAt)}.</p>
+            <button type="button" class="button ghost" ref=${phoneButton} onClick=${onGetCode} disabled=${!idle}>
+              Get a new code
+            </button>
+          </div>
+        `
+      : html`
+          <div class="code-box" tabindex="-1" ref=${codeBox}>
+            <p class="code-title">Call from your phone</p>
+            <p>Call <a class="number" href=${shown.tel}>${shown.number}</a> and type this code when asked:</p>
+            <p class="code">${shown.spoken}</p>
+            <p class="code-small">
+              It works once, until ${callTime(shown.expiresAt)}. Don't hide your caller ID: the
+              demo counts calls by phone number too.
+            </p>
+            <button type="button" class="button ghost small-button" ref=${phoneButton} onClick=${onGetCode} disabled=${!idle}>
+              Get a new code
+            </button>
+          </div>
+        `;
+  } else if (!waiting && idle && can) {
+    content = html`
+      <button type="button" class="button ghost wide" ref=${phoneButton} onClick=${onGetCode}>
+        Call from your phone instead
+      </button>
+    `;
+  }
+
+  return html`
+    <div class="phone">
+      ${content}
+      <div class="said" aria-live="polite">
+        ${waiting && html`<p class="status">${waiting}</p>`}
+        ${code.note && html`<p class="note">${code.note}</p>`}
+        ${code.said && html`<p class="sr-only">${code.said}</p>`}
+      </div>
+    </div>
   `;
 }
 
@@ -281,7 +367,7 @@ function Board({ calls, fresh, live }) {
       ${calls.map(
         (call, index) => html`
           <div class="call-group" key=${call.conversation_id}>
-            <h3>Call at ${callTime(call.started_at)}</h3>
+            <h3>${callHeading(call)}</h3>
             ${(call.jobs ?? []).length === 0 &&
             html`<p class="empty">${live && index === 0 ? "No job saved in this call yet." : "No job saved in this call."}</p>`}
             ${(call.jobs ?? []).map((job) => {
@@ -306,6 +392,10 @@ function App() {
   const [mode, setMode] = useState("listening");
   const [seconds, setSeconds] = useState(0);
   const [busyHint, setBusyHint] = useState(false);
+  // The phone code: phase none, robot, asking, shown or used; `code` from phoneCode();
+  // `expired` once a shown code runs out; `note` a problem; `said` words for screen readers.
+  const [code, setCode] = useState({ phase: "none", code: null, expired: false, note: "", said: "" });
+  const [phoneCall, setPhoneCall] = useState({ live: false, at: 0 });
 
   const visitBox = useRef(null);
   const callBox = useRef(null);
@@ -321,6 +411,12 @@ function App() {
   const hangUpButton = useRef(null);
   const noCallsText = useRef(null);
   const lastPhase = useRef("idle");
+  const codeBox = useRef(null);
+  const phoneButton = useRef(null);
+  const lastCodePhase = useRef("none");
+  /** The phone calls on the newest board, and those on it when the shown code was handed out. */
+  const phoneSeen = useRef(new Set());
+  const codeBefore = useRef(null);
 
   /** A new board from the server: the calls left, the calls, and which jobs are new. */
   function showBoard(answer) {
@@ -339,6 +435,18 @@ function App() {
       }
     }
     seen.current = statuses;
+    phoneSeen.current = phoneCallIds(answer.calls);
+    if (codeBefore.current && codeUsed(answer.calls, codeBefore.current)) {
+      // A phone call that wasn't there when the code was handed out: the code was used.
+      codeBefore.current = null;
+      setCode((last) =>
+        last.phase === "shown"
+          ? { ...last, phase: "used", note: "", said: "We got your phone call. Your job card shows up below." }
+          : last,
+      );
+      setPhoneCall({ live: true, at: Date.now() });
+      watcher.current.phoneCallCameIn();
+    }
     setCalls(answer.calls);
     if (fresher.length > 0) {
       setFresh(new Set(fresher.map((item) => item.key)));
@@ -449,8 +557,43 @@ function App() {
     return () => clearTimeout(timer);
   }, [call.phase]);
 
+  // A shown code runs out on the page when it runs out on the server.
+  useEffect(() => {
+    const shown = code.code;
+    if (code.phase !== "shown" || code.expired || !shown) return undefined;
+    const timer = setTimeout(() => {
+      setCode((last) =>
+        last.phase === "shown" && last.code === shown
+          ? { ...last, expired: true, said: "Your phone code ran out." }
+          : last,
+      );
+    }, Math.max(0, shown.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [code]);
+
+  // A phone call that came in counts as on (for the board's words) until it must be over.
+  useEffect(() => {
+    if (!phoneCall.live) return undefined;
+    const at = phoneCall.at;
+    const timer = setTimeout(() => {
+      setPhoneCall((last) => (last.at === at ? { live: false, at } : last));
+    }, PHONE_CALL_MS);
+    return () => clearTimeout(timer);
+  }, [phoneCall]);
+
+  // Keyboard and screen reader users keep their place when the phone button becomes the code.
+  useEffect(() => {
+    const before = lastCodePhase.current;
+    lastCodePhase.current = code.phase;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (!lost || before === code.phase) return;
+    if (code.phase === "shown") codeBox.current?.focus();
+    else if (code.phase === "none") phoneButton.current?.focus();
+  }, [code.phase]);
+
   async function startCall() {
     if (starting.current || call.phase !== "idle" || !canCall(left)) return;
+    if (code.phase === "robot" || code.phase === "asking") return;
     if (Date.now() - endedAt.current < AFTER_HANG_UP_MS) return;
     starting.current = true;
     try {
@@ -563,6 +706,56 @@ function App() {
     }
   }
 
+  async function getCode() {
+    if (starting.current || call.phase !== "idle" || !canCall(left)) return;
+    starting.current = true;
+    try {
+      await askForCode();
+    } finally {
+      starting.current = false;
+    }
+  }
+
+  async function askForCode() {
+    // On a problem, what was there before comes back (a code that still works stays).
+    const before = { ...code, note: "", said: "" };
+    setCode({ ...before, phase: "robot" });
+
+    // 1. A fresh robot check, made for starting a call: a code starts one.
+    let token;
+    try {
+      token = await callCheck.token(callBox.current);
+    } catch {
+      setCode({ ...before, note: ROBOT_PROBLEM });
+      return;
+    }
+
+    // 2. The code. The server hands back the visitor's code that still works, or a new one.
+    setCode({ ...before, phase: "asking" });
+    const answer = await ask("POST", "/api/code", { turnstile_token: token });
+    if (!answer.ok) {
+      if (answer.status === 401) {
+        // A code from the old visit would put its call on the old visit's board.
+        codeBefore.current = null;
+        setCode({ phase: "none", code: null, expired: false, note: "", said: "" });
+        if (await visitLost()) setCode((last) => ({ ...last, note: VISIT_RENEWED_CODE }));
+      } else {
+        // The calls left may have changed (409), or the answer was lost on the way (0).
+        watcher.current.checkNow();
+        setCode({ ...before, note: problemText(answer.status, answer.detail) });
+      }
+      return;
+    }
+    const next = phoneCode(answer.data);
+    if (!next) {
+      setCode({ ...before, note: problemText(500) });
+      return;
+    }
+    codeBefore.current = new Set(phoneSeen.current);
+    setCode({ phase: "shown", code: next, expired: false, note: "", said: "" });
+    watcher.current.codeShown(next.expiresAt);
+  }
+
   async function hangUp() {
     const live = conversation.current;
     if (!live) return;
@@ -597,8 +790,22 @@ function App() {
       talkButton=${talkButton}
       hangUpButton=${hangUpButton}
       noCallsText=${noCallsText}
+      codeBusy=${code.phase === "robot" || code.phase === "asking"}
+      phone=${html`<${PhonePanel}
+        code=${code}
+        left=${left}
+        call=${call}
+        visit=${visit}
+        onGetCode=${getCode}
+        codeBox=${codeBox}
+        phoneButton=${phoneButton}
+      />`}
     />
-    <${Board} calls=${calls} fresh=${fresh} live=${["connecting", "live", "ending"].includes(call.phase)} />
+    <${Board}
+      calls=${calls}
+      fresh=${fresh}
+      live=${phoneCall.live || ["connecting", "live", "ending"].includes(call.phase)}
+    />
     <p class="sr-only" aria-live="polite">${announcement}</p>
   `;
 }

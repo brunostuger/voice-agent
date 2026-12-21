@@ -26,13 +26,14 @@ Only the agent can use the `/agent/` tools: every request needs the tool secret.
 
 ## The demo page
 
-Open [demo.brunostuger.com](https://demo.brunostuger.com), pick two places in Los Angeles County (or press "Suggest two places"), press "Talk to the dispatcher" and book a tow. The job card shows up on the page a few seconds after the agent saves it.
+Open [demo.brunostuger.com](https://demo.brunostuger.com), pick two places in Los Angeles County (or press "Suggest two places"), press "Talk to the dispatcher" and book a tow. Or press "Call from your phone instead": the page shows the number and a 4-digit code to type. Either way, the job card shows up on the page a few seconds after the agent saves it.
 
 - **Plain files, no build step.** The page is HTML, CSS and JavaScript in `web/`, with [Preact](https://preactjs.com) and [htm](https://github.com/developit/htm) for the parts that move. Cloudflare serves the files as they are; everything else goes to the Python code.
 - **The microphone comes first.** The page asks for the microphone before it asks for a call, so a visitor who says no never uses up one of their 2 calls.
-- **A fresh robot check for every call.** Cloudflare Turnstile runs when a new visitor opens the page ("visit") and again at every call ("call"). Often nobody sees it; sometimes Cloudflare asks for a click.
+- **A fresh robot check for every call.** Cloudflare Turnstile runs when a new visitor opens the page ("visit") and again at every call or phone code ("call"). Often nobody sees it; sometimes Cloudflare asks for a click.
 - **The call goes straight from the browser to ElevenLabs** (WebRTC), with ElevenLabs' own browser library. The page only gets a pass for that one call from `/api/token`, never a key.
 - **The board is asked every 2 seconds** while a call is on and for 2 minutes after it ends, then not at all until the next call (`web/watcher.js`, tested with a fake clock). After "too many requests" it waits at least a minute, and after a failure it waits longer each time, up to 30 seconds.
+- **A phone code is watched the same way.** While the code works (and a minute after, in case it was typed at the last second), the board is asked every 2 seconds. The board says which calls came from the phone, so a new phone call on it means the code was used: the page says "We got your call" and keeps asking for 8 minutes, since it never hears when a phone call ends (a call lasts at most 5). The number is a tap-to-call link on phones.
 - **Strict security headers** (`web/_headers`): the page only runs scripts from itself, Cloudflare's robot check and Cloudflare's visitor counter, only talks to itself, ElevenLabs and that counter, can't be shown inside another site, and only it may use the microphone. Everything on a job card is shown as plain text, never as HTML.
 - **The libraries are copied in.** Preact and ElevenLabs' browser library sit in `web/vendor/`, unchanged except for a first line saying what they are, with their fingerprints and licenses, so the page loads nothing from other sites except Cloudflare's robot check and visitor counter.
 

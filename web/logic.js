@@ -1,6 +1,7 @@
 // The demo page's plain logic: suggested places, the calls-left lines, money, the job
-// cards' words, the messages for each problem, and when to ask for the board again.
-// Nothing here touches the page or the network, so tests/web/ checks it all with Node.
+// cards' words, the phone code, the messages for each problem, and when to ask for the
+// board again. Nothing here touches the page or the network, so tests/web/ checks it all
+// with Node.
 
 /** Calls each visitor gets a day, and the whole demo (the server's limits, in visitors.py). */
 export const CALLS_PER_VISITOR = 2;
@@ -10,6 +11,9 @@ export const DEMO_CALLS_PER_DAY = 20;
 export const FAST_POLL_MS = 2000;
 /** How long the page keeps asking every 2 seconds after a call ends. */
 export const AFTER_CALL_MS = 120_000;
+/** How long the page keeps asking after a phone code runs out, in case it was typed at the
+ * last moment (the phone call shows up on the board a few seconds after the code is typed). */
+export const AFTER_CODE_MS = 60_000;
 /** The longest wait between tries when the server keeps failing. */
 export const LONGEST_BACKOFF_MS = 30_000;
 
@@ -120,11 +124,64 @@ export function jobKey(call, job) {
   return `${call.conversation_id}#${job.job}`;
 }
 
-/** When a call started, like "2:41 PM", in the visitor's own time zone. */
-export function callTime(startedAt, timeZone = undefined) {
-  const when = new Date(startedAt);
-  if (Number.isNaN(when.getTime())) return "";
-  return when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+/** A time like "2:41 PM", in the visitor's own time zone: when a call started (the server's
+ * "2026-12-07T23:31:00Z") or when a code runs out (milliseconds on the page's clock). */
+export function callTime(when, timeZone = undefined) {
+  const date = new Date(when);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+}
+
+/** A call's heading on the board, like "Phone call at 2:41 PM". */
+export function callHeading(call, timeZone = undefined) {
+  const what = call?.way === "phone" ? "Phone call" : "Browser call";
+  const time = callTime(call?.started_at, timeZone);
+  return time ? `${what} at ${time}` : what;
+}
+
+/**
+ * The phone code from /api/code, or null when anything is missing or odd. `now` is the
+ * page's clock, so the code runs out on the page when it runs out on the server.
+ * The number comes as people read it, "(424) 367-1421"; `tel` is the link a phone dials.
+ */
+export function phoneCode(answer, now = Date.now()) {
+  const code = answer?.code;
+  const seconds = answer?.seconds_left;
+  const number = answer?.phone_number;
+  const ok =
+    typeof code === "string" &&
+    /^[0-9]{4}$/.test(code) &&
+    Number.isInteger(seconds) &&
+    seconds > 0 &&
+    seconds <= 3600 &&
+    typeof number === "string" &&
+    /^\([2-9][0-9]{2}\) [0-9]{3}-[0-9]{4}$/.test(number);
+  if (!ok) return null;
+  return {
+    code,
+    spoken: code.split("").join(" "),
+    number,
+    tel: `tel:+1${number.replace(/[^0-9]/g, "")}`,
+    expiresAt: now + seconds * 1000,
+  };
+}
+
+/** The ids of the phone calls on a board. */
+export function phoneCallIds(calls) {
+  return new Set(
+    (Array.isArray(calls) ? calls : [])
+      .filter((call) => call?.way === "phone" && typeof call.conversation_id === "string")
+      .map((call) => call.conversation_id),
+  );
+}
+
+/**
+ * Whether a phone code was used: the board has a phone call that wasn't on it when the
+ * code was handed out (`before`). Each visitor has one working code at a time, and a call
+ * only lands on their board through their own code, so a new phone call is that code's.
+ */
+export function codeUsed(calls, before) {
+  return [...phoneCallIds(calls)].some((id) => !before.has(id));
 }
 
 /** Seconds as a clock: 65 is "1:05". */
@@ -132,6 +189,9 @@ export function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
+
+/** The server's words when one internet address holds too many working codes. */
+export const TOO_MANY_CODES = "Too many phone codes from your internet address. Try again in 10 minutes.";
 
 const SERVER_WORDS = new Set([
   "No calls left today",
@@ -149,6 +209,7 @@ export function problemText(status, detail = "") {
   if (status === 403) return "The robot check didn't pass. Try again.";
   if (status === 409) return "No calls left today.";
   if (status === 422) return "The robot check sent something odd. Try again.";
+  if (status === 429 && detail === TOO_MANY_CODES) return TOO_MANY_CODES;
   if (status === 429) return "Too many tries from your internet address. Wait a minute, then try again.";
   if (status === 503 && detail === "Try again in a moment") {
     return "Something on our side didn't answer. Try again in a moment.";

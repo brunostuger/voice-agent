@@ -45,6 +45,7 @@ def board(rows: list[BoardRow]) -> list[CallCard]:
                 CallCard(
                     conversation_id=row.conversation_id,
                     started_at=_utc(row.started_at),
+                    way="phone" if row.way == "phone" else "browser",
                     jobs=[],
                 )
             )

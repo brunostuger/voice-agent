@@ -548,6 +548,8 @@ class CallCard(BaseModel):
     conversation_id: str
     started_at: str
     """When the call was started, in UTC, like "2026-12-07T23:31:00Z"."""
+    way: Literal["browser", "phone"]
+    """How the call came in. A new phone call on the board tells the page its code was used."""
     jobs: list[JobCard]
 
 

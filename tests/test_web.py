@@ -14,8 +14,16 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 
-from towdemo.app import app
-from towdemo.models import BoardAnswer, CallCard, JobCard, SessionAnswer, TokenAnswer
+from towdemo import phone
+from towdemo.app import TOO_MANY_CODES, app
+from towdemo.models import (
+    BoardAnswer,
+    CallCard,
+    CodeAnswer,
+    JobCard,
+    SessionAnswer,
+    TokenAnswer,
+)
 from towdemo.visitors import LIMITS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +46,12 @@ def routes() -> set[tuple[str, str]]:
 def test_every_route_the_page_calls_exists() -> None:
     page = read("app.js") + read("watcher.js")
     calls = set(re.findall(r'ask\("(GET|POST)", "(/[a-z/_-]+)"', page))
-    assert calls == {("GET", "/api/board"), ("POST", "/api/session"), ("POST", "/api/token")}
+    assert calls == {
+        ("GET", "/api/board"),
+        ("POST", "/api/session"),
+        ("POST", "/api/token"),
+        ("POST", "/api/code"),
+    }
     assert calls <= routes()
 
 
@@ -47,6 +60,7 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     answers = {
         *SessionAnswer.model_fields,
         *TokenAnswer.model_fields,
+        *CodeAnswer.model_fields,
         *BoardAnswer.model_fields,
         *CallCard.model_fields,
         *JobCard.model_fields,
@@ -56,8 +70,26 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     read_fields = set(re.findall(reads, logic))
     assert read_fields, "the page should read some answer fields"
     assert read_fields <= answers, read_fields - answers
-    # And the ones the call can't start without.
+    # And the ones the call can't start without, and the phone code's.
     assert {"conversation_token", "dynamic_variables", "start_procedure_ids"} <= read_fields
+    assert {"seconds_left", "phone_number"} <= read_fields
+    # Short names the pattern above can't tell from other words: the code and the call's way.
+    assert "answer?.code" in logic and 'call?.way === "phone"' in logic
+
+
+NUMBER_SHAPE = r"^\([2-9][0-9]{2}\) [0-9]{3}-[0-9]{4}$"
+"""The shape of number the page accepts from /api/code, written the same in JavaScript."""
+
+
+def test_the_page_reads_the_phone_code_the_way_the_server_writes_it() -> None:
+    logic = read("logic.js")
+    assert f"/{NUMBER_SHAPE}/.test(number)" in logic
+    assert re.fullmatch(NUMBER_SHAPE, phone.DEMO_NUMBER_SHOWN)
+    # The tap-to-call link is "tel:+1" and the shown number's digits: the number Twilio answers.
+    assert 'tel: `tel:+1${number.replace(/[^0-9]/g, "")}`' in logic
+    assert "+1" + re.sub(r"[^0-9]", "", phone.DEMO_NUMBER_SHOWN) == phone.DEMO_NUMBER
+    # The words for "too many codes" are the server's, letter for letter.
+    assert f'TOO_MANY_CODES = "{TOO_MANY_CODES}";' in logic
 
 
 def test_the_page_shows_the_servers_own_limits() -> None:

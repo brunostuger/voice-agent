@@ -119,6 +119,8 @@ class BoardRow:
     conversation_id: str
     started_at: str
     """When the call was started, UTC, like "2026-12-07 23:31:00"."""
+    way: str
+    """How the call came in: "browser" or "phone"."""
     job: int | None
     """The job's number in the call, or None when the call has no saved job yet."""
     status: str | None
@@ -665,9 +667,9 @@ class D1Database:
 
     async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
         rows = await self._rows(
-            "SELECT c.conversation_id, c.started_at, j.job, j.status, j.details,"
+            "SELECT c.conversation_id, c.started_at, c.way, j.job, j.status, j.details,"
             " j.price_cents, j.discount_cents, j.priced_trip"
-            " FROM (SELECT id, conversation_id, started_at FROM demo_calls"
+            " FROM (SELECT id, conversation_id, started_at, way FROM demo_calls"
             "   WHERE visitor_id = ? AND conversation_id IS NOT NULL"
             "   AND started_at > datetime('now', ?) ORDER BY id DESC LIMIT ?) AS c"
             " LEFT JOIN jobs AS j ON j.conversation_id = c.conversation_id"
@@ -680,6 +682,7 @@ class D1Database:
             BoardRow(
                 row["conversation_id"],
                 row["started_at"],
+                row["way"],
                 None if row["job"] is None else int(row["job"]),
                 row["status"],
                 row["details"],

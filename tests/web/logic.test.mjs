@@ -7,12 +7,15 @@ import {
   AFTER_CALL_MS,
   FAST_POLL_MS,
   LONGEST_BACKOFF_MS,
+  TOO_MANY_CODES,
+  callHeading,
   callPass,
   callTime,
   callsLeftFrom,
   callsLeftLines,
   canCall,
   clock,
+  codeUsed,
   endedText,
   failedCallText,
   jobAnnouncement,
@@ -21,6 +24,8 @@ import {
   money,
   nextPoll,
   noCallsReason,
+  phoneCallIds,
+  phoneCode,
   pickPair,
   problemText,
   retryAfter,
@@ -168,6 +173,17 @@ test("a call's time is shown in the visitor's own time zone", () => {
   assert.equal(callTime("2026-12-07T22:41:00Z", "America/Los_Angeles"), "2:41 PM");
   assert.equal(callTime("2026-12-07T22:41:00Z", "America/Mexico_City"), "4:41 PM");
   assert.equal(callTime("not a time"), "");
+  // A code's end time comes as milliseconds on the page's clock.
+  assert.equal(callTime(Date.parse("2026-12-07T22:52:00Z"), "America/Los_Angeles"), "2:52 PM");
+});
+
+test("a call's heading says whether it came from the phone or the browser", () => {
+  const at = "2026-12-07T22:41:00Z";
+  const la = "America/Los_Angeles";
+  assert.equal(callHeading({ way: "phone", started_at: at }, la), "Phone call at 2:41 PM");
+  assert.equal(callHeading({ way: "browser", started_at: at }, la), "Browser call at 2:41 PM");
+  assert.equal(callHeading({ started_at: at }, la), "Browser call at 2:41 PM");
+  assert.equal(callHeading({ way: "phone", started_at: "not a time" }), "Phone call");
 });
 
 test("the call clock counts minutes and seconds", () => {
@@ -182,6 +198,8 @@ test("each problem gets plain words, and the server's own reason when it's writt
   assert.match(problemText(403), /robot check/);
   assert.equal(problemText(409, "No calls left today"), "No calls left today.");
   assert.match(problemText(429), /Wait a minute/);
+  assert.match(problemText(429, "Too many requests. Try again in a minute."), /Wait a minute/);
+  assert.equal(problemText(429, TOO_MANY_CODES), TOO_MANY_CODES);
   assert.equal(
     problemText(503, "The demo line isn't answering. Try again in a minute."),
     "The demo line isn't answering. Try again in a minute.",
@@ -290,4 +308,50 @@ test("a call only starts with a whole pass from the server", () => {
   assert.equal(callPass({ ...answer, dynamic_variables: { agent_name: 5 } }), null);
   assert.equal(callPass({ ...answer, start_procedure_ids: "agtprc_1" }), null);
   assert.equal(callPass(null), null);
+});
+
+test("a phone code is only shown when the server's answer is whole", () => {
+  const good = { code: "0417", seconds_left: 600, phone_number: "(424) 367-1421" };
+  assert.deepEqual(phoneCode(good, 1_000), {
+    code: "0417",
+    spoken: "0 4 1 7",
+    number: "(424) 367-1421",
+    tel: "tel:+14243671421",
+    expiresAt: 601_000,
+  });
+  for (const bad of [
+    null,
+    {},
+    { ...good, code: "417" },
+    { ...good, code: "41700" },
+    { ...good, code: 4170 },
+    { ...good, code: "41a7" },
+    { ...good, code: "4170\n" },
+    { ...good, seconds_left: 0 },
+    { ...good, seconds_left: -5 },
+    { ...good, seconds_left: 1.5 },
+    { ...good, seconds_left: "600" },
+    { ...good, seconds_left: 99_999 },
+    { ...good, phone_number: "" },
+    { ...good, phone_number: "+14243671421" },
+    { ...good, phone_number: "(424) 367-1421 or javascript:alert(1)" },
+    { ...good, phone_number: "(024) 367-1421" },
+  ]) {
+    assert.equal(phoneCode(bad, 1_000), null, JSON.stringify(bad));
+  }
+});
+
+test("a code counts as used once a phone call that wasn't there before shows up", () => {
+  const browser = { conversation_id: "conv_b", way: "browser", jobs: [] };
+  const oldPhone = { conversation_id: "conv_p1", way: "phone", jobs: [] };
+  const newPhone = { conversation_id: "conv_p2", way: "phone", jobs: [] };
+  assert.deepEqual([...phoneCallIds([browser, oldPhone, newPhone])], ["conv_p1", "conv_p2"]);
+  assert.deepEqual([...phoneCallIds(null)], []);
+
+  const before = phoneCallIds([browser, oldPhone]);
+  assert.equal(codeUsed([browser, oldPhone], before), false, "nothing new");
+  assert.equal(codeUsed([{ conversation_id: "conv_b2", way: "browser" }, oldPhone], before), false, "a browser call isn't the code");
+  assert.equal(codeUsed([newPhone, browser, oldPhone], before), true, "a new phone call is");
+  assert.equal(codeUsed([], before), false);
+  assert.equal(codeUsed(undefined, before), false);
 });
