@@ -10,8 +10,9 @@ get_quote, in order:
    one in Los Angeles County), or it gets looked up first.
 3. Measure the drive with Google Routes, through any stops, with a deadline, counted
    against the call's and the day's Google budget (budget.py).
-4. Price it (pricing.py), remember it for apply_discount, and write the dispatcher's
-   price line in `message_for_agent`.
+4. Price it (pricing.py), remember it for apply_discount and the job card (with how it
+   was worked out, line by line), and write the dispatcher's price line in
+   `message_for_agent`.
 
 apply_discount takes the one-time discount off the last price get_quote gave in
 this call. It never trusts a number from the agent: it reads the price it saved.
@@ -40,6 +41,8 @@ from towdemo.models import (
     GetQuoteAnswer,
     GetQuoteRequest,
     Insurance,
+    PriceBreakdown,
+    PriceLine,
     Stop,
 )
 from towdemo.pricing import (
@@ -47,6 +50,7 @@ from towdemo.pricing import (
     TOW_SERVICES,
     Cents,
     Job,
+    Quote,
     Service,
     VehicleSize,
     discount,
@@ -228,6 +232,7 @@ async def _quote(
         _details(request),
         quote.total,
         discount(quote.total),
+        breakdown(quote, meters, when).model_dump_json(),
     )
     return _price_answer(request, quote.total, quote.miles, off, when), timing.price_seconds
 
@@ -857,6 +862,17 @@ def _no_route_answer() -> GetQuoteAnswer:
 
 
 # ---------------------------------------------------------------- small helpers
+
+
+def breakdown(quote: Quote, meters: int, when: datetime | None) -> PriceBreakdown:
+    """How a price was worked out, to save with it: the job card shows it later, and it
+    can't be worked out again then (Google's miles and the night extra can change)."""
+    return PriceBreakdown(
+        meters=meters,
+        billed_miles=quote.miles,
+        lines=[PriceLine(label=line.label, cents=line.cents) for line in quote.lines],
+        arrives_at=when.isoformat() if when else None,
+    )
 
 
 def whole_dollars(cents: Cents) -> int:

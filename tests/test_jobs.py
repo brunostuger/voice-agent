@@ -67,8 +67,15 @@ def booking(**fields: Any) -> SaveDetailsRequest:
 
 async def priced(database: D1Database, job: int = 1, cents: int = 16000, **trip: Any) -> None:
     """get_quote gave this job a price in this call, for the trip in `trip` (what get_quote
-    was asked; nothing means any trip matches)."""
-    await database.save_quote(CALL, job, json.dumps(trip), cents, 1600)
+    was asked; nothing means any trip matches), saved with how it was worked out."""
+    await database.save_quote(CALL, job, json.dumps(trip), cents, 1600, breakdown_for(cents))
+
+
+def breakdown_for(cents: int) -> str:
+    """A saved price's breakdown: one line, so it adds up to the price."""
+    return json.dumps(
+        {"meters": 28_500, "billed_miles": 18, "lines": [{"label": "Tow", "cents": cents}]}
+    )
 
 
 async def save(database: D1Database, request: SaveDetailsRequest) -> SaveDetailsAnswer:
@@ -182,6 +189,30 @@ async def test_a_browser_call_with_no_number_is_not_booked_and_asks_for_one(
     [row] = rows(fake)
     assert row["status"] == "quote"
     assert row["price_cents"] == 16000  # the price stays with the job
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "310-555-0147 ext 22",
+        "(310) 555-0147, extension 22",
+        "3105550147x22",
+        "310.555.0147 Ext. 22",
+        "310 555 0147 #22",
+    ],
+)
+async def test_an_extension_is_cut_off_so_the_last_4_digits_are_right(
+    said: str, fake: SqliteD1, database: D1Database
+) -> None:
+    assert SaveDetailsRequest(contact_phone=said).contact_phone == "3105550147"
+    await priced(database)
+    await save(database, booking(contact_phone=said))
+    assert saved_details(fake)["contact_phone_last4"] == "0147"  # not "4722"
+
+
+def test_a_number_without_an_extension_keeps_every_digit() -> None:
+    assert SaveDetailsRequest(contact_phone="+1 (310) 555-0147").contact_phone == "13105550147"
+    assert SaveDetailsRequest(contact_phone="#3105550147").contact_phone == "3105550147"
 
 
 async def test_the_number_they_give_next_books_it(fake: SqliteD1, database: D1Database) -> None:
@@ -554,8 +585,20 @@ async def test_the_booked_job_keeps_a_copy_of_what_was_priced(
 ) -> None:
     await priced(database, **DODGER_TO_PIER)
     await save(database, booking())
-    priced_trip = rows(fake)[0]["priced_trip"]
-    assert json.loads(priced_trip) == DODGER_TO_PIER
+    [row] = rows(fake)
+    assert json.loads(row["priced_trip"]) == DODGER_TO_PIER
+    assert row["breakdown"] == breakdown_for(16000)  # how the price was worked out, too
+
+
+async def test_a_new_price_after_the_booking_never_changes_the_booked_breakdown(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database, **DODGER_TO_PIER)
+    await save(database, booking())
+    await priced(database, cents=22000, **DODGER_TO_PIER)
+    await save(database, booking(caller_intent="other", special_notes="gate code 1234"))
+    [row] = rows(fake)
+    assert (row["price_cents"], row["breakdown"]) == (16000, breakdown_for(16000))
 
 
 # ---------------------------------------------------------------- a booked job is frozen
@@ -956,6 +999,7 @@ async def test_a_kept_price_is_dropped_when_the_trip_changes(
     assert row["status"] == "callback"  # the $160 was for the pier, not the Rose Bowl
     assert row["price_cents"] is None
     assert row["priced_trip"] is None
+    assert row["breakdown"] is None
 
 
 async def test_a_cancel_after_the_booking_gets_the_demo_line_not_a_goodbye(

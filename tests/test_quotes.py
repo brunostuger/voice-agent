@@ -21,6 +21,7 @@ from towdemo.models import (
     ApplyDiscountRequest,
     GetQuoteAnswer,
     GetQuoteRequest,
+    PriceBreakdown,
 )
 from towdemo.quotes import Timing, apply_discount, get_quote, say_when
 
@@ -119,6 +120,53 @@ async def test_a_full_tow_gets_its_price_line() -> None:
     saved = await desk.database.last_quote("conv_test", 1)
     assert saved is not None
     assert saved.price_cents == 160_00
+
+
+def saved_breakdown(desk: Desk, job: int = 1) -> PriceBreakdown:
+    """How the saved price for a job in the test call was worked out."""
+    row = desk.sqlite.connection.execute(
+        "SELECT breakdown FROM quotes WHERE conversation_id = 'conv_test' AND job = ?", (job,)
+    ).fetchone()
+    return PriceBreakdown.model_validate_json(row["breakdown"])
+
+
+async def test_a_price_is_saved_with_how_it_was_worked_out() -> None:
+    desk = Desk()
+    await desk.quote(tow())
+    plan = saved_breakdown(desk)
+    assert (plan.meters, plan.billed_miles) == (28_500, 18)
+    assert [(line.label, line.cents) for line in plan.lines] == [
+        ("Tow, first 5 miles included", 95_00),
+        ("13 more miles at $5 a mile", 65_00),
+    ]
+    assert sum(line.cents for line in plan.lines) == 160_00
+    assert plan.arrives_at is None  # as soon as possible
+
+
+async def test_roadside_help_is_saved_with_its_lines_and_no_miles() -> None:
+    desk = Desk(now=WEDNESDAY_10_PM)
+    await desk.quote(
+        tow(reason="Jump Start", dropoff_address=None, dropoff_lat=None, dropoff_lng=None)
+    )
+    plan = saved_breakdown(desk)
+    assert (plan.meters, plan.billed_miles) == (0, 0)
+    assert [(line.label, line.cents) for line in plan.lines] == [
+        ("Jump Start", 65_00),
+        ("Night or weekend", 25_00),
+    ]
+
+
+async def test_a_tow_for_later_is_saved_with_when_the_driver_comes() -> None:
+    desk = Desk()
+    await desk.quote(tow(scheduled_at="2026-12-05T09:00"))
+    assert saved_breakdown(desk).arrives_at == "2026-12-05T09:00:00-08:00"
+
+
+async def test_a_what_if_price_saves_no_breakdown_over_the_real_one() -> None:
+    desk = Desk()
+    await desk.quote(tow())
+    await desk.quote(tow(what_if=True, vehicle_make="Ford", vehicle_model="Transit"))
+    assert sum(line.cents for line in saved_breakdown(desk).lines) == 160_00
 
 
 async def test_the_route_goes_through_the_stops() -> None:

@@ -33,7 +33,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--green); text-underline-offset: 3px; }
-h1, h2, h3, h4, p, dl, dd, ol { margin: 0; }
+h1, h2, h3, h4, h5, p, dl, dd, ol, figure { margin: 0; }
 :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 4px; }
 
 .wrap { width: min(100% - 2.5rem, var(--wrap)); margin-inline: auto; }
@@ -157,6 +157,44 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .prices { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--line); }
 .prices dd { font-family: var(--mono); }
 .prices .main dd { font-size: 1.25rem; color: var(--green); }
+
+/* The text message a booked customer would get, drawn like a phone message */
+.sms-preview { margin: .9rem 0 0; padding: .9rem; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.sms-preview figcaption { font: 500 .75rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.sms-bubble {
+  margin-top: .6rem; width: fit-content; max-width: 100%; padding: .6rem .8rem;
+  border-radius: 14px; border-bottom-left-radius: 4px; background: #1d2025; color: #dfe1e5;
+  font-size: .9375rem; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere;
+}
+.sms-note { margin-top: .5rem; color: var(--muted); font-size: .8125rem; }
+
+/* A job a person finishes, or a change asked after the booking */
+.handoff {
+  margin-top: .9rem; padding: .9rem; border-radius: 12px; display: grid; gap: .35rem;
+  border: 1px solid rgb(251 191 36 / .45); background: rgb(251 191 36 / .06);
+}
+.handoff h5 { font-size: 1rem; font-weight: 500; color: var(--amber); }
+.handoff p { color: #c9ccd1; font-size: .9375rem; overflow-wrap: anywhere; }
+
+/* Job details: the price line by line and what the dispatcher wrote down */
+.details-toggle {
+  margin-top: .9rem; display: inline-flex; align-items: center; gap: .6rem;
+  min-height: 2.75rem; padding: .5rem 1rem; border-radius: 99px; cursor: pointer;
+  border: 1px solid var(--line-2); background: transparent; color: var(--text); font: 500 .9375rem/1.2 var(--sans);
+}
+.details-toggle:hover { background: rgb(255 255 255 / .06); }
+.chevron { width: .45rem; height: .45rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.details-toggle[aria-expanded="true"] .chevron { transform: translateY(2px) rotate(-135deg); }
+.details { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--line); display: grid; gap: 1.1rem; }
+.details[hidden] { display: none; }
+.details h5 { font: 500 .8125rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: #c9ccd1; margin-bottom: .6rem; }
+.breakdown { display: grid; gap: .35rem; }
+.breakdown div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.breakdown dt { color: #c9ccd1; }
+.breakdown dd { font-family: var(--mono); white-space: nowrap; }
+.breakdown .sum { margin-top: .2rem; padding-top: .45rem; border-top: 1px solid var(--line); }
+.breakdown .main dd { font-size: 1.125rem; color: var(--green); }
+.miles-note { margin-top: .5rem; color: var(--muted); font-size: .8125rem; }
 
 @media (prefers-reduced-motion: no-preference) {
   .job.pop { animation: pop .5s cubic-bezier(.2, .9, .3, 1.2); }

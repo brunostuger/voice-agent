@@ -337,17 +337,58 @@ function PhonePanel(props) {
   `;
 }
 
+function Facts({ rows }) {
+  return html`<dl class="facts">
+    ${rows.map((row) => html`<div><dt>${row.label}</dt><dd>${row.text}</dd></div>`)}
+  </dl>`;
+}
+
+/** The text a booked customer would get, drawn like a message on a phone. */
+function TextMessage({ message }) {
+  return html`
+    <figure class="sms-preview">
+      <figcaption>Text message · ${message.to}</figcaption>
+      <p class="sms-bubble">${message.text}</p>
+      <p class="sms-note">Shown here instead of sent: the demo sends no real texts.</p>
+    </figure>
+  `;
+}
+
+function JobDetails({ id, details, open }) {
+  return html`
+    <div id=${id} class="details" hidden=${!open}>
+      ${details.breakdown.length > 0 &&
+      html`<section>
+        <h5>How the price was worked out</h5>
+        <dl class="breakdown">
+          ${details.breakdown.map(
+            (row) =>
+              html`<div class=${`${row.sum ? "sum" : ""}${row.main ? " main" : ""}`}><dt>${row.label}</dt><dd>${row.text}</dd></div>`,
+          )}
+        </dl>
+        ${details.milesNote && html`<p class="miles-note">${details.milesNote}</p>`}
+      </section>`}
+      ${details.noted.length > 0 &&
+      html`<section>
+        <h5>What the dispatcher wrote down</h5>
+        <${Facts} rows=${details.noted} />
+      </section>`}
+    </div>
+  `;
+}
+
 function JobCard({ call, job, fresh }) {
   const card = jobCard(job);
+  const [open, setOpen] = useState(false);
+  // An id the toggle button can point at (a call's id plus the job's number, letters only).
+  const detailsId = `details-${jobKey(call, job).replace(/[^A-Za-z0-9_-]/g, "-")}`;
   return html`
     <article class=${`job${card.booked ? " booked" : ""}${fresh ? " pop" : ""}`}>
       <header>
         <h4>${card.title}</h4>
         <span class="badge">${card.status}</span>
       </header>
-      <dl class="facts">
-        ${card.lines.map((line) => html`<div><dt>${line.label}</dt><dd>${line.text}</dd></div>`)}
-      </dl>
+      <${Facts} rows=${card.lines} />
       ${card.prices.length > 0 &&
       html`<dl class="prices">
         ${card.prices.map(
@@ -355,6 +396,29 @@ function JobCard({ call, job, fresh }) {
             html`<div class=${price.main ? "main" : ""}><dt>${price.label}</dt><dd>${price.text}</dd></div>`,
         )}
       </dl>`}
+      ${card.textMessage && html`<${TextMessage} message=${card.textMessage} />`}
+      ${card.handoff &&
+      html`<div class="handoff">
+        <h5>${card.handoff.title}</h5>
+        ${card.handoff.why && html`<p>${card.handoff.why}</p>`}
+        <p>${card.handoff.next}</p>
+      </div>`}
+      ${card.change &&
+      html`<div class="handoff">
+        <h5>${card.change.title}</h5>
+        <p>${card.change.text}</p>
+      </div>`}
+      ${card.details &&
+      html`<button
+          type="button"
+          class="details-toggle"
+          aria-expanded=${open ? "true" : "false"}
+          aria-controls=${detailsId}
+          onClick=${() => setOpen(!open)}
+        >
+          ${open ? "Hide job details" : "Job details"}<span class="chevron" aria-hidden="true"></span>
+        </button>
+        <${JobDetails} id=${detailsId} details=${card.details} open=${open} />`}
     </article>
   `;
 }

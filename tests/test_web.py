@@ -22,6 +22,7 @@ from towdemo.models import (
     CodeAnswer,
     JobCard,
     SessionAnswer,
+    TextMessage,
     TokenAnswer,
 )
 from towdemo.visitors import LIMITS
@@ -64,15 +65,19 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
         *BoardAnswer.model_fields,
         *CallCard.model_fields,
         *JobCard.model_fields,
+        *TextMessage.model_fields,
     }
-    # Every snake_case name the page reads from an answer (answer.x, job.x, call.x, ...).
-    reads = r"\b(?:answer|job|call|item|data)\??\.([a-z]+(?:_[a-z]+)+)"
+    # Every snake_case name the page reads from an answer (answer.x, job.x, call.x, ...),
+    # digits included, like phone_last4.
+    reads = r"\b(?:answer|job|call|item|data|message)\??\.([a-z]+(?:_[a-z0-9]+)+)"
     read_fields = set(re.findall(reads, logic))
     assert read_fields, "the page should read some answer fields"
     assert read_fields <= answers, read_fields - answers
     # And the ones the call can't start without, and the phone code's.
     assert {"conversation_token", "dynamic_variables", "start_procedure_ids"} <= read_fields
     assert {"seconds_left", "phone_number"} <= read_fields
+    # And the job details' (a misspelled one would quietly show nothing).
+    assert {"price_lines", "billed_miles", "trip_miles", "phone_last4", "to_last4"} <= read_fields
     # Short names the pattern above can't tell from other words: the code and the call's way.
     assert "answer?.code" in logic and 'call?.way === "phone"' in logic
 

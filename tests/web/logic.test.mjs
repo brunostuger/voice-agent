@@ -155,8 +155,110 @@ test("roadside help has no drop-off, and a job with no price has no price lines"
   assert.equal(jump.status, "Price given");
   assert.deepEqual(jump.lines.map((line) => line.label), ["Pickup"]);
   const back = jobCard({ job: 2, status: "callback", service: "Tow", pickup: "Union Station" });
-  assert.equal(back.status, "We'll call you back");
+  assert.equal(back.status, "Handed off");
   assert.deepEqual(back.prices, []);
+  assert.equal(back.details, null);
+});
+
+const BOOKED_TOW = {
+  job: 1,
+  status: "booked",
+  service: "Tow",
+  pickup: "Dodger Stadium",
+  dropoff: "Santa Monica Pier",
+  vehicle: "2015 Honda Civic, gray",
+  price_cents: 16000,
+  discount_cents: 1600,
+  you_pay_cents: 14400,
+  insurance_pays: false,
+  trip_miles: 17.8,
+  billed_miles: 18,
+  price_lines: [
+    { label: "Tow, first 5 miles included", cents: 9500 },
+    { label: "13 more miles at $5 a mile", cents: 6500 },
+  ],
+  customer: "Pat Example",
+  phone_last4: "0147",
+  noted: [
+    { label: "Goes into neutral", text: "Yes" },
+    { label: "Keys", text: "" },
+  ],
+  text_message: { to_last4: "0147", text: "BSV Towing: Hi Pat, your tow is booked." },
+  handoff: null,
+  change_asked: false,
+};
+
+test("a card shows the trip's miles and the customer with only the last 4 digits", () => {
+  const card = jobCard(BOOKED_TOW);
+  assert.deepEqual(card.lines.slice(2), [
+    { label: "Trip", text: "17.8 miles by road" },
+    { label: "Vehicle", text: "2015 Honda Civic, gray" },
+    { label: "Customer", text: "Pat Example, phone ending in 0147" },
+  ]);
+  const noName = jobCard({ ...BOOKED_TOW, customer: null, trip_miles: null });
+  assert.deepEqual(noName.lines.at(-1), { label: "Customer", text: "Phone ending in 0147" });
+  assert.ok(!noName.lines.some((line) => line.label === "Trip"));
+  const wholeNumber = jobCard({ ...BOOKED_TOW, phone_last4: "3105550147" });
+  assert.deepEqual(wholeNumber.lines.at(-1), { label: "Customer", text: "Pat Example" });
+});
+
+test("the job details show the price line by line, like a receipt", () => {
+  const { details } = jobCard(BOOKED_TOW);
+  assert.deepEqual(details.breakdown, [
+    { label: "Tow, first 5 miles included", text: "$95" },
+    { label: "13 more miles at $5 a mile", text: "$65" },
+    { label: "Price", text: "$160", sum: true },
+    { label: "Discount", text: "−$16", sum: false },
+    { label: "You pay", text: "$144", main: true, sum: false },
+  ]);
+  assert.equal(details.milesNote, "Every started mile counts, so 17.8 miles are billed as 18.");
+  assert.deepEqual(details.noted, [{ label: "Goes into neutral", text: "Yes" }]); // empty facts left out
+  const even = jobCard({ ...BOOKED_TOW, trip_miles: 18, billed_miles: 18 });
+  assert.equal(even.details.milesNote, "");
+});
+
+test("a job with nothing to add has no job details", () => {
+  const card = jobCard({ ...BOOKED_TOW, price_lines: null, noted: [] });
+  assert.equal(card.details, null);
+  const odd = jobCard({ ...BOOKED_TOW, price_lines: [{ label: "Tow", cents: "95" }], noted: "nope" });
+  assert.equal(odd.details, null);
+});
+
+test("only a booked job shows the text message, addressed by its last 4 digits", () => {
+  assert.deepEqual(jobCard(BOOKED_TOW).textMessage, {
+    to: "To the phone ending in 0147",
+    text: "BSV Towing: Hi Pat, your tow is booked.",
+  });
+  const noNumber = jobCard({ ...BOOKED_TOW, text_message: { to_last4: null, text: "Hi" } });
+  assert.equal(noNumber.textMessage.to, "To the customer's phone");
+  assert.equal(jobCard({ ...BOOKED_TOW, status: "quote" }).textMessage, null);
+  assert.equal(jobCard({ ...BOOKED_TOW, text_message: { text: "" } }).textMessage, null);
+});
+
+test("a handed-off job says why, and says honestly that nobody calls", () => {
+  const back = jobCard({
+    job: 1,
+    status: "callback",
+    service: "Tow",
+    pickup: "Sunset and Vine",
+    customer: "Pat",
+    phone_last4: "0147",
+    handoff: "The car is on private property, so a person sets up the tow.",
+  });
+  assert.deepEqual(back.handoff, {
+    title: "Passed to a dispatcher",
+    why: "The car is on private property, so a person sets up the tow.",
+    next: "On a real line, a dispatcher would call Pat back at the number ending in 0147 to finish setting it up. This demo calls nobody.",
+  });
+  const noNumber = jobCard({ job: 1, status: "callback", service: "Tow", pickup: "x", handoff: "Why." });
+  assert.equal(noNumber.handoff.next, "On a real line, a dispatcher would take it from here. This demo calls nobody.");
+  assert.equal(jobCard(BOOKED_TOW).handoff, null);
+});
+
+test("a change asked after the booking shows on a booked card only", () => {
+  assert.equal(jobCard({ ...BOOKED_TOW, change_asked: true }).change.title, "Change asked");
+  assert.equal(jobCard(BOOKED_TOW).change, null);
+  assert.equal(jobCard({ ...BOOKED_TOW, status: "quote", change_asked: true }).change, null);
 });
 
 test("a new job is announced for screen readers", () => {
@@ -166,7 +268,7 @@ test("a new job is announced for screen readers", () => {
   );
   assert.equal(
     jobAnnouncement({ job: 1, status: "callback", service: "Tow", pickup: "x" }),
-    "New job on your board: Tow, we'll call you back.",
+    "New job on your board: Tow, handed off.",
   );
   assert.equal(
     jobAnnouncement({ job: 1, status: "booked", service: "Tow", pickup: "x", price_cents: 16000, you_pay_cents: 16000 }, true),

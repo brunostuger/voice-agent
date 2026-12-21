@@ -83,17 +83,53 @@ export function money(cents) {
   }).format(cents / 100);
 }
 
-const STATUS_WORDS = { booked: "Booked", quote: "Price given", callback: "We'll call you back" };
+const STATUS_WORDS = { booked: "Booked", quote: "Price given", callback: "Handed off" };
+
+/** The last 4 digits of a phone number, or "" when the value isn't exactly 4 digits.
+ * The server only ever saves the last 4. */
+function lastFour(value) {
+  return typeof value === "string" && /^\d{4}$/.test(value) ? value : "";
+}
+
+/** "Pat Example, phone ending in 0147": a name and the last 4 digits of a number, either
+ * one alone, or "" when there's neither. */
+function who(name, last4) {
+  const ending = lastFour(last4);
+  if (name && ending) return `${name}, phone ending in ${ending}`;
+  if (ending) return `Phone ending in ${ending}`;
+  return name || "";
+}
+
+/** A tow's driving distance, "17.8 miles", or "" when there is none (roadside help). */
+function miles(value) {
+  return Number.isFinite(value) && value > 0 ? `${value.toFixed(1)} miles` : "";
+}
+
+/** The rows of a list of facts, keeping only the ones with words in them. */
+function factRows(facts) {
+  return (Array.isArray(facts) ? facts : [])
+    .filter((fact) => fact && typeof fact.label === "string" && typeof fact.text === "string" && fact.text)
+    .map((fact) => ({ label: fact.label, text: fact.text }));
+}
 
 /**
  * The words on one job card. Everything in a job came from a caller or from Google, so
  * the page shows these as plain text, never as HTML.
+ *
+ * Always on the card: the facts, the price, and either the text message the customer
+ * would get (booked), why a person finishes the job (handed off), or the change asked
+ * after the booking. Behind "Job details": how the price was worked out, line by line,
+ * and what the dispatcher wrote down.
  */
 export function jobCard(job) {
   const lines = [];
   lines.push({ label: "Pickup", text: job.pickup });
   if (job.dropoff) lines.push({ label: "Drop-off", text: job.dropoff });
+  const trip = miles(job.trip_miles);
+  if (trip) lines.push({ label: "Trip", text: `${trip} by road` });
   if (job.vehicle) lines.push({ label: "Vehicle", text: job.vehicle });
+  const customer = who(job.customer, job.phone_last4);
+  if (customer) lines.push({ label: "Customer", text: customer });
 
   const prices = [];
   if (Number.isInteger(job.price_cents)) {
@@ -105,12 +141,56 @@ export function jobCard(job) {
       prices.push({ label: "You pay", text: money(job.you_pay_cents), main: true });
     }
   }
+
+  // How the price was worked out: each line, then the same totals as the card, like a receipt.
+  const priceLines = (Array.isArray(job.price_lines) ? job.price_lines : [])
+    .filter((line) => line && typeof line.label === "string" && Number.isInteger(line.cents))
+    .map((line) => ({ label: line.label, text: money(line.cents) }));
+  const breakdown =
+    priceLines.length > 0 ? [...priceLines, ...prices.map((price, index) => ({ ...price, sum: index === 0 }))] : [];
+  const billedMore = trip && Number.isInteger(job.billed_miles) && job.billed_miles !== job.trip_miles;
+  const milesNote =
+    breakdown.length > 0 && billedMore ? `Every started mile counts, so ${trip} are billed as ${job.billed_miles}.` : "";
+  const noted = factRows(job.noted);
+
+  const message = job.status === "booked" ? job.text_message : null;
+  let textMessage = null;
+  if (message && typeof message.text === "string" && message.text) {
+    const to = lastFour(message.to_last4);
+    textMessage = { to: to ? `To the phone ending in ${to}` : "To the customer's phone", text: message.text };
+  }
+
+  let handoff = null;
+  if (job.status === "callback") {
+    const name = job.customer || "the customer";
+    const ending = lastFour(job.phone_last4);
+    const next = ending
+      ? `On a real line, a dispatcher would call ${name} back at the number ending in ${ending} to finish setting it up.`
+      : "On a real line, a dispatcher would take it from here.";
+    handoff = {
+      title: "Passed to a dispatcher",
+      why: typeof job.handoff === "string" ? job.handoff : "",
+      next: `${next} This demo calls nobody.`,
+    };
+  }
+  const change =
+    job.status === "booked" && job.change_asked === true
+      ? {
+          title: "Change asked",
+          text: "The caller asked to change this booking. On a real line, the office would call back about it. This demo calls nobody.",
+        }
+      : null;
+
   return {
     status: STATUS_WORDS[job.status] ?? job.status,
     booked: job.status === "booked",
     title: job.service,
     lines,
     prices,
+    textMessage,
+    handoff,
+    change,
+    details: breakdown.length > 0 || noted.length > 0 ? { breakdown, milesNote, noted } : null,
   };
 }
 

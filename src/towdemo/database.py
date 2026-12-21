@@ -132,6 +132,8 @@ class BoardRow:
     price_cents: int | None
     discount_cents: int | None
     priced_trip: str | None
+    breakdown: str | None = None
+    """How the price was worked out, as JSON (`PriceBreakdown`), or None."""
 
 
 MOST_SPOTS = 20
@@ -140,8 +142,9 @@ D1 takes at most 100 values per statement, and each place needs 4."""
 
 
 type PriceUpdate = Literal["from_quote", "none", "keep"]
-"""What a save does with the job's price: copy it (with the discount and what was priced)
-from get_quote's saved quote, clear it, or keep what the job has."""
+"""What a save does with the job's price: copy it (with the discount, what was priced and
+how the price was worked out) from get_quote's saved quote, clear it, or keep what the
+job has."""
 
 
 class Database(Protocol):
@@ -162,8 +165,10 @@ class Database(Protocol):
         details: str,
         price_cents: int,
         discount_if_given: int,
+        breakdown: str = "",
     ) -> int | None:
-        """Keeps this job's newest price, replacing the one before.
+        """Keeps this job's newest price, replacing the one before, with `breakdown`: how
+        it was worked out, as JSON ("" for none).
 
         If the call already got its discount (on any job), the new price keeps it:
         `discount_if_given` is saved with it and returned. Otherwise it returns None.
@@ -194,8 +199,9 @@ class Database(Protocol):
         details: str,
         price: PriceUpdate,
     ) -> bool:
-        """Saves the job. The price, the discount and what was priced only ever come from
-        this job's saved quote (never a number from the agent), as `price` says.
+        """Saves the job. The price, the discount, what was priced and how the price was
+        worked out only ever come from this job's saved quote (never a number from the
+        agent), as `price` says.
 
         `seen_saves` is the `saves` number read just before (0 for a new job). The write
         only happens if nobody saved this job in between, in the same single statement;
@@ -336,21 +342,24 @@ class D1Database:
         details: str,
         price_cents: int,
         discount_if_given: int,
+        breakdown: str = "",
     ) -> int | None:
         # The new values are worked out before the old row is replaced, so EXISTS still
         # sees a discount given on this very job. NULL is written in the SQL itself:
         # Cloudflare can't receive Python's None (D1 refuses JavaScript's "undefined").
         await self._run(
             "INSERT OR REPLACE INTO quotes"
-            " (conversation_id, job, details, price_cents, discount_cents)"
+            " (conversation_id, job, details, price_cents, discount_cents, breakdown)"
             " VALUES (?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM quotes"
-            "   WHERE conversation_id = ? AND discount_cents IS NOT NULL) THEN ? ELSE NULL END)",
+            "   WHERE conversation_id = ? AND discount_cents IS NOT NULL) THEN ? ELSE NULL END,"
+            " NULLIF(?, ''))",
             conversation_id,
             job,
             details,
             price_cents,
             conversation_id,
             discount_if_given,
+            breakdown,
         )
         # The statement saved either the discount it was given or nothing at all.
         saved = await self.last_quote(conversation_id, job)
@@ -401,26 +410,29 @@ class D1Database:
         details: str,
         price: PriceUpdate,
     ) -> bool:
-        # "from_quote": these three come from this job's saved quote. "keep": a saved job
+        # "from_quote": these four come from this job's saved quote. "keep": a saved job
         # keeps its own. "none", or "keep" for a new job: NULL (a CASE with no match).
         from_quote = "(SELECT {} FROM quotes WHERE conversation_id = ? AND job = ?)"
         quoted_price = from_quote.format("price_cents")
         discount = from_quote.format("discount_cents")
         trip = from_quote.format("details")
+        breakdown = from_quote.format("breakdown")
         use_quote = (price, conversation_id, job)
         if seen_saves == 0:
             # A new job. If another save made it a moment ago, this changes nothing.
             changed = await self._run(
                 "INSERT INTO jobs (conversation_id, job, status, details,"
-                " price_cents, discount_cents, priced_trip) VALUES (?, ?, ?, ?,"
+                " price_cents, discount_cents, priced_trip, breakdown) VALUES (?, ?, ?, ?,"
                 f" CASE WHEN ? = 'from_quote' THEN {quoted_price} END,"
                 f" CASE WHEN ? = 'from_quote' THEN {discount} END,"
-                f" CASE WHEN ? = 'from_quote' THEN {trip} END)"
+                f" CASE WHEN ? = 'from_quote' THEN {trip} END,"
+                f" CASE WHEN ? = 'from_quote' THEN {breakdown} END)"
                 " ON CONFLICT (conversation_id, job) DO NOTHING",
                 conversation_id,
                 job,
                 status,
                 details,
+                *use_quote,
                 *use_quote,
                 *use_quote,
                 *use_quote,
@@ -434,10 +446,13 @@ class D1Database:
                 " WHEN 'keep' THEN discount_cents END,"
                 f" priced_trip = CASE ? WHEN 'from_quote' THEN {trip}"
                 " WHEN 'keep' THEN priced_trip END,"
+                f" breakdown = CASE ? WHEN 'from_quote' THEN {breakdown}"
+                " WHEN 'keep' THEN breakdown END,"
                 " saves = saves + 1, updated_at = datetime('now')"
                 " WHERE conversation_id = ? AND job = ? AND saves = ?",
                 status,
                 details,
+                *use_quote,
                 *use_quote,
                 *use_quote,
                 *use_quote,
@@ -673,7 +688,7 @@ class D1Database:
     async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
         rows = await self._rows(
             "SELECT c.conversation_id, c.started_at, c.way, c.code, j.job, j.status, j.details,"
-            " j.price_cents, j.discount_cents, j.priced_trip"
+            " j.price_cents, j.discount_cents, j.priced_trip, j.breakdown"
             " FROM (SELECT id, conversation_id, started_at, way, code FROM demo_calls"
             "   WHERE visitor_id = ? AND conversation_id IS NOT NULL"
             "   AND started_at > datetime('now', ?) ORDER BY id DESC LIMIT ?) AS c"
@@ -695,6 +710,7 @@ class D1Database:
                 None if row["price_cents"] is None else int(row["price_cents"]),
                 None if row["discount_cents"] is None else int(row["discount_cents"]),
                 row["priced_trip"],
+                row["breakdown"],
             )
             for row in rows
         ]

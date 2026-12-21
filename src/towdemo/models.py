@@ -346,12 +346,17 @@ def _one_of(*allowed: str) -> AfterValidator:
     return AfterValidator(pick)
 
 
+EXTENSION = re.compile(r"(?i)(?<=\d)[\s,;]*(?:extension|ext\.?|x|#)[\s.:]*\d+[\s.]*$")
+"""An extension after a number, like " ext 22", "x22" or ", extension 22"."""
+
+
 def _digits(value: object) -> str:
     """A phone number, digits only (at most 20), however the agent wrote it. A number
-    sent as 3105550147.0 loses its ".0" first, so it keeps its own last digits."""
+    sent as 3105550147.0 loses its ".0" first, and an extension at the end ("ext 22") is
+    cut off, so the number keeps its own last digits."""
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    return re.sub(r"\D", "", _text(value))[:20]
+    return re.sub(r"\D", "", EXTENSION.sub("", _text(value)))[:20]
 
 
 Digits = Annotated[str, BeforeValidator(_digits)]
@@ -523,6 +528,43 @@ class TokenAnswer(BaseModel):
     demo_calls_left: int
 
 
+class PriceLine(BaseModel):
+    """One line of a price, like "14 more miles at $5 a mile" and 7000 cents."""
+
+    label: str
+    cents: int
+
+
+class PriceBreakdown(BaseModel):
+    """How get_quote worked out a price, saved with it (the job card shows it later)."""
+
+    meters: int = 0
+    """The tow's driving distance from Google Routes. 0 for roadside help."""
+    billed_miles: int = 0
+    """The miles the price counts: every started mile."""
+    lines: list[PriceLine]
+    """The price, line by line. They add up to the price."""
+    arrives_at: str | None = None
+    """When the driver comes, for a job wanted later (Los Angeles time, like
+    "2026-12-25T09:00:00-08:00"), or None for "as soon as possible"."""
+
+
+class Fact(BaseModel):
+    """One thing on a job card, like "Goes into neutral" and "Yes"."""
+
+    label: str
+    text: str
+
+
+class TextMessage(BaseModel):
+    """The text a booked customer would get. The demo shows it on the page and sends nothing."""
+
+    to_last4: str | None = None
+    """The last 4 digits of the number it would go to."""
+    text: str
+    """The message, one line per line."""
+
+
 class JobCard(BaseModel):
     """One job on the live board. Money is in whole cents."""
 
@@ -540,6 +582,24 @@ class JobCard(BaseModel):
     you_pay_cents: int | None = None
     """What the caller pays: the price minus the discount, or 0 when insurance pays."""
     insurance_pays: bool = False
+    trip_miles: float | None = None
+    """A tow's driving distance in miles, to one decimal. None for roadside help."""
+    billed_miles: int | None = None
+    """The miles the price counts: every started mile."""
+    price_lines: list[PriceLine] | None = None
+    """How the price was worked out, line by line, before the discount."""
+    customer: str | None = None
+    """The caller's name, as they gave it."""
+    phone_last4: str | None = None
+    """The last 4 digits of the caller's number. The whole number is never saved."""
+    noted: list[Fact] = []
+    """What the dispatcher wrote down: what's wrong, neutral, keys, notes and so on."""
+    text_message: TextMessage | None = None
+    """For a booked job, the text the customer would get."""
+    handoff: str | None = None
+    """For a job a person finishes (callback), why, in plain words."""
+    change_asked: bool = False
+    """The caller asked to change a booked job, so the office would call back about it."""
 
 
 class CallCard(BaseModel):
