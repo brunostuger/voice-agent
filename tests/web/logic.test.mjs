@@ -266,13 +266,13 @@ test("a job with no price and nobody to finish it says why, and promises no call
     customer: "Pat",
     phone_last4: "0147",
     handoff: null,
-    no_price: "BSV Towing doesn't tow an RV or motorhome.",
+    no_price: "BSV Towing doesn't work on an RV or motorhome.",
   });
   assert.equal(rv.status, "Not booked");
   assert.equal(rv.handoff, null);
-  assert.deepEqual(rv.noPrice, { title: "Not booked", text: "BSV Towing doesn't tow an RV or motorhome." });
+  assert.deepEqual(rv.noPrice, { title: "Not booked", text: "BSV Towing doesn't work on an RV or motorhome." });
   const plain = jobCard({ job: 1, status: "callback", service: "Tow", pickup: "x" });
-  assert.equal(plain.noPrice.text, "No price was given for this job.");
+  assert.equal(plain.noPrice.text, "No price was given for this job, and the demo calls nobody back.");
   assert.equal(jobCard(BOOKED_TOW).noPrice, null);
 });
 

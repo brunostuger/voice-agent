@@ -387,6 +387,7 @@ def test_unknown_answers_never_show_and_neutral_is_only_for_tows() -> None:
 
 def test_a_crash_shows_the_insurance_and_another_spot_shows_its_own_words() -> None:
     details = {
+        "reason": "Accident",
         "insurance_full_coverage": "unsure",
         "insurance_company": "Example Mutual",
         "vehicle_spot": "Other",
@@ -399,6 +400,16 @@ def test_a_crash_shows_the_insurance_and_another_spot_shows_its_own_words() -> N
         ("Insurance company", "Example Mutual"),
         ("Where it's parked", "on the ramp to the 110"),
     ]
+    # Insurance only matters for a crash: a plain tow never shows it.
+    plain = job_card(
+        row(
+            details=json.dumps({"insurance_full_coverage": "no"}),
+            priced_trip=priced(full_coverage=False),
+        )
+    )
+    assert facts(plain) == []
+    crash = job_card(row(priced_trip=priced(accident=True, full_coverage=False)))
+    assert ("Full coverage", "No") in facts(crash)
 
 
 def test_a_long_number_in_free_text_keeps_only_its_last_4_digits() -> None:
@@ -509,6 +520,8 @@ def test_the_text_to_the_caller_names_the_person_the_driver_calls() -> None:
 def test_the_greeting_uses_only_a_first_name_that_is_a_word() -> None:
     masked = job_card(row(details=json.dumps({"contact_name": "3105550147"}))).text_message
     assert masked is not None and masked.text.startswith("BSV Towing: Hi, your tow")
+    titled = job_card(row(details=json.dumps({"contact_name": "Dr. Pat Example"}))).text_message
+    assert titled is not None and titled.text.startswith("BSV Towing: Hi Pat, your tow")
 
 
 def test_a_long_number_in_a_name_keeps_only_its_last_4_digits() -> None:
@@ -548,13 +561,26 @@ def test_a_job_a_person_finishes_says_why() -> None:
 
 
 def test_a_job_with_no_price_and_nobody_to_finish_it_promises_no_call() -> None:
+    no_price = "No price was given for this job, and the demo calls nobody back."
     plain = callback()
-    assert (plain.handoff, plain.no_price) == (None, "No price was given for this job.")
+    assert (plain.handoff, plain.no_price) == (None, no_price)
     jump = callback(reason="Jump Start", vehicle_make="Freightliner")  # heavy, but no tow
-    assert (jump.handoff, jump.no_price) == (None, "No price was given for this job.")
+    assert (jump.handoff, jump.no_price) == (None, no_price)
     rv = callback(vehicle_type="rv", vehicle_make="Winnebago")
-    assert (rv.handoff, rv.no_price) == (None, "BSV Towing doesn't tow an RV or motorhome.")
-    assert callback(vehicle_type="trailer").no_price == "BSV Towing doesn't tow a trailer."
+    assert (rv.handoff, rv.no_price) == (None, "BSV Towing doesn't work on an RV or motorhome.")
+    assert callback(vehicle_type="trailer").no_price == "BSV Towing doesn't work on a trailer."
+
+
+def test_a_vehicle_we_dont_work_on_is_never_handed_to_a_person() -> None:
+    # get_quote turns these away before anything else, so the card never promises a call.
+    refused = "BSV Towing doesn't work on an RV or motorhome."
+    for saved in (
+        {"vehicle_type": "rv", "vehicle_make": "Freightliner"},  # a heavy chassis
+        {"vehicle_type": "rv", "private_property": "yes"},
+        {"vehicle_type": "rv", "pickup_lat": 33.3428, "pickup_lng": -118.3278},  # the island
+    ):
+        card = callback(**saved)
+        assert (card.handoff, card.no_price) == (None, refused), saved
     assert job_card(row()).no_price is None  # only for jobs with no price
 
 

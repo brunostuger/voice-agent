@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 
-from towdemo import phone
+from towdemo import board, phone
 from towdemo.app import TOO_MANY_CODES, app
 from towdemo.models import (
     BoardAnswer,
@@ -89,6 +89,8 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     assert set(PriceLine.model_fields) == {"label", "cents"}
     assert "line.label" in logic and "line.cents" in logic
     assert "text" in TextMessage.model_fields and "message.text" in logic
+    # The page's words for a job with no reason given are the server's, letter for letter.
+    assert f'const NO_PRICE = "{board.NO_PRICE}";' in logic
     # Short names the pattern above can't tell from other words: the code and the call's way.
     assert "answer?.code" in logic and 'call?.way === "phone"' in logic
 

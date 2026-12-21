@@ -602,7 +602,8 @@ class JobCard(BaseModel):
     handoff: str | None = None
     """For a job a person finishes (callback), why, in plain words."""
     no_price: str | None = None
-    """For a job with no price that no person finishes (callback), why, in plain words."""
+    """For a job with no price that no person finishes (callback), why, in plain words:
+    a vehicle BSV Towing doesn't work on, or no price given."""
     change_asked: bool = False
     """The caller asked to change a booked job, so the office would call back about it."""
 

@@ -18,7 +18,7 @@ in each one. A card holds plain facts, never everything the agent saved:
   A long number inside a note keeps only its last 4 digits too.
 - A booked job gets the text message the customer would get (the demo sends no texts).
   A job a person finishes says why, in plain words. A job with no price and no such reason
-  (a vehicle BSV Towing doesn't tow, or no price given) says that, and promises no call.
+  (a vehicle BSV Towing doesn't work on, or no price given) says that, and promises no call.
 
 Money is in whole cents, like everywhere else. Everything on a card came from a caller or
 from Google, so the page must show it as plain text, never as HTML.
@@ -51,6 +51,7 @@ from towdemo.quotes import (
     dropoff_name,
     inside,
     insurance_pays,
+    is_crash,
     is_tow,
     say_when,
     service_of,
@@ -90,8 +91,10 @@ SERVICE_WORDS = {
 """How the text message names each service: "your tow is booked"."""
 LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
 """7 digits or more in a row (spaces, dashes of any length, dots, slashes, underscores and
-brackets between them allowed): a phone or claim number a caller said inside free text."""
-NO_PRICE = "No price was given for this job."
+brackets between them allowed): a phone or claim number a caller said inside free text.
+Not commas: "gate 1234, 1000 Main St" would lose the gate code the driver needs."""
+NO_PRICE = "No price was given for this job, and the demo calls nobody back."
+"""The dispatcher may have offered a call back (when the map or pricing wasn't answering)."""
 
 
 def board(rows: list[BoardRow]) -> list[CallCard]:
@@ -159,9 +162,12 @@ def job_card(row: BoardRow) -> JobCard:
     if row.status == BOOKED:
         card["text_message"] = text_message(card, saved, plan)
     elif row.status == CALLBACK:
-        card["handoff"] = why_a_person(saved)
+        # The same order as get_quote: a vehicle we don't work on is turned away before
+        # anything else, so it's never handed to a person.
+        refused = refused_vehicle(saved)
+        card["handoff"] = None if refused else why_a_person(saved)
         if card["handoff"] is None:
-            card["no_price"] = why_no_price(saved)
+            card["no_price"] = refused or NO_PRICE
     return JobCard.model_validate(card)
 
 
@@ -190,6 +196,9 @@ def noted(
         return _first(_yes_no, priced.get(name), saved.get(saved_name or name))
 
     service = priced.get("reason") or saved.get("reason")
+    issue = priced.get("vehicle_issue") or saved.get("vehicle_issue")
+    crash = (trip is not None and is_crash(trip)) or "Accident" in (service, saved.get("reason"))
+    crash = crash or issue == "car_accident"
     add("What's wrong", _first(_issue, priced.get("vehicle_issue"), saved.get("vehicle_issue")))
     add("In their words", _first(_note, saved.get("problem"), priced.get("issue_said")))
     if service in TOW_SERVICES:
@@ -199,8 +208,9 @@ def noted(
         add("Needs pulling out first", "Yes")
     add("Usable spare tire", answer("has_usable_spare"))
     add("Gas", _first(FUEL_WORDS.get, saved.get("fuel_choice")))
-    add("Full coverage", answer("full_coverage", "insurance_full_coverage"))
-    add("Insurance company", _first(_note, saved.get("insurance_company")))
+    if crash:  # insurance only matters for a crash
+        add("Full coverage", answer("full_coverage", "insurance_full_coverage"))
+        add("Insurance company", _first(_note, saved.get("insurance_company")))
     add("Where it's parked", _spot(saved))
     if saved.get("private_property") == "yes":
         add("On private property", "Yes")
@@ -328,9 +338,10 @@ def text_message(
 
 
 def _hello(name: str | None) -> str:
-    """ "Hi Pat," from "Pat Example", or "Hi," when the name doesn't start with a word."""
-    first = (name or "").split()[:1]
-    return f"Hi {first[0]}," if first and first[0][0].isalpha() else "Hi,"
+    """ "Hi Pat," from "Pat Example" or "Dr. Pat Example" (a title is skipped), or "Hi,"
+    when the name doesn't start with a word."""
+    words = [word for word in (name or "").split() if not word.endswith(".")]
+    return f"Hi {words[0]}," if words and words[0][0].isalpha() else "Hi,"
 
 
 def why_a_person(saved: dict[str, Any]) -> str | None:
@@ -348,10 +359,10 @@ def why_a_person(saved: dict[str, Any]) -> str | None:
     return None
 
 
-def why_no_price(saved: dict[str, Any]) -> str:
-    """Why a job nobody finishes has no price: a vehicle BSV Towing doesn't tow, or none given."""
+def refused_vehicle(saved: dict[str, Any]) -> str | None:
+    """Why a job has no price when it's a vehicle BSV Towing doesn't work on, or None."""
     vehicle = VEHICLES_WE_DONT_TOW.get(_text(saved.get("vehicle_type")).lower())
-    return f"{COMPANY} doesn't tow {vehicle}." if vehicle else NO_PRICE
+    return f"{COMPANY} doesn't work on {vehicle}." if vehicle else None
 
 
 def _stop_list(saved: dict[str, Any]) -> list[dict[str, Any]]:

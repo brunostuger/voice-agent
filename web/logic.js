@@ -84,6 +84,8 @@ export function money(cents) {
 }
 
 const STATUS_WORDS = { booked: "Booked", quote: "Price given", callback: "Handed off" };
+/** What a job with no price says when the server gives no reason (the server's NO_PRICE). */
+const NO_PRICE = "No price was given for this job, and the demo calls nobody back.";
 
 /** The last 4 digits of a phone number, or "" when the value isn't exactly 4 digits.
  * The server only ever saves the last 4. */
@@ -116,9 +118,10 @@ function factRows(facts) {
  * The words on one job card. Everything in a job came from a caller or from Google, so
  * the page shows these as plain text, never as HTML.
  *
- * Always on the card: the facts, the price, and either the text message the customer
- * would get (booked), why a person finishes the job (handed off), why a job has no price
- * (not booked, with no promise of a call), or the change asked after the booking. Behind "Job details": how the price was worked out, line by line,
+ * Always on the card: the facts and the price. A booked job adds the text message the
+ * customer would get, and the change asked after the booking, if any. A job with no price
+ * adds why a person finishes it (handed off), or why it has no price (not booked, with no
+ * promise of a call). Behind "Job details": how the price was worked out, line by line,
  * and what the dispatcher wrote down.
  */
 export function jobCard(job) {
@@ -176,7 +179,7 @@ export function jobCard(job) {
   }
   const noPrice =
     job.status === "callback" && !handedOff
-      ? { title: "Not booked", text: typeof job.no_price === "string" && job.no_price ? job.no_price : "No price was given for this job." }
+      ? { title: "Not booked", text: typeof job.no_price === "string" && job.no_price ? job.no_price : NO_PRICE }
       : null;
   const change =
     job.status === "booked" && job.change_asked === true
