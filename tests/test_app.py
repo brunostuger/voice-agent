@@ -672,12 +672,33 @@ def test_the_board_stays_locked_without_its_rate_limit(visits: Visits) -> None:
 # The visitor's phone code
 
 
-def get_code(visits: Visits, **headers: str) -> Response:
-    return visits.client.post("/api/code", headers={**VISITOR_ADDRESS, **headers})
+def get_code(visits: Visits, token: str = "call-for-code", **headers: str) -> Response:
+    return visits.client.post(
+        "/api/code", json={"turnstile_token": token}, headers={**VISITOR_ADDRESS, **headers}
+    )
 
 
 def test_the_phone_code_needs_a_ticket(visits: Visits) -> None:
     assert get_code(visits).status_code == 401
+    assert visits.siteverify.asked == []
+
+
+def test_a_ticket_alone_gets_no_phone_code_the_robot_check_must_pass_again(
+    visits: Visits,
+) -> None:
+    assert open_session(visits).status_code == 200
+    for token in ("", "good-token"):  # none, or a token made for opening a visit
+        response = get_code(visits, token=token)
+        assert response.status_code == 403
+        assert response.json()["detail"] == "The robot check didn't pass"
+    connection = visits.database._binding.connection
+    assert connection.execute("SELECT count(*) FROM phone_codes").fetchone()[0] == 0
+
+
+def test_phone_codes_stay_locked_without_the_robot_check_secret(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    app.dependency_overrides[get_env] = lambda: FakeEnv(TURNSTILE_SECRET_KEY="")
+    assert get_code(visits).status_code == 503
 
 
 def test_a_visitor_gets_a_phone_code_and_the_number_to_call(visits: Visits) -> None:
@@ -790,6 +811,15 @@ def test_a_signed_request_for_another_twilio_account_is_turned_away(visits: Visi
 
 def test_a_huge_request_is_turned_away(visits: Visits) -> None:
     assert twilio(visits, "/twilio/voice", {"Extra": "x" * 20_000}).status_code == 413
+
+
+def test_a_huge_request_that_doesnt_say_its_size_is_turned_away(visits: Visits) -> None:
+    def chunks() -> Iterator[bytes]:
+        for _ in range(20):
+            yield b"x" * 1000  # sent in pieces, with no content-length header
+
+    response = visits.client.post("/twilio/voice", content=chunks())
+    assert response.status_code == 413
 
 
 def test_a_request_that_says_its_huge_is_turned_away_before_its_read(visits: Visits) -> None:

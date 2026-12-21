@@ -166,10 +166,9 @@ def twilio_signature(url: str, params: list[tuple[str, str]], auth_token: str) -
     """Twilio's signature for a request: the web address, then every form field's name and
     value sorted by name, signed with the auth token (HMAC-SHA1), in base64.
     https://www.twilio.com/docs/usage/webhooks/webhooks-security"""
-    text = url
-    for name in sorted({name for name, _ in params}):
-        for value in sorted({value for field, value in params if field == name}):
-            text += name + value
+    # Sorting the (name, value) pairs sorts by name, then by value, like Twilio does; a
+    # pair sent twice counts once.
+    text = url + "".join(name + value for name, value in sorted(set(params)))
     digest = hmac.new(auth_token.encode(), text.encode(), hashlib.sha1).digest()
     return base64.b64encode(digest).decode()
 
@@ -294,7 +293,14 @@ async def answer(database: Database, call: PhoneCall, hash_secret: str) -> str:
     number = caller_number(call.caller)
     if number is None:
         return hang_up(HIDDEN)
-    left = await visitors.phone_calls_left(database, visitors.scramble_phone(number, hash_secret))
+    phone_key = visitors.scramble_phone(number, hash_secret)
+    # Only looked at here, not counted: a code is counted when it's typed (take_code).
+    day = budget.los_angeles_day()
+    if await database.code_tries(day, phone_key) >= TRIES_PER_CALLER:
+        return hang_up(TOO_MANY_TRIES)
+    if await database.code_tries(day, ALL_CALLERS) >= TRIES_PER_DAY:
+        return hang_up(LINE_RESTING)
+    left = await visitors.phone_calls_left(database, phone_key)
     if left.demo == 0:
         return hang_up(DEMO_FULL)
     if left.yours == 0:

@@ -279,6 +279,30 @@ async def test_a_caller_is_asked_for_the_code() -> None:
     assert 'action="/twilio/code?try=1"' in twiml
 
 
+async def test_a_number_out_of_tries_for_today_isnt_asked_for_a_code() -> None:
+    line = Line()
+    for _ in range(phone.TRIES_PER_CALLER):
+        await line.type_code("0000")
+    twiml = await answer(line.database, line.call(), SECRET)
+    assert spoken(twiml) == [phone.TOO_MANY_TRIES]
+    # Another number is still asked, and answering never counts a try.
+    other = line.call(caller="+13105550147")
+    for _ in range(3):
+        assert "<Gather" in await answer(line.database, other, SECRET)
+    key = visitors.scramble_phone("+13105550147", SECRET)
+    assert await line.database.code_tries("2026-12-21", key) == 0
+
+
+async def test_when_the_line_is_resting_for_the_day_callers_hear_so_first() -> None:
+    line = Line()
+    line.sql(
+        "INSERT INTO code_tries (day, caller, tries) VALUES ('2026-12-21', 'all callers', ?)",
+        phone.TRIES_PER_DAY,
+    )
+    twiml = await answer(line.database, line.call(), SECRET)
+    assert spoken(twiml) == [phone.LINE_RESTING]
+
+
 async def test_a_hidden_number_is_told_how_to_try_the_demo_instead() -> None:
     line = Line()
     twiml = await answer(line.database, line.call(caller="+266696687"), SECRET)

@@ -267,6 +267,11 @@ class Database(Protocol):
         """How many codes asked for from this internet address still work."""
         ...
 
+    async def code_tries(self, day: str, caller: str) -> int:
+        """How many codes `caller` (a scrambled phone number, or "all callers") typed on
+        `day`, without counting one."""
+        ...
+
     async def count_code_try(self, day: str, caller: str, limit: int) -> bool:
         """Counts one code typed on the phone, if `caller` (a scrambled phone number, or
         "all callers" for the whole day) typed fewer than `limit` on `day`. False, with
@@ -612,6 +617,12 @@ class D1Database:
             address_key,
         )
         return int(rows[0]["live"])
+
+    async def code_tries(self, day: str, caller: str) -> int:
+        rows = await self._rows(
+            "SELECT tries FROM code_tries WHERE day = ? AND caller = ?", day, caller
+        )
+        return int(rows[0]["tries"]) if rows else 0
 
     async def count_code_try(self, day: str, caller: str, limit: int) -> bool:
         if limit <= 0:

@@ -36,6 +36,7 @@ from towdemo.models import (
     ApplyDiscountRequest,
     BoardAnswer,
     CodeAnswer,
+    CodeRequest,
     FindPlaceAnswer,
     FindPlaceRequest,
     GetQuoteAnswer,
@@ -442,18 +443,32 @@ async def api_token(
 
 @app.post("/api/code")
 async def api_code(
-    request: Request, response: Response, env: Env, database: Db, limit: SessionLimit
+    body: CodeRequest,
+    request: Request,
+    response: Response,
+    env: Env,
+    database: Db,
+    http: Http,
+    limit: SessionLimit,
 ) -> CodeAnswer:
     """The visitor's code for calling the demo number: the one that still works, or a new one.
 
-    401 without a working ticket, 409 "No calls left today", 429 after too many requests
-    from one internet address or when that address already holds as many working codes as
-    it may, 503 when the database isn't answering or no free code turned up.
+    A code starts a call, so it needs what a browser call needs: a working ticket (401
+    otherwise) and a fresh robot check made for the "call" action (403). Then 409 "No
+    calls left today", 429 after too many requests from one internet address or when that
+    address already holds as many working codes as it may, 503 when a secret is missing,
+    the database isn't answering or no free code turned up.
     """
     response.headers["cache-control"] = "no-store"
-    _, address = _visitor_address(request, env)
+    robot_secret = getattr(env, "TURNSTILE_SECRET_KEY", "")
+    if not robot_secret:
+        logger.error("TURNSTILE_SECRET_KEY is not set, so phone codes are locked")
+        raise HTTPException(status_code=503, detail="Calls are not set up")
+    ip, address = _visitor_address(request, env)
     await _slow_down(limit, f"code:{address}")
     visitor = await _known_visitor(request, database)
+    if not await _robot_check(http, robot_secret, body.turnstile_token, ip, CALL):
+        raise HTTPException(status_code=403, detail="The robot check didn't pass")
     try:
         code = await visitors.get_code(database, visitor, address)
     except visitors.TooManyCodesError as error:

@@ -482,6 +482,14 @@ class SessionAnswer(BaseModel):
     demo_calls_left: int
 
 
+class CodeRequest(BaseModel):
+    """What the demo page sends to /api/code when the visitor wants to call the number."""
+
+    turnstile_token: Annotated[str, StringConstraints(max_length=2048)] = ""
+    """A fresh robot check token, made for starting a call (its action is "call"): a code
+    starts a call, so it needs the same check as a browser call."""
+
+
 class CodeAnswer(BaseModel):
     """The visitor's phone code, for calling the demo number instead of using the browser."""
 
