@@ -417,8 +417,11 @@ async def test_when_elevenlabs_doesnt_answer_no_call_is_counted() -> None:
     line = Line()
     code, _ = await line.code()
     line.elevenlabs.error = HttpError(503, "down")
-    assert spoken(await line.type_code(code)) == [phone.NOT_ANSWERING]
+    assert spoken(await line.type_code(code)) == [phone.CODE_NOT_ANSWERING]
     assert line.calls() == []
+    # The code is used up, so the caller is told to get a new one: the old one won't work.
+    line.elevenlabs.error = None
+    assert spoken(await line.type_code(code))[0] == phone.TRY_AGAIN
 
 
 async def test_a_code_whose_visitor_has_no_calls_left_connects_nobody() -> None:

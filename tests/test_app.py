@@ -792,6 +792,13 @@ def test_a_huge_request_is_turned_away(visits: Visits) -> None:
     assert twilio(visits, "/twilio/voice", {"Extra": "x" * 20_000}).status_code == 413
 
 
+def test_a_request_that_says_its_huge_is_turned_away_before_its_read(visits: Visits) -> None:
+    response = visits.client.post(
+        "/twilio/voice", content=b"From=x", headers={"content-length": "20000000"}
+    )
+    assert response.status_code == 413
+
+
 @pytest.mark.parametrize(
     "env",
     [
@@ -841,9 +848,20 @@ class TriesFail(D1Database):
         raise RuntimeError("D1 is down")
 
 
+class CountingFails(D1Database):
+    async def count_calls(self, *args: Any) -> Any:
+        raise RuntimeError("D1 is down")
+
+
 def test_a_failing_database_tells_the_caller_to_try_again(visits: Visits) -> None:
     app.dependency_overrides[get_database] = lambda: TriesFail(visits.database._binding)
     response = twilio(visits, "/twilio/code?try=1", {"Digits": "1234"})
     assert response.status_code == 200
-    assert phone.NOT_ANSWERING in response.text
+    # The code may already be used up, so the caller is told to get a new one.
+    assert phone.CODE_NOT_ANSWERING in response.text
     assert "<Hangup/>" in response.text
+    # Before any code, a failure just says to try again.
+    app.dependency_overrides[get_database] = lambda: CountingFails(visits.database._binding)
+    response = twilio(visits, "/twilio/voice")
+    assert response.status_code == 200
+    assert phone.NOT_ANSWERING in response.text

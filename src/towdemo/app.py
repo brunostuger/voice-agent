@@ -509,9 +509,18 @@ async def twilio_call(request: Request, env: Env) -> phone.PhoneCall:
     if not (auth_token and account):
         logger.error("A Twilio secret is missing, so phone calls are locked")
         raise HTTPException(status_code=503, detail="Phone calls are not set up")
+    # The size Twilio says first, so a huge body is refused before it's read; then the
+    # size really read, for a request that doesn't say.
+    too_big = HTTPException(status_code=413, detail="Too big")
+    try:
+        said = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        said = 0
+    if said > phone.LONGEST_BODY:
+        raise too_big
     body = await request.body()
     if len(body) > phone.LONGEST_BODY:
-        raise HTTPException(status_code=413, detail="Too big")
+        raise too_big
     params = parse_qsl(body.decode("utf-8", errors="replace"), keep_blank_values=True)
     query = request.scope.get("query_string", b"").decode("latin-1")
     url = phone.PUBLIC_ORIGIN + request.url.path + (f"?{query}" if query else "")
@@ -577,4 +586,4 @@ async def twilio_code(
         return _twiml(await phone.take_code(database, elevenlabs, setup, call, this_try))
     except Exception:
         logger.exception("Taking a code on phone call %s failed", call.call_sid)
-        return _twiml(phone.hang_up(phone.NOT_ANSWERING))
+        return _twiml(phone.hang_up(phone.CODE_NOT_ANSWERING))

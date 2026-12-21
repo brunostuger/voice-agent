@@ -64,7 +64,12 @@ TRIES_PER_CALLER = 9
 TRIES_PER_DAY = 300
 """Codes all callers together may type each day. With at most a few dozen codes working
 at once out of 10,000, this keeps a lucky guess very unlikely, even from callers who hide
-behind many different numbers."""
+behind many different numbers (a caller's number can be faked).
+
+The price, chosen on purpose: someone who types 300 wrong codes in a day (about 34
+numbers at 9 each) closes the phone line until midnight. They'd still have spent a hundred
+calls on it, the browser button keeps working, and a guessed code would start a call on a
+stranger's allowance and put the guesser's job on that stranger's board."""
 ALL_CALLERS = "all callers"
 
 VOICE = "Polly.Matthew-Neural"
@@ -110,6 +115,12 @@ LINE_RESTING = (
 NOT_ANSWERING = (
     "Sorry, the demo line isn't answering right now. Please try again in a minute. Goodbye."
 )
+CODE_NOT_ANSWERING = (
+    f"Sorry, the demo line isn't answering right now. Please get a new code at {SITE} "
+    "and try again in a minute. Goodbye."
+)
+"""Once a code was typed, it may already be used up (it works once), so trying again
+needs a new one. The demo page shows a new code as soon as the old one is used."""
 
 
 @dataclass(frozen=True)
@@ -328,7 +339,7 @@ async def take_code(
             http, setup, number, call.called or DEMO_NUMBER, call_start_values(caller_number=number)
         )
     except RegisterCallError:
-        return hang_up(NOT_ANSWERING)
+        return hang_up(CODE_NOT_ANSWERING)
 
     started = await visitors.start_call(
         database,
