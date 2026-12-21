@@ -20,7 +20,9 @@ from towdemo.models import (
     BoardAnswer,
     CallCard,
     CodeAnswer,
+    Fact,
     JobCard,
+    PriceLine,
     SessionAnswer,
     TextMessage,
     TokenAnswer,
@@ -78,6 +80,15 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     assert {"seconds_left", "phone_number"} <= read_fields
     # And the job details' (a misspelled one would quietly show nothing).
     assert {"price_lines", "billed_miles", "trip_miles", "phone_last4", "to_last4"} <= read_fields
+    assert {"text_message", "no_price"} <= read_fields
+    # One-word names the pattern can't see: each one the page reads must be one the server sends.
+    for name in ("customer", "noted", "handoff", "stops", "status", "service", "pickup"):
+        assert f"job.{name}" in logic and name in JobCard.model_fields, name
+    assert set(Fact.model_fields) == {"label", "text"}
+    assert "fact.label" in logic and "fact.text" in logic
+    assert set(PriceLine.model_fields) == {"label", "cents"}
+    assert "line.label" in logic and "line.cents" in logic
+    assert "text" in TextMessage.model_fields and "message.text" in logic
     # Short names the pattern above can't tell from other words: the code and the call's way.
     assert "answer?.code" in logic and 'call?.way === "phone"' in logic
 

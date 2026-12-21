@@ -117,13 +117,15 @@ function factRows(facts) {
  * the page shows these as plain text, never as HTML.
  *
  * Always on the card: the facts, the price, and either the text message the customer
- * would get (booked), why a person finishes the job (handed off), or the change asked
- * after the booking. Behind "Job details": how the price was worked out, line by line,
+ * would get (booked), why a person finishes the job (handed off), why a job has no price
+ * (not booked, with no promise of a call), or the change asked after the booking. Behind "Job details": how the price was worked out, line by line,
  * and what the dispatcher wrote down.
  */
 export function jobCard(job) {
   const lines = [];
   lines.push({ label: "Pickup", text: job.pickup });
+  const stops = (Array.isArray(job.stops) ? job.stops : []).filter((stop) => typeof stop === "string" && stop);
+  stops.forEach((stop, index) => lines.push({ label: stops.length > 1 ? `Stop ${index + 1}` : "Stop", text: stop }));
   if (job.dropoff) lines.push({ label: "Drop-off", text: job.dropoff });
   const trip = miles(job.trip_miles);
   if (trip) lines.push({ label: "Trip", text: `${trip} by road` });
@@ -160,19 +162,22 @@ export function jobCard(job) {
     textMessage = { to: to ? `To the phone ending in ${to}` : "To the customer's phone", text: message.text };
   }
 
+  // A job with no price: a person finishes it when the server names why, otherwise it's
+  // simply not booked, and nobody is promised a call.
+  const handedOff = job.status === "callback" && typeof job.handoff === "string" && job.handoff !== "";
   let handoff = null;
-  if (job.status === "callback") {
+  if (handedOff) {
     const name = job.customer || "the customer";
     const ending = lastFour(job.phone_last4);
     const next = ending
       ? `On a real line, a dispatcher would call ${name} back at the number ending in ${ending} to finish setting it up.`
       : "On a real line, a dispatcher would take it from here.";
-    handoff = {
-      title: "Passed to a dispatcher",
-      why: typeof job.handoff === "string" ? job.handoff : "",
-      next: `${next} This demo calls nobody.`,
-    };
+    handoff = { title: "Passed to a dispatcher", why: job.handoff, next: `${next} This demo calls nobody.` };
   }
+  const noPrice =
+    job.status === "callback" && !handedOff
+      ? { title: "Not booked", text: typeof job.no_price === "string" && job.no_price ? job.no_price : "No price was given for this job." }
+      : null;
   const change =
     job.status === "booked" && job.change_asked === true
       ? {
@@ -182,13 +187,14 @@ export function jobCard(job) {
       : null;
 
   return {
-    status: STATUS_WORDS[job.status] ?? job.status,
+    status: noPrice ? "Not booked" : (STATUS_WORDS[job.status] ?? job.status),
     booked: job.status === "booked",
     title: job.service,
     lines,
     prices,
     textMessage,
     handoff,
+    noPrice,
     change,
     details: breakdown.length > 0 || noted.length > 0 ? { breakdown, milesNote, noted } : null,
   };

@@ -175,6 +175,10 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 }
 .handoff h5 { font-size: 1rem; font-weight: 500; color: var(--amber); }
 .handoff p { color: #c9ccd1; font-size: .9375rem; overflow-wrap: anywhere; }
+/* A job with no price that nobody finishes */
+.no-price { margin-top: .9rem; padding: .9rem; border-radius: 12px; display: grid; gap: .35rem; border: 1px solid var(--line-2); background: var(--panel); }
+.no-price h5 { font-size: 1rem; font-weight: 500; }
+.no-price p { color: #c9ccd1; font-size: .9375rem; }
 
 /* Job details: the price line by line and what the dispatcher wrote down */
 .details-toggle {

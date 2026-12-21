@@ -66,6 +66,9 @@ DODGER_TO_PIER = plan(
 """The $160 tow's breakdown: 28,500 meters is 17.8 miles, billed as 18."""
 
 
+STOP = {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812}
+
+
 def facts(card: JobCard) -> list[tuple[str, str]]:
     return [(fact.label, fact.text) for fact in card.noted]
 
@@ -264,8 +267,9 @@ def test_the_board_reads_only_this_visitors_recent_calls() -> None:
 
 
 def test_a_booked_tow_shows_its_miles_and_how_the_price_was_worked_out() -> None:
-    card = job_card(row(breakdown=DODGER_TO_PIER))
+    card = job_card(row(breakdown=DODGER_TO_PIER, priced_trip=priced(stops=[STOP])))
     assert (card.trip_miles, card.billed_miles) == (17.8, 18)
+    assert card.stops == ["Pico and Western"]  # the miles include the stop
     assert [(line.label, line.cents) for line in card.price_lines or []] == [
         ("Tow, first 5 miles included", 95_00),
         ("13 more miles at $5 a mile", 65_00),
@@ -278,6 +282,32 @@ def test_a_breakdown_that_doesnt_add_up_to_the_price_never_shows() -> None:
     assert job_card(row(breakdown="{not json")).price_lines is None
     assert job_card(row(breakdown=None)).price_lines is None  # a price from before breakdowns
     assert job_card(row(breakdown=DODGER_TO_PIER, price_cents=None)).price_lines is None
+
+
+def test_the_miles_are_rounded_up_and_billed_miles_show_only_when_they_cost_more() -> None:
+    # 20,925 meters is 13.0023 miles: shown as 13.1, never as 13.0 "billed as 14".
+    card = job_card(
+        row(
+            breakdown=plan(("Tow", 95_00), ("9 more miles", 45_00), meters=20_925, billed=14),
+            price_cents=140_00,
+        )
+    )
+    assert (card.trip_miles, card.billed_miles) == (13.1, 14)
+    # A 3.2-mile tow is inside the 5 miles the hook-up includes: its billed miles change nothing.
+    short = job_card(
+        row(
+            breakdown=plan(("Tow, first 5 miles included", 95_00), meters=5_100, billed=4),
+            price_cents=95_00,
+        )
+    )
+    assert (short.trip_miles, short.billed_miles) == (3.2, None)
+    tiny = job_card(
+        row(
+            breakdown=plan(("Tow, first 5 miles included", 95_00), meters=60, billed=1),
+            price_cents=95_00,
+        )
+    )
+    assert tiny.trip_miles == 0.1  # never 0.0
 
 
 def test_roadside_help_shows_its_lines_but_no_miles() -> None:
@@ -335,6 +365,17 @@ def test_an_answer_get_quote_priced_wins_over_the_agents_save() -> None:
     assert facts(winch) == []  # get_quote priced it without winching
 
 
+def test_a_caller_who_doesnt_know_shows_as_not_sure() -> None:
+    # get_quote's own question sends "not_sure" for "I don't know".
+    card = job_card(row(priced_trip=priced(goes_into_neutral="not_sure")))
+    assert facts(card) == [("Goes into neutral", "Not sure")]
+    # A priced value the card has no words for gives the agent's save its turn.
+    other = job_card(
+        row(details=json.dumps({"neutral": "no"}), priced_trip=priced(goes_into_neutral="maybe"))
+    )
+    assert facts(other) == [("Goes into neutral", "No")]
+
+
 def test_unknown_answers_never_show_and_neutral_is_only_for_tows() -> None:
     unknown = {"neutral": "unknown", "vehicle_issue": "unknown", "key_location": "N/A"}
     assert facts(job_card(row(details=json.dumps(unknown)))) == []
@@ -366,6 +407,13 @@ def test_a_long_number_in_free_text_keeps_only_its_last_4_digits() -> None:
     )
     assert hide_numbers("+1 310 555 0222") == "[number ending in 0222]"
     assert hide_numbers("claim 1234-5678-90") == "claim [number ending in 7890]"
+    for written in (
+        "310/555/0222",
+        "310_555_0222",
+        "310\u2013555\u20130222",
+        "310\u2011555\u20110222",
+    ):
+        assert hide_numbers(f"cell {written}") == "cell [number ending in 0222]"
     kept = "2 keys, gate 1234, 500 Home Run Ave, 90012"
     assert hide_numbers(kept) == kept  # short numbers stay
     card = job_card(row(details=json.dumps({"special_notes": "wife: 310.555.0222"})))
@@ -423,19 +471,44 @@ def test_nobody_with_the_car_means_the_payment_link_first() -> None:
 
 
 def test_the_text_goes_to_the_other_number_when_the_callers_is_missing() -> None:
-    details = {"driver_calls": "other", "contact2_name": "Sam", "contact2_phone_last4": "2222"}
+    details = {
+        "contact_name": "Pat",
+        "driver_calls": "other",
+        "contact2_name": "Sam",
+        "contact2_phone_last4": "2222",
+    }
     card = job_card(row(details=json.dumps(details), priced_trip=priced(reason="Lock-Out")))
     assert card.phone_last4 is None
     assert card.text_message is not None and card.text_message.to_last4 == "2222"
-    assert "your lockout service is booked" in card.text_message.text
-    assert card.text_message.text.endswith("and calls Sam on the way.")  # not "calls you"
+    # It goes to Sam, so it greets Sam and says the driver calls them.
+    assert card.text_message.text.startswith("BSV Towing: Hi Sam, your lockout service is booked.")
+    assert card.text_message.text.endswith("and calls you on the way.")
     assert facts(card) == [("Driver calls", "Sam, phone ending in 2222")]
-    nameless = {"driver_calls": "other", "contact2_phone_last4": "2222"}
+
+
+def test_the_text_to_the_caller_names_the_person_the_driver_calls() -> None:
+    details = {
+        "contact_name": "Pat",
+        "contact_phone_last4": "0147",
+        "driver_calls": "other",
+        "contact2_name": "Sam",
+        "contact2_phone_last4": "2222",
+    }
+    text = job_card(row(details=json.dumps(details))).text_message
+    assert text is not None and text.to_last4 == "0147"
+    assert text.text.startswith("BSV Towing: Hi Pat,")
+    assert text.text.endswith("and calls Sam on the way.")  # not "calls you"
+    nameless = {"contact_phone_last4": "0147", "driver_calls": "other"}
     text = job_card(row(details=json.dumps(nameless))).text_message
     assert text is not None and text.text.endswith("and calls the person you named on the way.")
     both = {"driver_calls": "both", "contact2_name": "Sam", "contact_phone_last4": "0147"}
     text = job_card(row(details=json.dumps(both))).text_message
     assert text is not None and text.text.endswith("and calls you on the way.")
+
+
+def test_the_greeting_uses_only_a_first_name_that_is_a_word() -> None:
+    masked = job_card(row(details=json.dumps({"contact_name": "3105550147"}))).text_message
+    assert masked is not None and masked.text.startswith("BSV Towing: Hi, your tow")
 
 
 def test_a_long_number_in_a_name_keeps_only_its_last_4_digits() -> None:
@@ -470,11 +543,19 @@ def test_a_job_a_person_finishes_says_why() -> None:
     assert callback(vehicle_make="Freightliner", vehicle_model="M2").handoff == (
         "It's a heavier work truck, which needs our heavy-duty tow truck."
     )
-    assert callback(reason="Jump Start", vehicle_make="Freightliner").handoff == (
-        "No price was given for this job in the call."
-    )
-    assert callback().handoff == "No price was given for this job in the call."
+    assert callback(private_property="yes").no_price is None
     assert job_card(row(details=json.dumps({"private_property": "yes"}))).handoff is None
+
+
+def test_a_job_with_no_price_and_nobody_to_finish_it_promises_no_call() -> None:
+    plain = callback()
+    assert (plain.handoff, plain.no_price) == (None, "No price was given for this job.")
+    jump = callback(reason="Jump Start", vehicle_make="Freightliner")  # heavy, but no tow
+    assert (jump.handoff, jump.no_price) == (None, "No price was given for this job.")
+    rv = callback(vehicle_type="rv", vehicle_make="Winnebago")
+    assert (rv.handoff, rv.no_price) == (None, "BSV Towing doesn't tow an RV or motorhome.")
+    assert callback(vehicle_type="trailer").no_price == "BSV Towing doesn't tow a trailer."
+    assert job_card(row()).no_price is None  # only for jobs with no price
 
 
 def test_a_change_asked_after_the_booking_shows_on_the_card() -> None:

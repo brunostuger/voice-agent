@@ -155,7 +155,7 @@ test("roadside help has no drop-off, and a job with no price has no price lines"
   assert.equal(jump.status, "Price given");
   assert.deepEqual(jump.lines.map((line) => line.label), ["Pickup"]);
   const back = jobCard({ job: 2, status: "callback", service: "Tow", pickup: "Union Station" });
-  assert.equal(back.status, "Handed off");
+  assert.equal(back.status, "Not booked");
   assert.deepEqual(back.prices, []);
   assert.equal(back.details, null);
 });
@@ -250,9 +250,40 @@ test("a handed-off job says why, and says honestly that nobody calls", () => {
     why: "The car is on private property, so a person sets up the tow.",
     next: "On a real line, a dispatcher would call Pat back at the number ending in 0147 to finish setting it up. This demo calls nobody.",
   });
+  assert.equal(back.status, "Handed off");
+  assert.equal(back.noPrice, null);
   const noNumber = jobCard({ job: 1, status: "callback", service: "Tow", pickup: "x", handoff: "Why." });
   assert.equal(noNumber.handoff.next, "On a real line, a dispatcher would take it from here. This demo calls nobody.");
   assert.equal(jobCard(BOOKED_TOW).handoff, null);
+});
+
+test("a job with no price and nobody to finish it says why, and promises no call", () => {
+  const rv = jobCard({
+    job: 1,
+    status: "callback",
+    service: "Tow",
+    pickup: "Venice Beach",
+    customer: "Pat",
+    phone_last4: "0147",
+    handoff: null,
+    no_price: "BSV Towing doesn't tow an RV or motorhome.",
+  });
+  assert.equal(rv.status, "Not booked");
+  assert.equal(rv.handoff, null);
+  assert.deepEqual(rv.noPrice, { title: "Not booked", text: "BSV Towing doesn't tow an RV or motorhome." });
+  const plain = jobCard({ job: 1, status: "callback", service: "Tow", pickup: "x" });
+  assert.equal(plain.noPrice.text, "No price was given for this job.");
+  assert.equal(jobCard(BOOKED_TOW).noPrice, null);
+});
+
+test("a tow's stops show between the pickup and the drop-off", () => {
+  const one = jobCard({ ...BOOKED_TOW, stops: ["Pico and Western"] });
+  assert.deepEqual(one.lines.slice(0, 3).map((line) => line.label), ["Pickup", "Stop", "Drop-off"]);
+  const two = jobCard({ ...BOOKED_TOW, stops: ["A", "", "B"] });
+  assert.deepEqual(two.lines.slice(1, 3), [
+    { label: "Stop 1", text: "A" },
+    { label: "Stop 2", text: "B" },
+  ]);
 });
 
 test("a change asked after the booking shows on a booked card only", () => {
@@ -267,8 +298,12 @@ test("a new job is announced for screen readers", () => {
     "New job on your board: Tow, booked, you pay $160.",
   );
   assert.equal(
-    jobAnnouncement({ job: 1, status: "callback", service: "Tow", pickup: "x" }),
+    jobAnnouncement({ job: 1, status: "callback", service: "Tow", pickup: "x", handoff: "Why." }),
     "New job on your board: Tow, handed off.",
+  );
+  assert.equal(
+    jobAnnouncement({ job: 1, status: "callback", service: "Tow", pickup: "x" }),
+    "New job on your board: Tow, not booked.",
   );
   assert.equal(
     jobAnnouncement({ job: 1, status: "booked", service: "Tow", pickup: "x", price_cents: 16000, you_pay_cents: 16000 }, true),

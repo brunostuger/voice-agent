@@ -17,7 +17,8 @@ in each one. A card holds plain facts, never everything the agent saved:
   is never saved), and what the dispatcher wrote down (what's wrong, neutral, keys, notes).
   A long number inside a note keeps only its last 4 digits too.
 - A booked job gets the text message the customer would get (the demo sends no texts).
-  A job a person finishes says why, in plain words.
+  A job a person finishes says why, in plain words. A job with no price and no such reason
+  (a vehicle BSV Towing doesn't tow, or no price given) says that, and promises no call.
 
 Money is in whole cents, like everywhere else. Everything on a card came from a caller or
 from Google, so the page must show it as plain text, never as HTML.
@@ -26,6 +27,7 @@ from Google, so the page must show it as plain text, never as HTML.
 import json
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -41,10 +43,11 @@ from towdemo.models import (
     PriceBreakdown,
     TextMessage,
 )
-from towdemo.pricing import METERS_PER_MILE_TIMES_1000, TOW_SERVICES, dollars
+from towdemo.pricing import METERS_PER_MILE_TIMES_1000, PRICES, TOW_SERVICES, dollars
 from towdemo.quotes import (
     ETA,
     ISLANDS,
+    VEHICLES_WE_DONT_TOW,
     dropoff_name,
     inside,
     insurance_pays,
@@ -73,7 +76,7 @@ ISSUE_WORDS = {
     "other": "Something else",
 }
 """The agent's words for what's wrong, as the card says them."""
-ANSWER_WORDS = {"yes": "Yes", "no": "No", "unsure": "Not sure"}
+ANSWER_WORDS = {"yes": "Yes", "no": "No", "unsure": "Not sure", "not_sure": "Not sure"}
 FUEL_WORDS = {"deliver": "Bring gas to the car", "tow_to_station": "Tow it to a gas station"}
 SERVICE_WORDS = {
     "Tow": "tow",
@@ -85,9 +88,10 @@ SERVICE_WORDS = {
     "Jump Start": "jump start",
 }
 """How the text message names each service: "your tow is booked"."""
-LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().-]*\d){6,}\)?")
-"""7 digits or more in a row (spaces, dashes, dots and brackets between them allowed): a
-phone or claim number a caller said inside free text."""
+LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
+"""7 digits or more in a row (spaces, dashes of any length, dots, slashes, underscores and
+brackets between them allowed): a phone or claim number a caller said inside free text."""
+NO_PRICE = "No price was given for this job."
 
 
 def board(rows: list[BoardRow]) -> list[CallCard]:
@@ -136,6 +140,7 @@ def job_card(row: BoardRow) -> JobCard:
             "service": service_of(trip),
             "pickup": _text(trip.pickup_address),
             "dropoff": (_text(dropoff_name(trip)) or None) if is_tow(trip) else None,
+            "stops": [_text(stop.address) for stop in trip.stops or []] if is_tow(trip) else [],
             "vehicle": _vehicle(trip.model_dump(), _text(saved.get("vehicle_color"))) or None,
             "insurance_pays": pays,
         }
@@ -146,14 +151,24 @@ def job_card(row: BoardRow) -> JobCard:
     if plan is not None:
         card["price_lines"] = plan.lines
         if plan.meters > 0:
-            card["trip_miles"] = round(plan.meters * 1000 / METERS_PER_MILE_TIMES_1000, 1)
+            card["trip_miles"] = tenths_of_a_mile(plan.meters)
+        if plan.billed_miles > PRICES.included_miles:
+            # Only then do the billed miles change the price.
             card["billed_miles"] = plan.billed_miles
     card["noted"] = noted(saved, trip, plan)
     if row.status == BOOKED:
         card["text_message"] = text_message(card, saved, plan)
     elif row.status == CALLBACK:
         card["handoff"] = why_a_person(saved)
+        if card["handoff"] is None:
+            card["no_price"] = why_no_price(saved)
     return JobCard.model_validate(card)
+
+
+def tenths_of_a_mile(meters: int) -> float:
+    """The driving distance in miles, rounded up to the next tenth, so it never looks
+    shorter than the miles it's billed for: 20,925 meters is 13.0023 miles, shown as 13.1."""
+    return -(-meters * 10_000 // METERS_PER_MILE_TIMES_1000) / 10
 
 
 # ---------------------------------------------------------------- what the dispatcher wrote down
@@ -171,52 +186,51 @@ def noted(
         if text:
             facts.append(Fact(label=label, text=text))
 
+    def answer(name: str, saved_name: str | None = None) -> str | None:
+        return _first(_yes_no, priced.get(name), saved.get(saved_name or name))
+
     service = priced.get("reason") or saved.get("reason")
-    add(
-        "What's wrong",
-        ISSUE_WORDS.get(_first(priced.get("vehicle_issue"), saved.get("vehicle_issue"))),
-    )
-    add("In their words", _note(_first(saved.get("problem"), priced.get("issue_said"))))
+    add("What's wrong", _first(_issue, priced.get("vehicle_issue"), saved.get("vehicle_issue")))
+    add("In their words", _first(_note, saved.get("problem"), priced.get("issue_said")))
     if service in TOW_SERVICES:
-        add(
-            "Goes into neutral",
-            _yes_no(_first(priced.get("goes_into_neutral"), saved.get("neutral"))),
-        )
-    add("Drives", _yes_no(_first(priced.get("drivable"), saved.get("drivable"))))
-    if _first(priced.get("needs_winching"), saved.get("needs_winching")) is True:
+        add("Goes into neutral", answer("goes_into_neutral", "neutral"))
+    add("Drives", answer("drivable"))
+    if answer("needs_winching") == "Yes":
         add("Needs pulling out first", "Yes")
-    add(
-        "Usable spare tire",
-        _yes_no(_first(priced.get("has_usable_spare"), saved.get("has_usable_spare"))),
-    )
-    add("Gas", FUEL_WORDS.get(_first(saved.get("fuel_choice"))))
-    add(
-        "Full coverage",
-        _yes_no(_first(priced.get("full_coverage"), saved.get("insurance_full_coverage"))),
-    )
-    add("Insurance company", _note(_first(saved.get("insurance_company"))))
+    add("Usable spare tire", answer("has_usable_spare"))
+    add("Gas", _first(FUEL_WORDS.get, saved.get("fuel_choice")))
+    add("Full coverage", answer("full_coverage", "insurance_full_coverage"))
+    add("Insurance company", _first(_note, saved.get("insurance_company")))
     add("Where it's parked", _spot(saved))
     if saved.get("private_property") == "yes":
         add("On private property", "Yes")
     if saved.get("unattended") == "yes":
         add("Nobody with the car", "Yes, paid by link first")
-    add("Keys", _note(_first(saved.get("key_location"))))
+    add("Keys", _first(_note, saved.get("key_location")))
     if plan is not None:
         add("When", _when(plan.arrives_at) or f"As soon as possible, about {ETA}")
     if saved.get("driver_calls") in ("other", "both"):
         label = "Driver calls" if saved["driver_calls"] == "other" else "Driver also calls"
         add(label, _who(saved.get("contact2_name"), saved.get("contact2_phone_last4")))
-    add("Notes for the driver", _note(_first(saved.get("special_notes"))))
+    add("Notes for the driver", _first(_note, saved.get("special_notes")))
     return facts
 
 
-def _first(*values: Any) -> Any:
-    """The first real answer: not missing, not blank and not a placeholder. False counts."""
+def _first(words: Callable[[Any], str | None], *values: Any) -> str | None:
+    """The words for the first value that has some, like "Yes" for "yes". A value with no
+    words (missing, a placeholder like "unknown", or one the card doesn't know) is skipped,
+    so the next one gets its turn: get_quote's answer comes first, then the agent's save."""
     for value in values:
-        if value is None or value == "" or is_placeholder(value):
+        if value is None or is_placeholder(value):
             continue
-        return value
+        found = words(value)
+        if found:
+            return found
     return None
+
+
+def _issue(value: Any) -> str | None:
+    return ISSUE_WORDS.get(value) if isinstance(value, str) else None
 
 
 def _yes_no(value: Any) -> str | None:
@@ -271,10 +285,20 @@ def _when(arrives_at: str | None) -> str:
 def text_message(
     card: dict[str, Any], saved: dict[str, Any], plan: PriceBreakdown | None
 ) -> TextMessage:
-    """The text a booked customer would get, from the card's own facts."""
-    name = (card.get("customer") or "").split()
-    hello = f"Hi {name[0]}," if name else "Hi,"
-    lines = [f"{COMPANY}: {hello} your {SERVICE_WORDS.get(card['service'], 'job')} is booked."]
+    """The text a booked customer would get, from the card's own facts. It goes to the
+    caller's number, or to the other person's when the caller gave none: then it greets
+    that person and says the driver calls them."""
+    to = card.get("phone_last4")
+    name = card.get("customer")
+    # The driver calls the customer, or the person they named (driver_calls "other").
+    calls = "calls you"
+    if not to and _last4(saved.get("contact2_phone_last4")):
+        to, name = _last4(saved.get("contact2_phone_last4")), _note(saved.get("contact2_name"))
+    elif saved.get("driver_calls") == "other":
+        calls = f"calls {_note(saved.get('contact2_name')) or 'the person you named'}"
+    lines = [
+        f"{COMPANY}: {_hello(name)} your {SERVICE_WORDS.get(card['service'], 'job')} is booked."
+    ]
     lines.append(f"Pickup: {card['pickup']}")
     if card.get("dropoff"):
         lines.append(f"Drop-off: {card['dropoff']}")
@@ -289,10 +313,6 @@ def text_message(
             f"Total: {dollars(pay)}" + (f", with your {dollars(off)} discount" if off else "")
         )
     when = _when(plan.arrives_at if plan else None)
-    # The driver calls the customer, or the person they named (driver_calls "other").
-    calls = "calls you"
-    if saved.get("driver_calls") == "other":
-        calls = f"calls {_note(saved.get('contact2_name')) or 'the person you named'}"
     if saved.get("unattended") == "yes":
         if when:
             lines.append(f"Pickup time: {when}")
@@ -304,12 +324,18 @@ def text_message(
         lines.append(f"Your driver arrives {when} and {calls} on the way.")
     else:
         lines.append(f"Your driver will be there in about {ETA} and {calls} on the way.")
-    to = card.get("phone_last4") or _last4(saved.get("contact2_phone_last4"))
     return TextMessage(to_last4=to, text="\n".join(lines))
 
 
-def why_a_person(saved: dict[str, Any]) -> str:
-    """Why a person finishes this job instead of the dispatcher, in plain words."""
+def _hello(name: str | None) -> str:
+    """ "Hi Pat," from "Pat Example", or "Hi," when the name doesn't start with a word."""
+    first = (name or "").split()[:1]
+    return f"Hi {first[0]}," if first and first[0][0].isalpha() else "Hi,"
+
+
+def why_a_person(saved: dict[str, Any]) -> str | None:
+    """Why a person finishes this job instead of the dispatcher, in plain words, or None
+    when no person would: the job just has no price."""
     if saved.get("private_property") == "yes":
         return "The car is on private property, so a person sets up the tow."
     places = [(saved.get("pickup_lat"), saved.get("pickup_lng"))]
@@ -319,7 +345,13 @@ def why_a_person(saved: dict[str, Any]) -> str:
         return "Our tow trucks can't drive out to the island."
     if _heavy_truck(saved):
         return "It's a heavier work truck, which needs our heavy-duty tow truck."
-    return "No price was given for this job in the call."
+    return None
+
+
+def why_no_price(saved: dict[str, Any]) -> str:
+    """Why a job nobody finishes has no price: a vehicle BSV Towing doesn't tow, or none given."""
+    vehicle = VEHICLES_WE_DONT_TOW.get(_text(saved.get("vehicle_type")).lower())
+    return f"{COMPANY} doesn't tow {vehicle}." if vehicle else NO_PRICE
 
 
 def _stop_list(saved: dict[str, Any]) -> list[dict[str, Any]]:

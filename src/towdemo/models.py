@@ -585,7 +585,8 @@ class JobCard(BaseModel):
     trip_miles: float | None = None
     """A tow's driving distance in miles, to one decimal. None for roadside help."""
     billed_miles: int | None = None
-    """The miles the price counts: every started mile."""
+    """The miles the price counts (every started mile), only when they're more than the
+    miles the hook-up includes, so they change the price."""
     price_lines: list[PriceLine] | None = None
     """How the price was worked out, line by line, before the discount."""
     customer: str | None = None
@@ -596,8 +597,12 @@ class JobCard(BaseModel):
     """What the dispatcher wrote down: what's wrong, neutral, keys, notes and so on."""
     text_message: TextMessage | None = None
     """For a booked job, the text the customer would get."""
+    stops: list[str] = []
+    """A tow's stops on the way, in order (the trip's miles include them)."""
     handoff: str | None = None
     """For a job a person finishes (callback), why, in plain words."""
+    no_price: str | None = None
+    """For a job with no price that no person finishes (callback), why, in plain words."""
     change_asked: bool = False
     """The caller asked to change a booked job, so the office would call back about it."""
 

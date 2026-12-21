@@ -380,7 +380,8 @@ function JobDetails({ id, details, open }) {
 function JobCard({ call, job, fresh }) {
   const card = jobCard(job);
   const [open, setOpen] = useState(false);
-  // An id the toggle button can point at (a call's id plus the job's number, letters only).
+  // An id the toggle button can point at: the call's id and the job's number, with anything
+  // but letters, digits, "-" and "_" made a "-".
   const detailsId = `details-${jobKey(call, job).replace(/[^A-Za-z0-9_-]/g, "-")}`;
   return html`
     <article class=${`job${card.booked ? " booked" : ""}${fresh ? " pop" : ""}`}>
@@ -402,6 +403,11 @@ function JobCard({ call, job, fresh }) {
         <h5>${card.handoff.title}</h5>
         ${card.handoff.why && html`<p>${card.handoff.why}</p>`}
         <p>${card.handoff.next}</p>
+      </div>`}
+      ${card.noPrice &&
+      html`<div class="no-price">
+        <h5>${card.noPrice.title}</h5>
+        <p>${card.noPrice.text}</p>
       </div>`}
       ${card.change &&
       html`<div class="handoff">
