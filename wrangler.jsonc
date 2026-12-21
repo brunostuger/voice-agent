@@ -55,7 +55,7 @@
   //   AGENT_TOOL_SECRET          the voice agent sends it with every tool request (locked without it)
   //   TURNSTILE_SECRET_KEY       checks that a visitor passed the robot check (Cloudflare Turnstile)
   //   VISITOR_HASH_SECRET        scrambles visitors' internet addresses and phone numbers before they're saved
-  //   ELEVENLABS_API_KEY         asks ElevenLabs for a pass for each browser call
+  //   ELEVENLABS_API_KEY         asks ElevenLabs for a pass for each browser call, and registers each phone call
   //   ELEVENLABS_AGENT_ID        which ElevenLabs agent takes the demo calls
   //   TWILIO_ACCOUNT_SID         the Twilio sub-account that holds the demo phone number
   //   TWILIO_AUTH_TOKEN          checks that phone call requests really come from Twilio

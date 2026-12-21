@@ -524,7 +524,7 @@ async def twilio_call(request: Request, env: Env) -> phone.PhoneCall:
     if not (auth_token and account):
         logger.error("A Twilio secret is missing, so phone calls are locked")
         raise HTTPException(status_code=503, detail="Phone calls are not set up")
-    # The size Twilio says first, so a huge body is refused before it's read; then the
+    # The size the request says first, so a huge body is refused without being parsed; then the
     # size really read, for a request that doesn't say.
     too_big = HTTPException(status_code=413, detail="Too big")
     try:

@@ -1,10 +1,11 @@
-"""The demo's phone line: a caller types the code from the demo page, then talks to the agent.
+"""The demo's phone line: a caller types a visitor's 4-digit code, then talks to the agent.
 
 How a phone call to (424) 367-1421 goes:
 
 1. Twilio, the company that runs the number, asks /twilio/voice what to do with the call.
    We check that the request really comes from Twilio (its signature), that the caller's
-   number isn't hidden, and that the number has a demo call left today. Then the caller
+   number isn't hidden, and that the number has a demo call and code tries left today
+   (and the line isn't resting after too many wrong codes). Then the caller
    hears "Please type the 4-digit code" (a <Gather> that waits for 4 keypad digits).
 2. Twilio sends the digits to /twilio/code. Every code typed is counted: 3 tries per call,
    9 per phone number and 300 for all callers each day, so nobody can guess codes by
@@ -120,7 +121,7 @@ CODE_NOT_ANSWERING = (
     "and try again in a minute. Goodbye."
 )
 """Once a code was typed, it may already be used up (it works once), so trying again
-needs a new one. The demo page shows a new code as soon as the old one is used."""
+needs a new one (from /api/code)."""
 
 
 @dataclass(frozen=True)

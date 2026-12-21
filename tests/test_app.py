@@ -822,7 +822,7 @@ def test_a_huge_request_that_doesnt_say_its_size_is_turned_away(visits: Visits) 
     assert response.status_code == 413
 
 
-def test_a_request_that_says_its_huge_is_turned_away_before_its_read(visits: Visits) -> None:
+def test_a_request_that_says_its_huge_is_turned_away_by_its_size(visits: Visits) -> None:
     response = visits.client.post(
         "/twilio/voice", content=b"From=x", headers={"content-length": "20000000"}
     )
