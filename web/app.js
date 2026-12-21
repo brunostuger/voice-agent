@@ -32,6 +32,8 @@ import {
   callPass,
   callTime,
   callsLeftFrom,
+  CODE_USED_SAID,
+  codeAfterProblem,
   codeCall,
   recentPhoneCalls,
   callsLeftLines,
@@ -77,7 +79,7 @@ const NOT_LOADED = "The call didn't load. Reload the page and try again. No call
 const VISIT_RENEWED = "Your visit ran out, so the page opened a new one. Press Talk again.";
 const CODE_GONE =
   "Your visit ran out, so the page opened a new one. Press Call from your phone instead for a new code.";
-const USED_SAID = "We got your phone call. Your job card shows up below.";
+const SAME_CODE = "This code still works, so you got the same one.";
 const NO_CODE = { phase: "none", code: null, expired: false, note: "", said: "" };
 /** How long a phone call that came in counts as still on: the longest call, plus a minute. */
 const PHONE_CALL_MS = (LONGEST_CALL_SECONDS + 60) * 1000;
@@ -427,6 +429,8 @@ function App() {
   const watchedPhone = useRef(new Set());
   /** Counts code requests; forgetCode counts one too, so a request still running then is dropped. */
   const codeRun = useRef(0);
+  /** True while a code's robot check runs, so forgetCode can end it. */
+  const codeCheckRunning = useRef(false);
 
   /** A new board from the server: the calls left, the calls, and which jobs are new. */
   function showBoard(answer) {
@@ -453,19 +457,23 @@ function App() {
       codeWatch.current = null;
       setCode((last) =>
         last.phase === "shown" && last.code?.code === shown.code
-          ? { ...last, phase: "used", note: "", said: USED_SAID }
+          ? { ...last, phase: "used", note: "", said: CODE_USED_SAID }
           : last,
       );
+      watcher.current.codeGone();
     }
     // A phone call that may still be on gets watched: the one that just used the code, and
     // any that started in the last few minutes (the page was opened again during the call).
-    const fresh = recentPhoneCalls(answer.calls, Date.now(), PHONE_CALL_MS);
-    if (usedBy) fresh.push(usedBy);
-    const unwatched = fresh.filter((id) => !watchedPhone.current.has(id));
+    const now = Date.now();
+    const fresh = recentPhoneCalls(answer.calls, now, PHONE_CALL_MS);
+    if (usedBy && !fresh.some((item) => item.id === usedBy)) fresh.push({ id: usedBy, startedAt: now });
+    const unwatched = fresh.filter((item) => !watchedPhone.current.has(item.id));
     if (unwatched.length > 0) {
-      for (const id of unwatched) watchedPhone.current.add(id);
-      setPhoneCall({ live: true, at: Date.now() });
-      watcher.current.phoneCallCameIn();
+      for (const item of unwatched) {
+        watchedPhone.current.add(item.id);
+        watcher.current.phoneCallCameIn(item.startedAt);
+      }
+      setPhoneCall({ live: true, at: now });
     }
     setCalls(answer.calls);
     if (fresher.length > 0) {
@@ -534,6 +542,9 @@ function App() {
   function forgetCode() {
     codeRun.current += 1;
     codeWatch.current = null;
+    watcher.current?.codeGone();
+    // A code's robot check still open would keep both buttons waiting for it.
+    if (codeCheckRunning.current) callCheck.stopWaiting();
     setCode((last) => (last.phase === "none" && !last.code ? last : { ...NO_CODE, note: CODE_GONE }));
   }
 
@@ -751,19 +762,20 @@ function App() {
     // On a problem, what was there before comes back: a code that still works stays, and
     // a shown code whose phone call came in meanwhile comes back as used.
     const before = { ...code, note: "", said: "" };
-    const restore = (note) => {
-      const usedMeanwhile = before.phase === "shown" && codeWatch.current === null;
-      setCode(usedMeanwhile ? { ...before, phase: "used", note, said: USED_SAID } : { ...before, note });
-    };
+    // The shown code's phone call came in meanwhile when showBoard stopped watching for it.
+    const restore = (note) => setCode(codeAfterProblem(before, codeWatch.current === null, note));
     setCode({ ...before, phase: "robot" });
 
     // 1. A fresh robot check, made for starting a call: a code starts one.
     let token;
+    codeCheckRunning.current = true;
     try {
       token = await callCheck.token(callBox.current);
     } catch {
       if (codeRun.current === run) restore(ROBOT_PROBLEM);
       return;
+    } finally {
+      codeCheckRunning.current = false;
     }
     // The visit was opened again meanwhile: forgetCode already told the visitor.
     if (codeRun.current !== run) return;
@@ -788,8 +800,10 @@ function App() {
       restore(problemText(500));
       return;
     }
+    // The server gives back the code that still works, so "Get a new code" can bring the same one.
+    const same = before.phase === "shown" && !before.expired && before.code?.code === next.code;
     codeWatch.current = { code: next.code, before: new Set(phoneSeen.current) };
-    setCode({ phase: "shown", code: next, expired: false, note: "", said: "" });
+    setCode({ phase: "shown", code: next, expired: false, note: same ? SAME_CODE : "", said: "" });
     watcher.current.codeShown(next.expiresAt);
   }
 

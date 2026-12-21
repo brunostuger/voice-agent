@@ -7,7 +7,8 @@
 export const CALLS_PER_VISITOR = 2;
 export const DEMO_CALLS_PER_DAY = 20;
 
-/** How often the page asks for the board while a call is on, and just after it. */
+/** How often the page asks for the board while a call is on (and just after it), and while a
+ * phone code works. */
 export const FAST_POLL_MS = 2000;
 /** How long the page keeps asking every 2 seconds after a call ends. */
 export const AFTER_CALL_MS = 120_000;
@@ -193,18 +194,35 @@ export function codeCall(calls, before, code) {
 }
 
 /**
- * The ids of the phone calls on a board that started less than `withinMs` before `now`
- * (milliseconds on the page's clock): the ones that may still be on. A page opened in
- * the middle of a phone call keeps watching the board for it this way.
+ * The phone calls on a board that started less than `withinMs` before `now` (milliseconds
+ * on the page's clock): the ones that may still be on, each as its id and its start. A page
+ * opened in the middle of a phone call keeps watching the board for it this way.
  */
 export function recentPhoneCalls(calls, now, withinMs) {
-  return (Array.isArray(calls) ? calls : [])
-    .filter((call) => {
-      if (call?.way !== "phone" || typeof call.conversation_id !== "string") return false;
-      const started = new Date(call.started_at).getTime();
-      return !Number.isNaN(started) && now - started < withinMs;
-    })
-    .map((call) => call.conversation_id);
+  const found = [];
+  for (const call of Array.isArray(calls) ? calls : []) {
+    if (call?.way !== "phone" || typeof call.conversation_id !== "string") continue;
+    const startedAt = new Date(call.started_at).getTime();
+    if (!Number.isNaN(startedAt) && now - startedAt < withinMs) {
+      found.push({ id: call.conversation_id, startedAt });
+    }
+  }
+  return found;
+}
+
+/** What screen readers hear when the page sees the phone call that used its code. */
+export const CODE_USED_SAID = "We got your phone call. Your job card shows up below.";
+
+/**
+ * What the code box shows after asking for a code went wrong: what was there before, with
+ * the problem (a code that still works stays). But if a code was shown and its phone call
+ * came in while the page was asking (`callCameIn`), it comes back as used, never as working.
+ */
+export function codeAfterProblem(before, callCameIn, note) {
+  if (before.phase === "shown" && callCameIn) {
+    return { ...before, phase: "used", note, said: CODE_USED_SAID };
+  }
+  return { ...before, note, said: "" };
 }
 
 /** Seconds as a clock: 65 is "1:05". */
@@ -293,7 +311,8 @@ export function failedCallText(busy, left) {
  * How long to wait before asking for the board again, in milliseconds, or null to stop
  * asking until something happens (a call starts, or the visitor comes back to the tab).
  *
- * - While a call is on, and for 2 minutes after it, every 2 seconds.
+ * - Until `fastUntil` (while a call may be on, for 2 minutes after a browser call, and while
+ *   a phone code works), every 2 seconds.
  * - Otherwise, not at all: the board only changes during a call.
  * - After "too many requests" (429), at least as long as the server asked (60 seconds).
  * - After other failures, 2, 4, 8, 16, then 30 seconds.

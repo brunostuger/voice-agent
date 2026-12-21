@@ -5,8 +5,9 @@
 // - Every 2 seconds while a call is on (callStarted), then for 2 minutes after it ends
 //   (callEnded), then not at all until the next call.
 // - Every 2 seconds while a phone code is shown, until a minute after it runs out
-//   (codeShown), so the phone call shows up on the board as soon as it comes in. A phone
-//   call that came in is watched like a call that never says when it ends (phoneCallCameIn).
+//   (codeShown) or until it's used or dropped (codeGone), so the phone call shows up on
+//   the board as soon as it comes in. A phone call is watched like a call that never says
+//   when it ends: 8 minutes from its start (phoneCallCameIn).
 // - Once whenever the visitor comes back to the tab (checkNow).
 // - Never two requests at once, at least a minute's pause after "too many requests", and a
 //   longer wait after each failure (see nextPoll in logic.js).
@@ -28,11 +29,12 @@ export class BoardWatcher {
     this.timers = timers;
     this.isHidden = isHidden;
     this.open = false;
-    // Asking every 2 seconds runs until the later of these two: one for a browser call, one
-    // for a phone code and its call. Kept apart, so a browser call that ends can't cut the
-    // phone's watching short.
+    // Asking every 2 seconds runs until the latest of these: one for a browser call, one for
+    // a shown phone code, one for phone calls that may still be on. Kept apart, so one
+    // ending can't cut another short.
     this.callUntil = 0;
-    this.phoneUntil = 0;
+    this.codeUntil = 0;
+    this.phoneCallUntil = 0;
     this.notBefore = 0;
     this.failures = 0;
     this.timer = null;
@@ -43,7 +45,7 @@ export class BoardWatcher {
 
   /** Until when the board is asked for every 2 seconds. */
   get fastUntil() {
-    return Math.max(this.callUntil, this.phoneUntil);
+    return Math.max(this.callUntil, this.codeUntil, this.phoneCallUntil);
   }
 
   /** The visit is open (and its board already fetched): the board may be asked for again.
@@ -69,14 +71,21 @@ export class BoardWatcher {
   /** A phone code is on the page until `expiresAt` (on this clock): ask every 2 seconds
    * until a minute after that, in case the code was typed at the last moment. */
   codeShown(expiresAt) {
-    this.phoneUntil = expiresAt + AFTER_CODE_MS;
+    this.codeUntil = expiresAt + AFTER_CODE_MS;
     this.checkNow();
   }
 
-  /** The board shows the phone call that used the code. The page never hears when a phone
-   * call ends, so it's watched like a call that started now and never says it ended. */
-  phoneCallCameIn() {
-    this.phoneUntil = this.now() + LONGEST_WATCH_MS;
+  /** The code was used (its phone call is watched instead) or dropped: stop watching for it. */
+  codeGone() {
+    this.codeUntil = 0;
+  }
+
+  /** A phone call that started at `startedAt` (on this clock) is on the board. The page never
+   * hears when a phone call ends, so it's watched like a call that never says it ended,
+   * counted from its start. A start in the future (the clocks disagree) counts as now. */
+  phoneCallCameIn(startedAt = this.now()) {
+    const until = Math.min(this.now(), startedAt) + LONGEST_WATCH_MS;
+    this.phoneCallUntil = Math.max(this.phoneCallUntil, until);
     this.checkNow();
   }
 

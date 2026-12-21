@@ -13,8 +13,10 @@ import {
   callTime,
   callsLeftFrom,
   callsLeftLines,
+  CODE_USED_SAID,
   canCall,
   clock,
+  codeAfterProblem,
   codeCall,
   endedText,
   failedCallText,
@@ -370,6 +372,25 @@ test("phone calls that may still be on are the ones that started in the last few
     call("conv_odd", "phone", "not a time"),
   ];
   // 6 minutes: a call lasts at most 5. A server clock a little ahead of the page's still counts.
-  assert.deepEqual(recentPhoneCalls(calls, now, 6 * 60_000), ["conv_new", "conv_ahead"]);
+  assert.deepEqual(recentPhoneCalls(calls, now, 6 * 60_000), [
+    { id: "conv_new", startedAt: Date.parse("2026-12-21T20:08:00Z") },
+    { id: "conv_ahead", startedAt: Date.parse("2026-12-21T20:10:30Z") },
+  ]);
   assert.deepEqual(recentPhoneCalls(null, now, 6 * 60_000), []);
+});
+
+test("after a failed code request, a working code stays, but a code whose call came in is used", () => {
+  const code = { code: "4817", spoken: "4 8 1 7" };
+  const shown = { phase: "shown", code, expired: false, note: "", said: "" };
+  assert.deepEqual(codeAfterProblem(shown, false, "Try again."), { ...shown, note: "Try again." });
+  assert.deepEqual(codeAfterProblem(shown, true, "Try again."), {
+    ...shown,
+    phase: "used",
+    note: "Try again.",
+    said: CODE_USED_SAID,
+  });
+  const none = { phase: "none", code: null, expired: false, note: "", said: "" };
+  assert.deepEqual(codeAfterProblem(none, true, "No calls left today."), { ...none, note: "No calls left today." });
+  const used = { ...shown, phase: "used", said: "old words" };
+  assert.deepEqual(codeAfterProblem(used, true, "Try again."), { ...used, note: "Try again.", said: "" });
 });
