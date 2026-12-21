@@ -428,7 +428,27 @@ def test_the_text_goes_to_the_other_number_when_the_callers_is_missing() -> None
     assert card.phone_last4 is None
     assert card.text_message is not None and card.text_message.to_last4 == "2222"
     assert "your lockout service is booked" in card.text_message.text
+    assert card.text_message.text.endswith("and calls Sam on the way.")  # not "calls you"
     assert facts(card) == [("Driver calls", "Sam, phone ending in 2222")]
+    nameless = {"driver_calls": "other", "contact2_phone_last4": "2222"}
+    text = job_card(row(details=json.dumps(nameless))).text_message
+    assert text is not None and text.text.endswith("and calls the person you named on the way.")
+    both = {"driver_calls": "both", "contact2_name": "Sam", "contact_phone_last4": "0147"}
+    text = job_card(row(details=json.dumps(both))).text_message
+    assert text is not None and text.text.endswith("and calls you on the way.")
+
+
+def test_a_long_number_in_a_name_keeps_only_its_last_4_digits() -> None:
+    details = {
+        "contact_name": "Pat 310-555-0147",
+        "driver_calls": "other",
+        "contact2_name": "Sam (213) 555-0199",
+    }
+    card = job_card(row(details=json.dumps(details)))
+    assert card.customer == "Pat [number ending in 0147]"
+    assert ("Driver calls", "Sam [number ending in 0199]") in facts(card)
+    assert card.text_message is not None
+    assert "555" not in card.text_message.text
 
 
 def callback(**saved: object) -> JobCard:

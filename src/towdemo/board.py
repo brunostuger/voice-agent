@@ -126,7 +126,7 @@ def job_card(row: BoardRow) -> JobCard:
         "price_cents": price,
         "discount_cents": discount if price is not None and discount else None,
         "you_pay_cents": None if price is None else max(0, price - discount),
-        "customer": _text(saved.get("contact_name")) or None,
+        "customer": _note(saved.get("contact_name")) or None,
         "phone_last4": _last4(saved.get("contact_phone_last4")),
         "change_asked": row.status == BOOKED and saved.get("change_asked") is True,
     }
@@ -251,7 +251,7 @@ def _spot(saved: dict[str, Any]) -> str:
 def _who(name: Any, last4: Any) -> str:
     """Someone's name and the end of their number, like "Sam, phone ending in 2222"."""
     ending = _last4(last4)
-    parts = [_text(name), f"phone ending in {ending}" if ending else ""]
+    parts = [_note(name), f"phone ending in {ending}" if ending else ""]
     return ", ".join(part for part in parts if part)
 
 
@@ -289,6 +289,10 @@ def text_message(
             f"Total: {dollars(pay)}" + (f", with your {dollars(off)} discount" if off else "")
         )
     when = _when(plan.arrives_at if plan else None)
+    # The driver calls the customer, or the person they named (driver_calls "other").
+    calls = "calls you"
+    if saved.get("driver_calls") == "other":
+        calls = f"calls {_note(saved.get('contact2_name')) or 'the person you named'}"
     if saved.get("unattended") == "yes":
         if when:
             lines.append(f"Pickup time: {when}")
@@ -297,9 +301,9 @@ def text_message(
             "it's paid."
         )
     elif when:
-        lines.append(f"Your driver arrives {when} and calls you on the way.")
+        lines.append(f"Your driver arrives {when} and {calls} on the way.")
     else:
-        lines.append(f"Your driver will be there in about {ETA} and calls you on the way.")
+        lines.append(f"Your driver will be there in about {ETA} and {calls} on the way.")
     to = card.get("phone_last4") or _last4(saved.get("contact2_phone_last4"))
     return TextMessage(to_last4=to, text="\n".join(lines))
 
