@@ -37,6 +37,7 @@ def row(**fields: Any) -> BoardRow:
         "conversation_id": CALL,
         "started_at": "2026-12-07 23:31:00",
         "way": "browser",
+        "code": None,
         "job": 1,
         "status": "booked",
         "details": "{}",
@@ -184,12 +185,13 @@ def add_call(
     conversation_id: str | None,
     hours_ago: int,
     way: str = "browser",
+    code: str | None = None,
 ) -> None:
     sqlite.connection.execute(
-        "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, way, day, month,"
-        " started_at) VALUES (?, ?, 'address', ?, '2026-12-07', '2026-12',"
+        "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, way, code, day,"
+        " month, started_at) VALUES (?, ?, 'address', ?, ?, '2026-12-07', '2026-12',"
         " datetime('now', ?))",
-        (conversation_id, visitor, way, f"-{hours_ago} hours"),
+        (conversation_id, visitor, way, code, f"-{hours_ago} hours"),
     )
 
 
@@ -208,7 +210,7 @@ def test_the_board_reads_only_this_visitors_recent_calls() -> None:
     add_call(sqlite, "me", "conv_mine0000000000000000000002", hours_ago=2)
     add_call(sqlite, "me", None, hours_ago=1)  # no id from ElevenLabs: never on the board
     add_call(sqlite, "someone else", "conv_them0000000000000000000001", hours_ago=1)
-    add_call(sqlite, "me", "conv_mine0000000000000000000003", hours_ago=0, way="phone")
+    add_call(sqlite, "me", "conv_mine0000000000000000000003", hours_ago=0, way="phone", code="0417")
     add_job(sqlite, "conv_mine0000000000000000000002", 2)
     add_job(sqlite, "conv_mine0000000000000000000002", 1)
     add_job(sqlite, "conv_them0000000000000000000001", 1)
@@ -221,9 +223,10 @@ def test_the_board_reads_only_this_visitors_recent_calls() -> None:
     ]
     assert rows[1].price_cents == 160_00
     assert rows[0].status is None
-    # Each row says how its call came in, so the page can tell a phone call from a browser call.
+    # Each row says how its call came in, and a phone call which code started it, so the page
+    # can tell that the code it shows was used.
     assert [found.way for found in rows] == ["phone", "browser", "browser"]
-    assert [call.way for call in board(rows)] == ["phone", "browser"]
+    assert [(call.way, call.code) for call in board(rows)] == [("phone", "0417"), ("browser", None)]
 
     # The limit counts calls, not rows: the second call keeps both its jobs.
     two = asyncio.run(database.visitor_calls("me", 24, 2))

@@ -205,6 +205,7 @@ async def start_call(
     conversation_id: str = "",
     phone_key: str = "",
     call_sid: str = "",
+    code: str = "",
 ) -> bool:
     """Writes a demo call down if the limits still have room for it. True when it's written
     (or already was, for this visitor); False when a limit is reached, or when the
@@ -216,13 +217,16 @@ async def start_call(
     calls left could send an old id and start another call.
 
     A phone call also brings Twilio's id for it (call_sid), so the same phone call is
-    written once even if its request comes twice.
+    written once even if its request comes twice, and the code that started it, so the
+    demo page can tell that its own code was used.
 
     It answers only yes or no, so a failure after the call is written can't hide that it
     was: ask calls_left separately for the numbers to show.
     """
     day = budget.los_angeles_day()
-    call = NewCall(visitor, address_key, phone_key, way, day, day[:7], conversation_id, call_sid)
+    call = NewCall(
+        visitor, address_key, phone_key, way, day, day[:7], conversation_id, call_sid, code
+    )
     if await database.start_call(call, LIMITS):
         return True
     return bool(conversation_id) and await database.call_counted(conversation_id, visitor)

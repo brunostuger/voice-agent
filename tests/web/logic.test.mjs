@@ -15,7 +15,7 @@ import {
   callsLeftLines,
   canCall,
   clock,
-  codeUsed,
+  codeCall,
   endedText,
   failedCallText,
   jobAnnouncement,
@@ -28,6 +28,7 @@ import {
   phoneCode,
   pickPair,
   problemText,
+  recentPhoneCalls,
   retryAfter,
 } from "../../web/logic.js";
 import { AREAS } from "../../web/places.js";
@@ -341,17 +342,34 @@ test("a phone code is only shown when the server's answer is whole", () => {
   }
 });
 
-test("a code counts as used once a phone call that wasn't there before shows up", () => {
-  const browser = { conversation_id: "conv_b", way: "browser", jobs: [] };
-  const oldPhone = { conversation_id: "conv_p1", way: "phone", jobs: [] };
-  const newPhone = { conversation_id: "conv_p2", way: "phone", jobs: [] };
-  assert.deepEqual([...phoneCallIds([browser, oldPhone, newPhone])], ["conv_p1", "conv_p2"]);
+test("a code counts as used once a new phone call with that very code shows up", () => {
+  const browser = { conversation_id: "conv_b", way: "browser", code: null, jobs: [] };
+  const oldPhone = { conversation_id: "conv_p1", way: "phone", code: "4817", jobs: [] };
+  const otherCode = { conversation_id: "conv_p2", way: "phone", code: "1111", jobs: [] };
+  const newPhone = { conversation_id: "conv_p3", way: "phone", code: "4817", jobs: [] };
+  assert.deepEqual([...phoneCallIds([browser, oldPhone, newPhone])], ["conv_p1", "conv_p3"]);
   assert.deepEqual([...phoneCallIds(null)], []);
 
   const before = phoneCallIds([browser, oldPhone]);
-  assert.equal(codeUsed([browser, oldPhone], before), false, "nothing new");
-  assert.equal(codeUsed([{ conversation_id: "conv_b2", way: "browser" }, oldPhone], before), false, "a browser call isn't the code");
-  assert.equal(codeUsed([newPhone, browser, oldPhone], before), true, "a new phone call is");
-  assert.equal(codeUsed([], before), false);
-  assert.equal(codeUsed(undefined, before), false);
+  assert.equal(codeCall([browser, oldPhone], before, "4817"), null, "nothing new: the same digits from an earlier code");
+  assert.equal(codeCall([{ ...browser, conversation_id: "conv_b2" }, oldPhone], before, "4817"), null, "a browser call isn't the code");
+  assert.equal(codeCall([otherCode, browser, oldPhone], before, "4817"), null, "another code's phone call isn't this code's");
+  assert.equal(codeCall([newPhone, otherCode, browser, oldPhone], before, "4817"), "conv_p3");
+  assert.equal(codeCall([], before, "4817"), null);
+  assert.equal(codeCall(undefined, before, "4817"), null);
+});
+
+test("phone calls that may still be on are the ones that started in the last few minutes", () => {
+  const now = Date.parse("2026-12-21T20:10:00Z");
+  const call = (id, way, startedAt) => ({ conversation_id: id, way, started_at: startedAt, jobs: [] });
+  const calls = [
+    call("conv_new", "phone", "2026-12-21T20:08:00Z"),
+    call("conv_ahead", "phone", "2026-12-21T20:10:30Z"),
+    call("conv_browser", "browser", "2026-12-21T20:09:00Z"),
+    call("conv_old", "phone", "2026-12-21T20:03:59Z"),
+    call("conv_odd", "phone", "not a time"),
+  ];
+  // 6 minutes: a call lasts at most 5. A server clock a little ahead of the page's still counts.
+  assert.deepEqual(recentPhoneCalls(calls, now, 6 * 60_000), ["conv_new", "conv_ahead"]);
+  assert.deepEqual(recentPhoneCalls(null, now, 6 * 60_000), []);
 });

@@ -176,12 +176,35 @@ export function phoneCallIds(calls) {
 }
 
 /**
- * Whether a phone code was used: the board has a phone call that wasn't on it when the
- * code was handed out (`before`). Each visitor has one working code at a time, and a call
- * only lands on their board through their own code, so a new phone call is that code's.
+ * The id of the phone call that used the phone code `code`, or null while it isn't on the
+ * board: a phone call this code started (the board says which code started each phone
+ * call) that wasn't on the board when the code was handed out (`before`), since the same
+ * digits can come back for a later code.
  */
-export function codeUsed(calls, before) {
-  return [...phoneCallIds(calls)].some((id) => !before.has(id));
+export function codeCall(calls, before, code) {
+  const call = (Array.isArray(calls) ? calls : []).find(
+    (item) =>
+      item?.way === "phone" &&
+      item.code === code &&
+      typeof item.conversation_id === "string" &&
+      !before.has(item.conversation_id),
+  );
+  return call ? call.conversation_id : null;
+}
+
+/**
+ * The ids of the phone calls on a board that started less than `withinMs` before `now`
+ * (milliseconds on the page's clock): the ones that may still be on. A page opened in
+ * the middle of a phone call keeps watching the board for it this way.
+ */
+export function recentPhoneCalls(calls, now, withinMs) {
+  return (Array.isArray(calls) ? calls : [])
+    .filter((call) => {
+      if (call?.way !== "phone" || typeof call.conversation_id !== "string") return false;
+      const started = new Date(call.started_at).getTime();
+      return !Number.isNaN(started) && now - started < withinMs;
+    })
+    .map((call) => call.conversation_id);
 }
 
 /** Seconds as a clock: 65 is "1:05". */

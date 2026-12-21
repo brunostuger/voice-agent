@@ -77,6 +77,8 @@ class NewCall:
     """ElevenLabs' call id, or "" if it isn't known yet."""
     call_sid: str = ""
     """Twilio's id for a phone call, or "" for a browser call."""
+    code: str = ""
+    """The 4-digit code that started a phone call (used up by then), or "" for a browser call."""
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,8 @@ class BoardRow:
     """When the call was started, UTC, like "2026-12-07 23:31:00"."""
     way: str
     """How the call came in: "browser" or "phone"."""
+    code: str | None
+    """For a phone call, the code typed to start it."""
     job: int | None
     """The job's number in the call, or None when the call has no saved job yet."""
     status: str | None
@@ -537,9 +541,9 @@ class D1Database:
         # Cloudflare can't receive Python's None. ON CONFLICT with no column covers both
         # unique columns: a conversation_id or a call_sid already written adds nothing.
         changed = await self._run(
-            "INSERT INTO demo_calls"
-            " (conversation_id, visitor_id, address_key, phone_key, way, day, month, call_sid)"
-            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, '')"
+            "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, phone_key, way,"
+            " day, month, call_sid, code)"
+            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, '')"
             " WHERE (SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?) < ?"
@@ -555,6 +559,7 @@ class D1Database:
             call.day,
             call.month,
             call.call_sid,
+            call.code,
             call.day,
             call.visitor_id,
             limits.per_visitor,
@@ -667,9 +672,9 @@ class D1Database:
 
     async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
         rows = await self._rows(
-            "SELECT c.conversation_id, c.started_at, c.way, j.job, j.status, j.details,"
+            "SELECT c.conversation_id, c.started_at, c.way, c.code, j.job, j.status, j.details,"
             " j.price_cents, j.discount_cents, j.priced_trip"
-            " FROM (SELECT id, conversation_id, started_at, way FROM demo_calls"
+            " FROM (SELECT id, conversation_id, started_at, way, code FROM demo_calls"
             "   WHERE visitor_id = ? AND conversation_id IS NOT NULL"
             "   AND started_at > datetime('now', ?) ORDER BY id DESC LIMIT ?) AS c"
             " LEFT JOIN jobs AS j ON j.conversation_id = c.conversation_id"
@@ -683,6 +688,7 @@ class D1Database:
                 row["conversation_id"],
                 row["started_at"],
                 row["way"],
+                row["code"],
                 None if row["job"] is None else int(row["job"]),
                 row["status"],
                 row["details"],

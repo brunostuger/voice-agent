@@ -32,7 +32,8 @@ import {
   callPass,
   callTime,
   callsLeftFrom,
-  codeUsed,
+  codeCall,
+  recentPhoneCalls,
   callsLeftLines,
   canCall,
   clock,
@@ -74,7 +75,10 @@ const ROBOT_PROBLEM =
   "The robot check didn't finish. If an ad blocker is on, allow challenges.cloudflare.com, then try again.";
 const NOT_LOADED = "The call didn't load. Reload the page and try again. No call was used.";
 const VISIT_RENEWED = "Your visit ran out, so the page opened a new one. Press Talk again.";
-const VISIT_RENEWED_CODE = "Your visit ran out, so the page opened a new one. Ask for a code again.";
+const CODE_GONE =
+  "Your visit ran out, so the page opened a new one. Press Call from your phone instead for a new code.";
+const USED_SAID = "We got your phone call. Your job card shows up below.";
+const NO_CODE = { phase: "none", code: null, expired: false, note: "", said: "" };
 /** How long a phone call that came in counts as still on: the longest call, plus a minute. */
 const PHONE_CALL_MS = (LONGEST_CALL_SECONDS + 60) * 1000;
 const NO_COOKIE =
@@ -394,7 +398,7 @@ function App() {
   const [busyHint, setBusyHint] = useState(false);
   // The phone code: phase none, robot, asking, shown or used; `code` from phoneCode();
   // `expired` once a shown code runs out; `note` a problem; `said` words for screen readers.
-  const [code, setCode] = useState({ phase: "none", code: null, expired: false, note: "", said: "" });
+  const [code, setCode] = useState(NO_CODE);
   const [phoneCall, setPhoneCall] = useState({ live: false, at: 0 });
 
   const visitBox = useRef(null);
@@ -414,9 +418,15 @@ function App() {
   const codeBox = useRef(null);
   const phoneButton = useRef(null);
   const lastCodePhase = useRef("none");
-  /** The phone calls on the newest board, and those on it when the shown code was handed out. */
+  /** The phone calls on the newest board. */
   const phoneSeen = useRef(new Set());
-  const codeBefore = useRef(null);
+  /** The shown code's digits and the phone calls on the board when it was handed out, until
+   * its phone call shows up (then null). */
+  const codeWatch = useRef(null);
+  /** The phone calls this page has watched the board for, so each one is watched once. */
+  const watchedPhone = useRef(new Set());
+  /** Counts code requests; forgetCode counts one too, so a request still running then is dropped. */
+  const codeRun = useRef(0);
 
   /** A new board from the server: the calls left, the calls, and which jobs are new. */
   function showBoard(answer) {
@@ -436,14 +446,24 @@ function App() {
     }
     seen.current = statuses;
     phoneSeen.current = phoneCallIds(answer.calls);
-    if (codeBefore.current && codeUsed(answer.calls, codeBefore.current)) {
-      // A phone call that wasn't there when the code was handed out: the code was used.
-      codeBefore.current = null;
+    const shown = codeWatch.current;
+    const usedBy = shown ? codeCall(answer.calls, shown.before, shown.code) : null;
+    if (usedBy) {
+      // The phone call this code started: the code was used.
+      codeWatch.current = null;
       setCode((last) =>
-        last.phase === "shown"
-          ? { ...last, phase: "used", note: "", said: "We got your phone call. Your job card shows up below." }
+        last.phase === "shown" && last.code?.code === shown.code
+          ? { ...last, phase: "used", note: "", said: USED_SAID }
           : last,
       );
+    }
+    // A phone call that may still be on gets watched: the one that just used the code, and
+    // any that started in the last few minutes (the page was opened again during the call).
+    const fresh = recentPhoneCalls(answer.calls, Date.now(), PHONE_CALL_MS);
+    if (usedBy) fresh.push(usedBy);
+    const unwatched = fresh.filter((id) => !watchedPhone.current.has(id));
+    if (unwatched.length > 0) {
+      for (const id of unwatched) watchedPhone.current.add(id);
       setPhoneCall({ live: true, at: Date.now() });
       watcher.current.phoneCallCameIn();
     }
@@ -503,9 +523,18 @@ function App() {
    * True when a new visit is open. */
   async function visitLost() {
     if (opening.current) return opening.current;
+    forgetCode();
     if (reopened.current) return visitFailed(problemText(401));
     reopened.current = true;
     return openVisit();
+  }
+
+  /** The ticket stopped working: a code asked for with it would start a call that counts
+   * against the old visit and lands on the old visit's board, so the page lets it go. */
+  function forgetCode() {
+    codeRun.current += 1;
+    codeWatch.current = null;
+    setCode((last) => (last.phase === "none" && !last.code ? last : { ...NO_CODE, note: CODE_GONE }));
   }
 
   useEffect(() => {
@@ -717,8 +746,15 @@ function App() {
   }
 
   async function askForCode() {
-    // On a problem, what was there before comes back (a code that still works stays).
+    codeRun.current += 1;
+    const run = codeRun.current;
+    // On a problem, what was there before comes back: a code that still works stays, and
+    // a shown code whose phone call came in meanwhile comes back as used.
     const before = { ...code, note: "", said: "" };
+    const restore = (note) => {
+      const usedMeanwhile = before.phase === "shown" && codeWatch.current === null;
+      setCode(usedMeanwhile ? { ...before, phase: "used", note, said: USED_SAID } : { ...before, note });
+    };
     setCode({ ...before, phase: "robot" });
 
     // 1. A fresh robot check, made for starting a call: a code starts one.
@@ -726,32 +762,33 @@ function App() {
     try {
       token = await callCheck.token(callBox.current);
     } catch {
-      setCode({ ...before, note: ROBOT_PROBLEM });
+      if (codeRun.current === run) restore(ROBOT_PROBLEM);
       return;
     }
+    // The visit was opened again meanwhile: forgetCode already told the visitor.
+    if (codeRun.current !== run) return;
 
     // 2. The code. The server hands back the visitor's code that still works, or a new one.
     setCode({ ...before, phase: "asking" });
     const answer = await ask("POST", "/api/code", { turnstile_token: token });
+    // Here too: the answer may belong to the old visit, so it's dropped.
+    if (codeRun.current !== run) return;
     if (!answer.ok) {
       if (answer.status === 401) {
-        // A code from the old visit would put its call on the old visit's board.
-        codeBefore.current = null;
-        setCode({ phase: "none", code: null, expired: false, note: "", said: "" });
-        if (await visitLost()) setCode((last) => ({ ...last, note: VISIT_RENEWED_CODE }));
+        await visitLost();
       } else {
         // The calls left may have changed (409), or the answer was lost on the way (0).
         watcher.current.checkNow();
-        setCode({ ...before, note: problemText(answer.status, answer.detail) });
+        restore(problemText(answer.status, answer.detail));
       }
       return;
     }
     const next = phoneCode(answer.data);
     if (!next) {
-      setCode({ ...before, note: problemText(500) });
+      restore(problemText(500));
       return;
     }
-    codeBefore.current = new Set(phoneSeen.current);
+    codeWatch.current = { code: next.code, before: new Set(phoneSeen.current) };
     setCode({ phase: "shown", code: next, expired: false, note: "", said: "" });
     watcher.current.codeShown(next.expiresAt);
   }

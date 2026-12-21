@@ -356,6 +356,7 @@ async def take_code(
         conversation_id=registered.conversation_id,
         phone_key=phone_key,
         call_sid=call.call_sid,
+        code=call.digits,
     )
     if not started:
         # A limit filled up since the check above, or the code's visitor has no calls left.
