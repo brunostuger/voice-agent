@@ -14,7 +14,7 @@ import pytest
 
 from sqlite_d1 import SqliteD1
 from towdemo import budget, turnstile, visitors
-from towdemo.database import D1Database
+from towdemo.database import D1Database, LiveCode
 from towdemo.google import HttpError, JsonObject
 from towdemo.turnstile import CALL, VISIT, RobotCheckDownError, passed_robot_check
 from towdemo.visitors import (
@@ -519,6 +519,71 @@ async def test_a_code_used_at_the_same_moment_twice_works_once() -> None:
     assert code is not None
     owners = await asyncio.gather(*(use_code(front.database, code.code) for _ in range(10)))
     assert len([owner for owner in owners if owner]) == 1
+
+
+async def test_one_address_holds_only_a_few_working_codes() -> None:
+    front = Front()
+    codes = [
+        await get_code(front.database, await front.visitor(), key(HOME))
+        for _ in range(visitors.CODES_PER_ADDRESS)
+    ]
+    assert all(codes)
+    with pytest.raises(visitors.TooManyCodesError):
+        await get_code(front.database, await front.visitor(), key(HOME))
+    # Another address isn't affected, and a used code frees its place.
+    assert await get_code(front.database, await front.visitor(CAFE), key(CAFE)) is not None
+    first = codes[0]
+    assert first is not None and await use_code(front.database, first.code) is not None
+    assert await get_code(front.database, await front.visitor(), key(HOME)) is not None
+
+
+async def test_codes_asked_from_one_address_at_once_never_go_over_its_limit() -> None:
+    front = Front()
+    many = [await front.visitor() for _ in range(visitors.CODES_PER_ADDRESS + 4)]
+    results = await asyncio.gather(
+        *(get_code(front.database, visitor, key(HOME)) for visitor in many),
+        return_exceptions=True,
+    )
+    assert len([code for code in results if isinstance(code, LiveCode)]) == (
+        visitors.CODES_PER_ADDRESS
+    )
+    assert await front.database.live_codes_from(key(HOME)) == visitors.CODES_PER_ADDRESS
+
+
+async def test_the_same_phone_call_is_written_once() -> None:
+    front = Front()
+    visitor = await front.visitor()
+    sid = "CA" + "3" * 32
+    assert await start_call(
+        front.database,
+        visitor,
+        key(HOME),
+        "phone",
+        phone_key=PHONE,
+        call_sid=sid,
+        conversation_id="conv_first1234",
+    )
+    assert not await start_call(
+        front.database,
+        visitor,
+        key(HOME),
+        "phone",
+        phone_key=PHONE,
+        call_sid=sid,
+        conversation_id="conv_second1234",
+    )
+    assert front.calls_written() == 1
+
+
+async def test_a_phone_numbers_calls_left_count_only_that_number() -> None:
+    front = Front()
+    assert await visitors.phone_calls_left(front.database, PHONE) == CallsLeft(2, 20)
+    assert await front.call(await front.visitor(), phone=PHONE)
+    assert await visitors.phone_calls_left(front.database, PHONE) == CallsLeft(1, 19)
+    assert await front.call(await front.visitor(CAFE), phone=PHONE)
+    assert await visitors.phone_calls_left(front.database, PHONE) == CallsLeft(0, 18)
+    other = scramble_phone("+13105550147", SECRET)
+    assert await visitors.phone_calls_left(front.database, other) == CallsLeft(2, 18)
 
 
 @pytest.mark.parametrize("typed", ["", "123", "12345", "12a4", "١٢٣٤", " 1234", "1234#"])

@@ -28,12 +28,20 @@ def anyio_backend() -> str:
 
 
 class FakeElevenLabs:
-    """Answers like ElevenLabs' conversation token endpoint, and remembers what it was asked."""
+    """Answers like ElevenLabs' conversation token endpoint (browser calls) and its
+    register-call endpoint (phone calls), and remembers what it was asked."""
 
-    def __init__(self, answer: JsonObject | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        answer: JsonObject | None = None,
+        error: Exception | None = None,
+        twiml: str | None = None,
+    ) -> None:
         self.answer = answer
         self.error = error
+        self.twiml = twiml
         self.asked: list[tuple[str, dict[str, str], dict[str, str]]] = []
+        self.registered: list[tuple[str, JsonObject, dict[str, str]]] = []
         self.pause = 0.0
         self.next_id = 1
 
@@ -53,6 +61,23 @@ class FakeElevenLabs:
 
     async def post_json(self, url: str, body: JsonObject, headers: dict[str, str]) -> JsonObject:
         raise AssertionError("The call token is only ever asked for with GET")
+
+    async def post_text(self, url: str, body: JsonObject, headers: dict[str, str]) -> str:
+        self.registered.append((url, body, headers))
+        await asyncio.sleep(self.pause)
+        if self.error:
+            raise self.error
+        if self.twiml is not None:
+            return self.twiml
+        # Like ElevenLabs' real answer (seen in December 2026), with a new call id each time.
+        conversation_id = f"conv_phone{self.next_id:023d}"
+        self.next_id += 1
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?><Response><Connect>'
+            '<Stream url="wss://api.elevenlabs.io/v1/convai/conversation">'
+            f'<Parameter name="conversation_id" value="{conversation_id}" />'
+            "</Stream></Connect></Response>"
+        )
 
 
 async def test_a_pass_comes_with_the_calls_own_id() -> None:

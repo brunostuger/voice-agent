@@ -45,9 +45,15 @@ CODE_FRESH_SECONDS = 120
 """A code with less time left than this isn't handed out again: the visitor gets a new
 one, so nobody starts dialing a code that stops working before they've typed it."""
 
-CODE_TRIES = 5
-"""How many random codes to try before giving up (a code's digits are never shared by two
+CODE_DRAWS = 5
+"""How many random codes to draw before giving up (a code's digits are never shared by two
 working codes, so a new code can hit digits already in use)."""
+
+CODES_PER_ADDRESS = LIMITS.per_address
+"""The most working codes one internet address may hold at once. Clearing cookies makes a
+new visitor, and each visitor may hold a code, so without this one address could hold
+hundreds of the 10,000 codes and make a mistyped code more likely to start their call.
+Each code starts at most one call, and an address may start 4 calls a day."""
 
 COOKIE = "__Host-visitor"
 """The cookie's name. Browsers only accept a "__Host-" cookie from this exact site, sent
@@ -80,6 +86,10 @@ class Visit:
 
 class RobotCheckFailedError(Exception):
     """A new visitor didn't pass the robot check (Turnstile)."""
+
+
+class TooManyCodesError(Exception):
+    """This internet address already holds as many working phone codes as it may."""
 
 
 def new_ticket() -> str:
@@ -156,6 +166,13 @@ async def calls_left(
     return _left(counts)
 
 
+async def phone_calls_left(database: Database, phone_key: str) -> CallsLeft:
+    """How many calls this phone number, and the whole demo, can still start today. Asked
+    before the caller types a code, when we don't know yet whose code it is: "yours" then
+    counts only the phone number (no visitor or address has the id "")."""
+    return await calls_left(database, "", "", phone_key)
+
+
 async def open_visit(
     database: Database,
     ticket: str,
@@ -187,6 +204,7 @@ async def start_call(
     *,
     conversation_id: str = "",
     phone_key: str = "",
+    call_sid: str = "",
 ) -> bool:
     """Writes a demo call down if the limits still have room for it. True when it's written
     (or already was, for this visitor); False when a limit is reached, or when the
@@ -197,11 +215,14 @@ async def start_call(
     must come from ElevenLabs' own answer, never from the browser, or a visitor with no
     calls left could send an old id and start another call.
 
+    A phone call also brings Twilio's id for it (call_sid), so the same phone call is
+    written once even if its request comes twice.
+
     It answers only yes or no, so a failure after the call is written can't hide that it
     was: ask calls_left separately for the numbers to show.
     """
     day = budget.los_angeles_day()
-    call = NewCall(visitor, address_key, phone_key, way, day, day[:7], conversation_id)
+    call = NewCall(visitor, address_key, phone_key, way, day, day[:7], conversation_id, call_sid)
     if await database.start_call(call, LIMITS):
         return True
     return bool(conversation_id) and await database.call_counted(conversation_id, visitor)
@@ -211,18 +232,24 @@ async def get_code(database: Database, visitor: str, address_key: str) -> LiveCo
     """The visitor's phone code: the one that still works, or a new one.
 
     None when they have no calls left today, so nobody holds a code that can't start a call.
-    RuntimeError in the very unlikely case that no free code turns up after a few tries.
+    TooManyCodesError when their internet address already holds CODES_PER_ADDRESS working
+    codes. RuntimeError in the very unlikely case that no free code turns up after a few
+    draws (or the address filled up in between).
     """
     if (await calls_left(database, visitor, address_key)).yours == 0:
         return None
-    for _ in range(CODE_TRIES):
+    for _ in range(CODE_DRAWS):
         live = await database.live_code(visitor, CODE_FRESH_SECONDS)
         if live:
             return live
+        if await database.live_codes_from(address_key) >= CODES_PER_ADDRESS:
+            raise TooManyCodesError
         code = f"{secrets.randbelow(10_000):04d}"
-        if await database.add_code(code, visitor, address_key, CODE_MINUTES, CODE_FRESH_SECONDS):
+        if await database.add_code(
+            code, visitor, address_key, CODE_MINUTES, CODE_FRESH_SECONDS, CODES_PER_ADDRESS
+        ):
             return LiveCode(code, CODE_MINUTES * 60)
-    raise RuntimeError("No free phone code after several tries")
+    raise RuntimeError("No free phone code after several draws")
 
 
 async def use_code(database: Database, code: str) -> CodeOwner | None:

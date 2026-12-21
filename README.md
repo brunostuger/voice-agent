@@ -18,9 +18,11 @@ A live demo of my AI phone dispatcher, for a made-up towing company in Los Angel
 | `POST /agent/hold` | The first half of a hold. When the caller asks for a moment ("hold on, let me find the address"), it tells the agent to wait in silence until the caller is back. |
 | `POST /api/session` | For the demo page: who the visitor is and how many calls they have left today. A new visitor first passes Cloudflare's robot check (Turnstile), then gets a ticket in a cookie. See "Limits for visitors" below. |
 | `POST /api/token` | For the demo page's "Talk to the dispatcher" button: a pass from ElevenLabs for one browser call (it runs out after 15 minutes), with the values the call starts with. The visitor needs a ticket, a fresh robot check and a call left. ElevenLabs' answer names the call, and the call is counted under that name before the pass goes out. |
+| `POST /api/code` | For calling the demo number instead: the visitor's 4-digit code (it works once, for 10 minutes) and the number to call. The visitor needs a ticket and a call left. |
+| `POST /twilio/voice`, `POST /twilio/code` | The phone line, (424) 367-1421. Twilio asks these what to do with a call: ask for the code, check it, then connect the caller to the agent. See "The phone line" below. |
 | `GET /api/board` | For the demo page's live board, asked every 2 seconds: this visitor's calls from the last day and the jobs saved in them (service, places, vehicle, price, what they pay). Each visitor only ever sees their own. |
 
-Only the agent can use the `/agent/` tools: every request needs the tool secret. The `/api/` routes are for the demo page.
+Only the agent can use the `/agent/` tools: every request needs the tool secret. The `/api/` routes are for the demo page. The `/twilio/` routes only answer requests Twilio signed.
 
 ## The demo page
 
@@ -72,6 +74,17 @@ The agent waits at most 20 seconds for a tool. Google usually answers in under h
 - **The price tools wait on purpose too:** a price takes at least 5 seconds (one that comes back instantly sounds made up on the phone), and the discount "hold" takes 15. Google Routes gets 8 seconds; if it's slower, the agent says "Almost there, one more second." and asks again. A whole price gets 14 seconds at most, database included.
 - **A booking takes at least 4 seconds**, so the agent's "One moment while I get this saved" is finished before the closing words arrive. Any other save takes 2.
 
+## The phone line
+
+Call (424) 367-1421, type the 4-digit code from the demo page, and talk to the same agent as in the browser. The job card shows up on the page that gave the code.
+
+- **Twilio runs the number** and asks `/twilio/voice` what to do. The answer is TwiML, Twilio's small XML language: `<Say>` speaks a line, `<Gather>` waits for 4 keypad digits.
+- **Only Twilio's requests count.** Twilio signs every request (HMAC-SHA1 over the web address and every field) with the auth token of the Twilio account that holds the number. The demo number lives in its own Twilio sub-account, so that token can't reach anything else. A request without the right signature, or for another Twilio account, gets 403.
+- **Codes can't be guessed.** Every code typed is counted: 3 tries per call, 9 per phone number and 300 for all callers each day. A hidden number is asked to call without hiding it, because every hidden caller would share one count.
+- **ElevenLabs' register-call starts the call** with the same 24 opening values as a browser call (plus the caller's number, so the agent can ask "Is the number you're calling from the best one?") and the two booking procedures. Its answer is TwiML that connects the call to the agent, with the call's id inside, so the call is counted under that id for the visitor whose code it was, before Twilio gets the answer. That's also how the job reaches their board.
+- **The code is read back** before the agent answers ("Code 4, 8, 1, 7. Connecting you..."), so someone who mistyped and hit another visitor's code can hang up before their job lands on a stranger's board.
+- **A number with no calls left is told before any code is used**, so the code still works from another phone.
+
 ## How the tools stay safe
 
 - **When something fails, the tool still answers.** A dropped connection, a database that doesn't answer or an odd reply from Google turns into a plain line for the agent ("my map isn't loading"), never a crashed tool.
@@ -91,9 +104,9 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 - **The check and the count are one step.** A call is only written down if every limit still has room, in one SQL statement. So 30 calls starting at the same moment still get exactly 2 per visitor. A test proves it: a two-step version lets all 30 through. Another test makes a few hundred random calls and checks that the "calls left" the page shows always matches what the check allows.
 - **A robot check first, and again for every call.** A new visitor gets a ticket only after Cloudflare Turnstile says they're a person, and every call needs a fresh check too, so a copied cookie alone can't start calls. The server asks Cloudflare's Siteverify service itself and checks that the answer names this site and what the check was for ("visit" or "call"), so a check made for one can't be spent on the other.
 - **The call is counted under ElevenLabs' own name for it.** ElevenLabs' pass for the call comes with the call's id, and the call is written down under that id before the page gets the pass. The browser never names a call, so it can't reuse an old one to skip a limit. The demo agent only takes calls that bring a pass like this, so knowing its id isn't enough to call it directly, and the ElevenLabs key never leaves the server.
-- **A brake on floods.** Cloudflare's rate limiter turns away an internet address that sends more than about 10 requests a minute to `/api/session` or to `/api/token`, or 120 to `/api/board`, with a 429 that says "Try again in a minute." Cloudflare counts roughly and in each of its locations, so it's a brake, not an exact count. The exact limits above are counted in the database.
+- **A brake on floods.** Cloudflare's rate limiter turns away an internet address that sends more than about 10 requests a minute to `/api/session`, to `/api/token` or to `/api/code`, or 120 to `/api/board`, with a 429 that says "Try again in a minute." Cloudflare counts roughly and in each of its locations, so it's a brake, not an exact count. The exact limits above are counted in the database.
 - **The database never keeps internet addresses or phone numbers.** Each one is scrambled with a server secret (HMAC-SHA256) before it's saved, so the database only holds a stand-in that can't be turned back into the real one without that secret. The cookie's ticket is kept only as its SHA-256 fingerprint, so the database can't be used to make tickets.
-- **Phone codes.** A visitor can get a 4-digit code that works once, for 10 minutes. No two working codes share digits, and using a code is one statement, so it can't be used twice. A code with less than 2 minutes left isn't shown again: the visitor gets a new one.
+- **Phone codes.** A visitor can get a 4-digit code that works once, for 10 minutes. No two working codes share digits, and using a code is one statement, so it can't be used twice. A code with less than 2 minutes left isn't shown again: the visitor gets a new one. One internet address holds at most 4 working codes at once, so clearing cookies can't fill up the 10,000 codes and make a mistyped code more likely to hit someone else's. Twilio's id for each phone call is saved, so one phone call is counted once.
 
 ## How it's built
 

@@ -482,6 +482,17 @@ class SessionAnswer(BaseModel):
     demo_calls_left: int
 
 
+class CodeAnswer(BaseModel):
+    """The visitor's phone code, for calling the demo number instead of using the browser."""
+
+    code: str
+    """4 digits, typed on the phone's keypad. It works once."""
+    seconds_left: int
+    """How long the code still works (a new one works for 10 minutes)."""
+    phone_number: str
+    """The number to call, written the way people read it: (424) 367-1421."""
+
+
 class TokenRequest(BaseModel):
     """What the demo page sends to /api/token when the visitor presses "Talk to the dispatcher"."""
 

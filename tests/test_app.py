@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import re
+import secrets
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -15,7 +17,7 @@ from saved_google import saved_google
 from sqlite_d1 import SqliteD1
 from test_calls import FakeElevenLabs
 from test_visitors import FakeSiteverify
-from towdemo import budget, places, quotes, visitors
+from towdemo import budget, phone, places, quotes, visitors
 from towdemo.app import (
     app,
     get_board_limit,
@@ -56,6 +58,8 @@ class FakeEnv:
     VISITOR_HASH_SECRET: str = "test-visitor-secret-twenty-plus"
     ELEVENLABS_API_KEY: str = "test-elevenlabs-key"
     ELEVENLABS_AGENT_ID: str = "agent_test"
+    TWILIO_ACCOUNT_SID: str = "AC" + "1" * 32
+    TWILIO_AUTH_TOKEN: str = "test-twilio-auth-token"
     DB: object = None
 
 
@@ -663,3 +667,183 @@ def test_the_board_stays_locked_without_its_rate_limit(visits: Visits) -> None:
     assert open_session(visits).status_code == 200
     del app.dependency_overrides[get_board_limit]
     assert board(visits).status_code == 503
+
+
+# The visitor's phone code
+
+
+def get_code(visits: Visits, **headers: str) -> Response:
+    return visits.client.post("/api/code", headers={**VISITOR_ADDRESS, **headers})
+
+
+def test_the_phone_code_needs_a_ticket(visits: Visits) -> None:
+    assert get_code(visits).status_code == 401
+
+
+def test_a_visitor_gets_a_phone_code_and_the_number_to_call(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    response = get_code(visits)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    answer = response.json()
+    assert re.fullmatch(r"[0-9]{4}", answer["code"])
+    assert answer["seconds_left"] == visitors.CODE_MINUTES * 60
+    assert answer["phone_number"] == "(424) 367-1421"
+    assert get_code(visits).json()["code"] == answer["code"]
+
+
+def test_no_phone_code_without_calls_left(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    assert [start_call(visits).status_code for _ in range(2)] == [200, 200]
+    response = get_code(visits)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "No calls left today"
+
+
+def test_one_address_holds_only_a_few_phone_codes_at_once(visits: Visits) -> None:
+    visits.limit.limit = 100
+    answers = []
+    for _ in range(visitors.CODES_PER_ADDRESS + 1):
+        visits.client.cookies.clear()
+        assert open_session(visits).status_code == 200
+        answers.append(get_code(visits))
+    assert [answer.status_code for answer in answers][-2:] == [200, 429]
+    assert answers[-1].headers["retry-after"] == "600"
+    # Another address still gets one.
+    visits.client.cookies.clear()
+    elsewhere = {"cf-connecting-ip": "198.51.100.20"}
+    assert open_session(visits, **elsewhere).status_code == 200
+    assert get_code(visits, **elsewhere).status_code == 200
+
+
+def test_no_free_phone_code_says_try_again(visits: Visits, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(secrets, "randbelow", lambda _: 42)
+    assert open_session(visits).status_code == 200
+    assert get_code(visits).json()["code"] == "0042"
+    visits.client.cookies.clear()
+    assert open_session(visits).status_code == 200
+    response = get_code(visits)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Try again in a moment"
+
+
+def test_phone_codes_share_the_visit_rate_limit(visits: Visits) -> None:
+    assert open_session(visits).status_code == 200
+    visits.limit.limit = 0
+    assert get_code(visits).status_code == 429
+
+
+# Phone calls, from Twilio
+
+TWILIO = FakeEnv()
+CALLER = "+14245550100"
+
+
+def twilio(
+    visits: Visits,
+    path: str,
+    fields: dict[str, str] | None = None,
+    *,
+    token: str = TWILIO.TWILIO_AUTH_TOKEN,
+    signed_for: str = "",
+) -> Response:
+    """A request like Twilio's: the call's fields as a form, signed with the auth token
+    for the exact web address (or for `signed_for`, to test a signature for another one)."""
+    form = {
+        "AccountSid": TWILIO.TWILIO_ACCOUNT_SID,
+        "CallSid": "CA" + "9" * 32,
+        "From": CALLER,
+        "To": phone.DEMO_NUMBER,
+        "CallStatus": "in-progress",
+        **(fields or {}),
+    }
+    url = phone.PUBLIC_ORIGIN + (signed_for or path)
+    signature = phone.twilio_signature(url, list(form.items()), token)
+    return visits.client.post(path, data=form, headers={"X-Twilio-Signature": signature})
+
+
+def test_a_call_from_twilio_is_asked_for_the_code(visits: Visits) -> None:
+    response = twilio(visits, "/twilio/voice")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/xml")
+    assert 'action="/twilio/code?try=1"' in response.text
+    assert phone.WELCOME in response.text
+
+
+def test_a_request_without_twilios_signature_is_turned_away(visits: Visits) -> None:
+    form = {"AccountSid": TWILIO.TWILIO_ACCOUNT_SID, "From": CALLER, "CallSid": "CA1"}
+    assert visits.client.post("/twilio/voice", data=form).status_code == 403
+    assert twilio(visits, "/twilio/voice", token="a-guessed-token").status_code == 403
+
+
+def test_a_signature_for_another_web_address_is_turned_away(visits: Visits) -> None:
+    response = twilio(visits, "/twilio/code?try=1", {"Digits": "1234"}, signed_for="/twilio/voice")
+    assert response.status_code == 403
+    response = twilio(visits, "/twilio/code?try=1", {"Digits": "1234"}, signed_for="/twilio/code")
+    assert response.status_code == 403
+
+
+def test_a_signed_request_for_another_twilio_account_is_turned_away(visits: Visits) -> None:
+    response = twilio(visits, "/twilio/voice", {"AccountSid": "AC" + "2" * 32})
+    assert response.status_code == 403
+
+
+def test_a_huge_request_is_turned_away(visits: Visits) -> None:
+    assert twilio(visits, "/twilio/voice", {"Extra": "x" * 20_000}).status_code == 413
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        FakeEnv(TWILIO_AUTH_TOKEN=""),
+        FakeEnv(TWILIO_ACCOUNT_SID=""),
+        FakeEnv(VISITOR_HASH_SECRET="x" * 19),
+    ],
+)
+def test_phone_calls_stay_locked_until_the_secrets_are_set(visits: Visits, env: FakeEnv) -> None:
+    app.dependency_overrides[get_env] = lambda: env
+    assert twilio(visits, "/twilio/voice").status_code == 503
+
+
+@pytest.mark.parametrize("env", [FakeEnv(ELEVENLABS_API_KEY=""), FakeEnv(ELEVENLABS_AGENT_ID="")])
+def test_codes_stay_locked_without_the_elevenlabs_secrets(visits: Visits, env: FakeEnv) -> None:
+    app.dependency_overrides[get_env] = lambda: env
+    assert twilio(visits, "/twilio/code?try=1", {"Digits": "1234"}).status_code == 503
+
+
+def test_a_phone_call_with_the_pages_code_shows_up_on_that_visitors_board(
+    visits: Visits,
+) -> None:
+    assert open_session(visits).status_code == 200
+    code = get_code(visits).json()["code"]
+    response = twilio(visits, "/twilio/code?try=1", {"Digits": code})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/xml")
+    assert "<Connect>" in response.text
+    assert f"Code {', '.join(code)}." in response.text
+    answer = board(visits).json()
+    assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
+    assert [call["conversation_id"] for call in answer["calls"]] == [
+        "conv_phone00000000000000000000001"
+    ]
+    # The page's next code is a new one: the first worked once.
+    assert get_code(visits).json()["code"] != code
+
+
+def test_a_wrong_code_on_the_second_try_is_asked_for_a_third_time(visits: Visits) -> None:
+    response = twilio(visits, "/twilio/code?try=2", {"Digits": "0000"})
+    assert response.status_code == 200
+    assert 'action="/twilio/code?try=3"' in response.text
+
+
+class TriesFail(D1Database):
+    async def count_code_try(self, day: str, caller: str, limit: int) -> bool:
+        raise RuntimeError("D1 is down")
+
+
+def test_a_failing_database_tells_the_caller_to_try_again(visits: Visits) -> None:
+    app.dependency_overrides[get_database] = lambda: TriesFail(visits.database._binding)
+    response = twilio(visits, "/twilio/code?try=1", {"Digits": "1234"})
+    assert response.status_code == 200
+    assert phone.NOT_ANSWERING in response.text
+    assert "<Hangup/>" in response.text

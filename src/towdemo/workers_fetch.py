@@ -19,7 +19,7 @@ USER_AGENT = "brunostuger-demo/1.0 (+https://demo.brunostuger.com)"
 
 
 class WorkersHttpClient:
-    """Sends requests with Cloudflare's `fetch` and reads the JSON answer."""
+    """Sends requests with Cloudflare's `fetch` and reads the answer (JSON, or plain text)."""
 
     async def get_json(
         self, url: str, params: dict[str, str], headers: dict[str, str] | None = None
@@ -34,9 +34,19 @@ class WorkersHttpClient:
             body=json.dumps(body),
         )
 
-    async def _send(
+    async def post_text(self, url: str, body: JsonObject, headers: dict[str, str]) -> str:
+        """A POST with a JSON body whose answer is text, like the XML instructions ElevenLabs
+        gives for a phone call."""
+        return await self._text(
+            url,
+            method="POST",
+            headers={"content-type": "application/json", **headers},
+            body=json.dumps(body),
+        )
+
+    async def _text(
         self, url: str, method: str, headers: dict[str, str], body: str | None = None
-    ) -> JsonObject:
+    ) -> str:
         options: dict[str, Any] = {
             "method": method,
             "headers": {"user-agent": USER_AGENT, **headers},
@@ -47,10 +57,16 @@ class WorkersHttpClient:
         text = await response.text()
         if response.status != 200:
             raise HttpError(response.status, text[:300])
+        return str(text)
+
+    async def _send(
+        self, url: str, method: str, headers: dict[str, str], body: str | None = None
+    ) -> JsonObject:
+        text = await self._text(url, method, headers, body)
         try:
             data = json.loads(text)
         except json.JSONDecodeError as error:
-            raise HttpError(response.status, "the answer was not JSON") from error
+            raise HttpError(200, "the answer was not JSON") from error
         if not isinstance(data, dict):
-            raise HttpError(response.status, "the answer was not a JSON object")
+            raise HttpError(200, "the answer was not a JSON object")
         return data

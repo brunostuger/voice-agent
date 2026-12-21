@@ -1,7 +1,8 @@
 """The web routes of the demo backend (FastAPI).
 
 The demo page itself (web/) is plain files that Cloudflare serves before the Python code
-runs; every other request goes to `app` (see src/entry.py). Secrets, the database,
+runs; every other request goes to `app` (see src/entry.py). Phone calls to the demo number
+come in from Twilio at /twilio/voice and /twilio/code (see phone.py). Secrets, the database,
 Google, the web clients and the rate limits come in through `get_env`, `get_database`,
 `get_google`, `get_http`, `get_elevenlabs`, `get_session_limit` and `get_board_limit`,
 so the tests can swap them for fakes.
@@ -12,11 +13,12 @@ import logging
 import platform
 import time
 from typing import Annotated, Any, Protocol, cast
+from urllib.parse import parse_qsl
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import ValidationError
 
-from towdemo import board, visitors
+from towdemo import board, phone, visitors
 from towdemo.calls import (
     START_PROCEDURES,
     CallTokenError,
@@ -33,6 +35,7 @@ from towdemo.models import (
     ApplyDiscountAnswer,
     ApplyDiscountRequest,
     BoardAnswer,
+    CodeAnswer,
     FindPlaceAnswer,
     FindPlaceRequest,
     GetQuoteAnswer,
@@ -68,6 +71,8 @@ class WorkerEnv(Protocol):
     VISITOR_HASH_SECRET: str
     ELEVENLABS_API_KEY: str
     ELEVENLABS_AGENT_ID: str
+    TWILIO_ACCOUNT_SID: str
+    TWILIO_AUTH_TOKEN: str
     DB: Any
     SESSION_LIMIT: Any
     BOARD_LIMIT: Any
@@ -435,6 +440,38 @@ async def api_token(
     )
 
 
+@app.post("/api/code")
+async def api_code(
+    request: Request, response: Response, env: Env, database: Db, limit: SessionLimit
+) -> CodeAnswer:
+    """The visitor's code for calling the demo number: the one that still works, or a new one.
+
+    401 without a working ticket, 409 "No calls left today", 429 after too many requests
+    from one internet address or when that address already holds as many working codes as
+    it may, 503 when the database isn't answering or no free code turned up.
+    """
+    response.headers["cache-control"] = "no-store"
+    _, address = _visitor_address(request, env)
+    await _slow_down(limit, f"code:{address}")
+    visitor = await _known_visitor(request, database)
+    try:
+        code = await visitors.get_code(database, visitor, address)
+    except visitors.TooManyCodesError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many phone codes from your internet address. Try again in 10 minutes.",
+            headers={"retry-after": str(visitors.CODE_MINUTES * 60)},
+        ) from error
+    except Exception as error:
+        logger.exception("Getting a phone code failed")
+        raise HTTPException(status_code=503, detail="Try again in a moment") from error
+    if code is None:
+        raise HTTPException(status_code=409, detail="No calls left today")
+    return CodeAnswer(
+        code=code.code, seconds_left=code.seconds_left, phone_number=phone.DEMO_NUMBER_SHOWN
+    )
+
+
 @app.get("/api/board")
 async def api_board(
     request: Request, response: Response, env: Env, database: Db, limit: BoardLimit
@@ -458,3 +495,86 @@ async def api_board(
     return BoardAnswer(
         your_calls_left=left.yours, demo_calls_left=left.demo, calls=board.board(rows)
     )
+
+
+# Phone calls, from Twilio
+
+
+async def twilio_call(request: Request, env: Env) -> phone.PhoneCall:
+    """The call Twilio is asking about, once its request checks out: the demo's Twilio
+    secrets are set (503 otherwise), the body is small (413), the signature is Twilio's
+    (403) and it's about the demo's own Twilio account (403)."""
+    auth_token = getattr(env, "TWILIO_AUTH_TOKEN", "")
+    account = getattr(env, "TWILIO_ACCOUNT_SID", "")
+    if not (auth_token and account):
+        logger.error("A Twilio secret is missing, so phone calls are locked")
+        raise HTTPException(status_code=503, detail="Phone calls are not set up")
+    body = await request.body()
+    if len(body) > phone.LONGEST_BODY:
+        raise HTTPException(status_code=413, detail="Too big")
+    params = parse_qsl(body.decode("utf-8", errors="replace"), keep_blank_values=True)
+    query = request.scope.get("query_string", b"").decode("latin-1")
+    url = phone.PUBLIC_ORIGIN + request.url.path + (f"?{query}" if query else "")
+    signature = request.headers.get("x-twilio-signature", "")
+    if not phone.signed_by_twilio(url, params, auth_token, signature):
+        logger.warning("Turned away a phone request without Twilio's signature")
+        raise HTTPException(status_code=403, detail="Not signed by Twilio")
+    fields = dict(params)
+    if fields.get("AccountSid") != account:
+        logger.warning("Turned away a phone request for another Twilio account")
+        raise HTTPException(status_code=403, detail="Not the demo's Twilio account")
+    return phone.PhoneCall(
+        call_sid=fields.get("CallSid", ""),
+        caller=fields.get("From", ""),
+        called=fields.get("To", ""),
+        digits=fields.get("Digits", ""),
+    )
+
+
+TwilioCall = Annotated[phone.PhoneCall, Depends(twilio_call)]
+
+
+def _twiml(text: str) -> Response:
+    return Response(content=text, media_type="text/xml")
+
+
+def _hash_secret(env: WorkerEnv) -> str:
+    secret = getattr(env, "VISITOR_HASH_SECRET", "")
+    if len(secret) < visitors.MIN_SECRET:
+        logger.error("VISITOR_HASH_SECRET is not set, so phone calls are locked")
+        raise HTTPException(status_code=503, detail="Phone calls are not set up")
+    return str(secret)
+
+
+@app.post("/twilio/voice")
+async def twilio_voice(call: TwilioCall, env: Env, database: Db) -> Response:
+    """Someone called the demo number: Twilio asks what to do. The answer is TwiML that asks
+    for the code from the demo page, or says why this caller can't try it right now."""
+    secret = _hash_secret(env)
+    try:
+        return _twiml(await phone.answer(database, call, secret))
+    except Exception:
+        logger.exception("Answering phone call %s failed", call.call_sid)
+        return _twiml(phone.hang_up(phone.NOT_ANSWERING))
+
+
+@app.post("/twilio/code")
+async def twilio_code(
+    request: Request, call: TwilioCall, env: Env, database: Db, elevenlabs: ElevenLabs
+) -> Response:
+    """The caller typed a code: TwiML that connects them to the agent, asks again (3 tries
+    per call) or says goodbye."""
+    setup = phone.PhoneSetup(
+        _hash_secret(env),
+        getattr(env, "ELEVENLABS_API_KEY", ""),
+        getattr(env, "ELEVENLABS_AGENT_ID", ""),
+    )
+    if not (setup.api_key and setup.agent_id):
+        logger.error("An ElevenLabs secret is missing, so phone calls are locked")
+        raise HTTPException(status_code=503, detail="Phone calls are not set up")
+    this_try = phone.try_number(request.query_params.get("try", ""))
+    try:
+        return _twiml(await phone.take_code(database, elevenlabs, setup, call, this_try))
+    except Exception:
+        logger.exception("Taking a code on phone call %s failed", call.call_sid)
+        return _twiml(phone.hang_up(phone.NOT_ANSWERING))

@@ -1,4 +1,4 @@
-"""Starting a browser call: ElevenLabs' pass for the call and the call's opening values.
+"""Starting a call: ElevenLabs' pass for a browser call, and every call's opening values.
 
 The demo page never holds an ElevenLabs key. When a visitor presses "Talk to the
 dispatcher", the server asks ElevenLabs for a conversation token: a pass for one call
@@ -10,13 +10,14 @@ The agent only takes calls that bring a pass like this (its "authentication" set
 on), so knowing the agent's id isn't enough to call it and skip the limits.
 
 Every call starts with the same values (the agent's {{dynamic variables}}): the company,
-the dispatcher's name, the services, the time in Los Angeles, that a browser call has no
-caller number, and so on. The server decides them and the page hands them to ElevenLabs,
-along with the agent's two booking procedures to start right away ("Quote and book" never
-starts by itself in the middle of a call). The page runs in the visitor's browser, so a
-visitor could change these values for their own call. Nothing on the server reads them
-back: prices, places and bookings are checked by the agent's tools on the server, whatever
-the agent was told.
+the dispatcher's name, the services, the time in Los Angeles, the number a phone call
+comes from (a browser call has none), and so on. The server decides them. For a browser
+call the page hands them to ElevenLabs, along with the agent's two booking procedures to
+start right away ("Quote and book" never starts by itself in the middle of a call); a
+phone call gets them from the server itself (see phone.py). The page runs in the
+visitor's browser, so a visitor could change these values for their own browser call.
+Nothing on the server reads them back: prices, places and bookings are checked by the
+agent's tools on the server, whatever the agent was told.
 """
 
 import asyncio
@@ -68,11 +69,15 @@ class CallToken:
 
 
 class ElevenLabsHttp(Protocol):
-    """What get_call_token needs from the web client: a GET with our key in a header."""
+    """What the server needs from the web client to reach ElevenLabs: a GET for a browser
+    call's pass (get_call_token), and a POST that answers with text for a phone call's
+    instructions to Twilio (phone.register_call). Our key goes in a header."""
 
     async def get_json(
         self, url: str, params: dict[str, str], headers: dict[str, str] | None = None
     ) -> JsonObject: ...
+
+    async def post_text(self, url: str, body: JsonObject, headers: dict[str, str]) -> str: ...
 
 
 async def get_call_token(http: ElevenLabsHttp, api_key: str, agent_id: str) -> CallToken:
@@ -157,13 +162,22 @@ TOWING_CAPACITY = (
 )
 
 
-def call_start_values(now: datetime | None = None) -> dict[str, str]:
-    """The 24 values a browser call starts with. The agent's prompt reads them as
-    {{name}}; a call that's missing one doesn't start.
+def spoken_phone(number: str) -> str:
+    """A phone number the way people say it: "+14245550100" becomes "(424) 555-0100".
+    Numbers from outside the US and Canada stay as they are."""
+    if re.fullmatch(r"\+1[2-9][0-9]{9}", number):
+        return f"({number[2:5]}) {number[5:8]}-{number[8:]}"
+    return number
 
-    They're a browser call's values: they say there's no number the call comes from, and
-    the private-property lines promise no call-back "on this number". A phone call needs
-    the caller's number and its own words in their place.
+
+def call_start_values(now: datetime | None = None, caller_number: str = "") -> dict[str, str]:
+    """The 24 values a call starts with. The agent's prompt reads them as {{name}}; a call
+    that's missing one doesn't start.
+
+    A browser call has no number it comes from, so the agent hears that and asks for one
+    when it needs it. A phone call (caller_number, like "+14245550100") hears the number,
+    so the agent can ask whether it's the best one to reach them. The private-property
+    lines promise no call-back "on this number" on either kind of call.
 
     The time is the real time in Los Angeles. The arrival time, fuel and storage match
     what get_quote says, so the agent and the prices never disagree.
@@ -173,8 +187,8 @@ def call_start_values(now: datetime | None = None) -> dict[str, str]:
     return {
         "active_bookings": "none",
         "agent_name": AGENT_NAME,
-        "caller_phone": "",
-        "caller_phone_spoken": NO_CALLER_NUMBER,
+        "caller_phone": caller_number,
+        "caller_phone_spoken": spoken_phone(caller_number) if caller_number else NO_CALLER_NUMBER,
         "company_name": COMPANY,
         "discount_rule": "go straight to the discount (A).",
         "eta": ETA,

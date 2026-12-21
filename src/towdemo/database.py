@@ -75,6 +75,8 @@ class NewCall:
     month: str
     conversation_id: str
     """ElevenLabs' call id, or "" if it isn't known yet."""
+    call_sid: str = ""
+    """Twilio's id for a phone call, or "" for a browser call."""
 
 
 @dataclass(frozen=True)
@@ -234,7 +236,8 @@ class Database(Protocol):
 
     async def start_call(self, call: NewCall, limits: CallLimits) -> bool:
         """Writes the call down, only if every limit still has room for it. False, with
-        nothing written, when one doesn't, or when this conversation_id is already written.
+        nothing written, when one doesn't, or when this conversation_id (or this phone
+        call's call_sid) is already written.
 
         The check and the write are one SQL statement, so calls starting together can
         never go over a limit.
@@ -246,11 +249,28 @@ class Database(Protocol):
         ...
 
     async def add_code(
-        self, code: str, visitor_id: str, address_key: str, minutes: int, fresh_seconds: int
+        self,
+        code: str,
+        visitor_id: str,
+        address_key: str,
+        minutes: int,
+        fresh_seconds: int,
+        most_per_address: int,
     ) -> bool:
         """Keeps a new phone code for `minutes` minutes. False, with nothing kept, if a code
-        with the same digits still works, or if this visitor already has a code with more
-        than `fresh_seconds` left. Checked and written in one statement."""
+        with the same digits still works, if this visitor already has a code with more
+        than `fresh_seconds` left, or if this internet address already has
+        `most_per_address` codes that still work. Checked and written in one statement."""
+        ...
+
+    async def live_codes_from(self, address_key: str) -> int:
+        """How many codes asked for from this internet address still work."""
+        ...
+
+    async def count_code_try(self, day: str, caller: str, limit: int) -> bool:
+        """Counts one code typed on the phone, if `caller` (a scrambled phone number, or
+        "all callers" for the whole day) typed fewer than `limit` on `day`. False, with
+        nothing counted, when it has. One statement, like spend_google."""
         ...
 
     async def live_code(self, visitor_id: str, fresh_seconds: int) -> LiveCode | None:
@@ -507,18 +527,19 @@ class D1Database:
     async def start_call(self, call: NewCall, limits: CallLimits) -> bool:
         # The same counts as count_calls, inside the INSERT's WHERE: the row is only written
         # if all of them have room. NULLIF turns "" into NULL in the SQL itself, because
-        # Cloudflare can't receive Python's None.
+        # Cloudflare can't receive Python's None. ON CONFLICT with no column covers both
+        # unique columns: a conversation_id or a call_sid already written adds nothing.
         changed = await self._run(
             "INSERT INTO demo_calls"
-            " (conversation_id, visitor_id, address_key, phone_key, way, day, month)"
-            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?"
+            " (conversation_id, visitor_id, address_key, phone_key, way, day, month, call_sid)"
+            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, '')"
             " WHERE (SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ?) < ?"
             " AND (SELECT coalesce(sum(coalesce(minutes, ?)), 0) FROM demo_calls"
             "   WHERE month = ?) + ? <= ?"
-            " ON CONFLICT (conversation_id) DO NOTHING",
+            " ON CONFLICT DO NOTHING",
             call.conversation_id,
             call.visitor_id,
             call.address_key,
@@ -526,6 +547,7 @@ class D1Database:
             call.way,
             call.day,
             call.month,
+            call.call_sid,
             call.day,
             call.visitor_id,
             limits.per_visitor,
@@ -553,16 +575,24 @@ class D1Database:
         return bool(rows)
 
     async def add_code(
-        self, code: str, visitor_id: str, address_key: str, minutes: int, fresh_seconds: int
+        self,
+        code: str,
+        visitor_id: str,
+        address_key: str,
+        minutes: int,
+        fresh_seconds: int,
+        most_per_address: int,
     ) -> bool:
         # A code about to run out doesn't stop its visitor getting a new one, but its digits
-        # stay taken until it really runs out.
+        # (and its place in the address's count) stay taken until it really runs out.
         changed = await self._run(
             "INSERT INTO phone_codes (code, visitor_id, address_key, expires_at)"
             " SELECT ?, ?, ?, datetime('now', ?)"
             " WHERE NOT EXISTS (SELECT 1 FROM phone_codes WHERE used_at IS NULL"
             "   AND ((code = ? AND expires_at > datetime('now'))"
-            "   OR (visitor_id = ? AND expires_at > datetime('now', ?))))",
+            "   OR (visitor_id = ? AND expires_at > datetime('now', ?))))"
+            " AND (SELECT count(*) FROM phone_codes WHERE address_key = ?"
+            "   AND used_at IS NULL AND expires_at > datetime('now')) < ?",
             code,
             visitor_id,
             address_key,
@@ -570,6 +600,30 @@ class D1Database:
             code,
             visitor_id,
             f"+{fresh_seconds} seconds",
+            address_key,
+            most_per_address,
+        )
+        return changed == 1
+
+    async def live_codes_from(self, address_key: str) -> int:
+        rows = await self._rows(
+            "SELECT count(*) AS live FROM phone_codes WHERE address_key = ?"
+            " AND used_at IS NULL AND expires_at > datetime('now')",
+            address_key,
+        )
+        return int(rows[0]["live"])
+
+    async def count_code_try(self, day: str, caller: str, limit: int) -> bool:
+        if limit <= 0:
+            return False
+        # Counted like spend_google: a new row starts at 1, and an existing one counts up
+        # only while it's under the limit.
+        changed = await self._run(
+            "INSERT INTO code_tries (day, caller, tries) VALUES (?, ?, 1)"
+            " ON CONFLICT (day, caller) DO UPDATE SET tries = tries + 1 WHERE tries < ?",
+            day,
+            caller,
+            limit,
         )
         return changed == 1
 
