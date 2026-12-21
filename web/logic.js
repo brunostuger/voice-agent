@@ -20,6 +20,8 @@ export const LONGEST_BACKOFF_MS = 30_000;
 
 /** The longest a call lasts (the agent hangs up at 5 minutes). */
 export const LONGEST_CALL_SECONDS = 300;
+/** How long after its start a phone call may still be on: the longest call, plus a minute. */
+export const PHONE_CALL_MS = (LONGEST_CALL_SECONDS + 60) * 1000;
 
 /**
  * Two different places from the same area, picked at random. `random` returns a number
@@ -196,18 +198,45 @@ export function codeCall(calls, before, code) {
 /**
  * The phone calls on a board that started less than `withinMs` before `now` (milliseconds
  * on the page's clock): the ones that may still be on, each as its id and its start. A page
- * opened in the middle of a phone call keeps watching the board for it this way.
+ * opened in the middle of a phone call keeps watching the board for it this way. A start
+ * as far in the future counts too, so a page clock that's a few minutes slow still works,
+ * but a very slow clock doesn't make every call of the day look new.
  */
 export function recentPhoneCalls(calls, now, withinMs) {
   const found = [];
   for (const call of Array.isArray(calls) ? calls : []) {
     if (call?.way !== "phone" || typeof call.conversation_id !== "string") continue;
     const startedAt = new Date(call.started_at).getTime();
-    if (!Number.isNaN(startedAt) && now - startedAt < withinMs) {
+    if (!Number.isNaN(startedAt) && Math.abs(now - startedAt) < withinMs) {
       found.push({ id: call.conversation_id, startedAt });
     }
   }
   return found;
+}
+
+/**
+ * What a new board means for the phone, as plain facts for the page to act on:
+ * - `usedBy`: the id of the phone call that used the shown code (`shown` is its digits and
+ *   the calls on the board when it was handed out), or null.
+ * - `watch`: the phone calls to start watching, each with its start: the ones that may
+ *   still be on and aren't `watched` yet, and the call that used the code (it's watched
+ *   from its own start, so a call that ended while the page was hidden isn't watched long).
+ * - `liveUntil`: until when one of those calls may still be on (0 when none may be).
+ * - `codeOut`: the shown code can't start a call anymore (no calls left), so the page stops
+ *   watching for it.
+ */
+export function phoneNews({ calls, now, shown, watched, left }) {
+  const list = Array.isArray(calls) ? calls : [];
+  const usedBy = shown ? codeCall(list, shown.before, shown.code) : null;
+  const watch = recentPhoneCalls(list, now, PHONE_CALL_MS).filter((item) => !watched.has(item.id));
+  if (usedBy && !watched.has(usedBy) && !watch.some((item) => item.id === usedBy)) {
+    const startedAt = new Date(list.find((call) => call.conversation_id === usedBy).started_at).getTime();
+    watch.push({ id: usedBy, startedAt: Number.isNaN(startedAt) ? now : startedAt });
+  }
+  const ends = watch.map((item) => Math.min(now, item.startedAt) + PHONE_CALL_MS);
+  const liveUntil = Math.max(0, ...ends.filter((end) => end > now));
+  const codeOut = Boolean(shown) && !usedBy && Boolean(left) && !canCall(left);
+  return { usedBy, watch, liveUntil, codeOut };
 }
 
 /** What screen readers hear when the page sees the phone call that used its code. */

@@ -7,6 +7,7 @@ import {
   AFTER_CALL_MS,
   FAST_POLL_MS,
   LONGEST_BACKOFF_MS,
+  PHONE_CALL_MS,
   TOO_MANY_CODES,
   callHeading,
   callPass,
@@ -27,6 +28,7 @@ import {
   nextPoll,
   noCallsReason,
   phoneCallIds,
+  phoneNews,
   phoneCode,
   pickPair,
   problemText,
@@ -369,14 +371,48 @@ test("phone calls that may still be on are the ones that started in the last few
     call("conv_ahead", "phone", "2026-12-21T20:10:30Z"),
     call("conv_browser", "browser", "2026-12-21T20:09:00Z"),
     call("conv_old", "phone", "2026-12-21T20:03:59Z"),
+    call("conv_far_ahead", "phone", "2026-12-21T21:10:00Z"),
     call("conv_odd", "phone", "not a time"),
   ];
-  // 6 minutes: a call lasts at most 5. A server clock a little ahead of the page's still counts.
+  // 6 minutes: a call lasts at most 5. A server clock a little ahead of the page's still counts,
+  // but not an hour ahead (a page clock that slow would make every call of the hour look new).
   assert.deepEqual(recentPhoneCalls(calls, now, 6 * 60_000), [
     { id: "conv_new", startedAt: Date.parse("2026-12-21T20:08:00Z") },
     { id: "conv_ahead", startedAt: Date.parse("2026-12-21T20:10:30Z") },
   ]);
   assert.deepEqual(recentPhoneCalls(null, now, 6 * 60_000), []);
+});
+
+test("a new board says which phone call used the code and which calls to watch", () => {
+  const now = Date.parse("2026-12-21T20:10:00Z");
+  const call = (id, code, startedAt) => ({ conversation_id: id, way: "phone", code, started_at: startedAt, jobs: [] });
+  const shown = { code: "4817", before: new Set(["conv_earlier"]) };
+  const earlier = call("conv_earlier", "4817", "2026-12-21T19:00:00Z");
+  const fresh = call("conv_fresh", "4817", "2026-12-21T20:09:00Z");
+  const left = { yours: 1, demo: 19 };
+
+  const news = phoneNews({ calls: [fresh, earlier], now, shown, watched: new Set(), left });
+  assert.equal(news.usedBy, "conv_fresh");
+  assert.deepEqual(news.watch, [{ id: "conv_fresh", startedAt: Date.parse("2026-12-21T20:09:00Z") }]);
+  assert.equal(news.liveUntil, Date.parse("2026-12-21T20:09:00Z") + PHONE_CALL_MS);
+  assert.equal(news.codeOut, false);
+
+  // Already watched: nothing new to watch, and nothing counts as on because of it.
+  const again = phoneNews({ calls: [fresh, earlier], now, shown: null, watched: new Set(["conv_fresh"]), left });
+  assert.deepEqual([again.usedBy, again.watch, again.liveUntil], [null, [], 0]);
+
+  // The page was hidden for the whole call: the code's call is found after it ended. It's
+  // watched from its own start (so not for long), and doesn't count as still on.
+  const ended = call("conv_ended", "4817", "2026-12-21T20:02:00Z");
+  const late = phoneNews({ calls: [ended, earlier], now, shown, watched: new Set(), left });
+  assert.equal(late.usedBy, "conv_ended");
+  assert.deepEqual(late.watch, [{ id: "conv_ended", startedAt: Date.parse("2026-12-21T20:02:00Z") }]);
+  assert.equal(late.liveUntil, 0);
+
+  // No calls left: the shown code can't start a call, so the page stops watching for it.
+  const out = phoneNews({ calls: [earlier], now, shown, watched: new Set(), left: { yours: 0, demo: 19 } });
+  assert.deepEqual([out.usedBy, out.codeOut], [null, true]);
+  assert.equal(phoneNews({ calls: [earlier], now, shown: null, watched: new Set(), left: { yours: 0, demo: 19 } }).codeOut, false);
 });
 
 test("after a failed code request, a working code stays, but a code whose call came in is used", () => {
