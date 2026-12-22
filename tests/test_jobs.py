@@ -16,7 +16,6 @@ from towdemo.database import D1Database, SavedJob
 from towdemo.hold import caller_asked_to_wait
 from towdemo.jobs import (
     NOT_SAVED_FIELDS,
-    SAVED_AS_SAID,
     SEE_YOU,
     TAKE_CARE,
     TALK_SOON,
@@ -24,6 +23,7 @@ from towdemo.jobs import (
     save_call_details,
 )
 from towdemo.models import HoldRequest, SaveDetailsAnswer, SaveDetailsRequest
+from towdemo.numbers import SAVED_AS_SAID
 from towdemo.quotes import CALL_BACK_GOODBYE, IN_THEIR_LANGUAGE
 
 pytestmark = pytest.mark.anyio

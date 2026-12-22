@@ -666,13 +666,15 @@ function App() {
     }
   }
 
-  /** Writes down how the browser call this page started last ended. */
-  function callOver(connected) {
-    const id = callId.current;
+  /** Writes down how the browser call `id` ended. False when a newer call is on by now (the
+   * library's "it ended" can come late): then nothing about that newer call may change. */
+  function callOver(id, connected) {
     const at = Date.now();
+    setEnds((last) => (last[id] ? last : { ...last, [id]: { at, connected } }));
+    if (callId.current !== id) return false;
     endedAt.current = at;
     conversation.current = null;
-    if (id) setEnds((last) => ({ ...last, [id]: { at, connected } }));
+    return true;
   }
 
   /** Opens the visit. Only one opening runs at a time: asking while one runs gets the same
@@ -853,6 +855,7 @@ function App() {
 
     let connected = false;
     let after = null;
+    let id = "";
     try {
       // 2. ElevenLabs' library, before anything counts: if it can't load, no call is used.
       try {
@@ -899,8 +902,9 @@ function App() {
         return;
       }
 
-      callId.current = String(answer.data.conversation_id ?? "");
-      watchedCalls.current.add(callId.current); // its own start and end set how long it's watched
+      id = String(answer.data.conversation_id ?? "");
+      callId.current = id;
+      watchedCalls.current.add(id); // its own start and end set how long it's watched
 
       // 5. The call itself, through ElevenLabs' library.
       setCall({ phase: "connecting", note: "" });
@@ -918,8 +922,7 @@ function App() {
         },
         onModeChange: ({ mode: next }) => setMode(next),
         onDisconnect: (details) => {
-          if (!connected) return;
-          callOver(true);
+          if (!connected || !callOver(id, true)) return;
           setCall({ phase: "idle", note: endedText(details) });
           watcher.current.callEnded();
         },
@@ -927,7 +930,7 @@ function App() {
       });
     } catch (error) {
       console.warn("The call didn't start:", error);
-      callOver(connected);
+      callOver(id, connected);
       if (!connected) {
         // The library gives up after 30 seconds when no agent joins (both lines busy).
         const busy = String(error?.message ?? "").includes("agent to join");
@@ -1011,7 +1014,7 @@ function App() {
       await live.endSession();
     } catch (error) {
       console.warn("Hanging up failed:", error);
-      callOver(true);
+      callOver(callId.current, true);
       setCall({ phase: "idle", note: endedText({ reason: "user" }) });
     }
   }

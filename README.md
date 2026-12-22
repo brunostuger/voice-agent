@@ -113,10 +113,11 @@ A demo shouldn't hold on to people's details, and Google allows keeping map poin
 
 - **After a week,** the route lines for the maps are wiped.
 - **After 28 days,** the jobs, prices, looked-up places, scores with their quotes, phone codes and visitors are deleted. It's 28 and not 30 because the clean-up runs once a day: even if one night fails, the next one still comes before the 30 days are up.
-- **The calls turn into plain counts.** The month's limit is counted from them, so each one keeps its day, its minutes and whether it came from the browser or the phone. Who called, the code and the call's ids are wiped.
+- **The calls turn into plain counts.** The month's limit is counted from them, so each one keeps its day, its minutes and whether it came from the browser or the phone. Who called, the time of day, the code and the call's ids are wiped.
 - **Each step runs on its own.** If one fails, the others still run, the log says which one, and Cloudflare marks the night as failed.
 - **A test counts the tables.** Adding a table without telling the clean-up about it fails the tests.
 - **ElevenLabs** deletes the recordings and transcripts after 30 days too. That's a setting on the agent.
+- **What the clean-up doesn't reach:** the short Slack message about each call stays in Slack (it never has names, numbers or anything someone said), Twilio keeps its own log of phone calls, and Cloudflare can restore the database to any minute of the last 30 days, so a deleted row leaves that backup 30 days later.
 
 ## How the tools stay safe
 
@@ -125,7 +126,7 @@ A demo shouldn't hold on to people's details, and Google allows keeping map poin
 - **Places outside the area get no coordinates.** A pickup outside Los Angeles County never comes back from the place lookup with map coordinates, so the agent has nothing to price it with.
 - **Only looked-up places get a price.** The place lookup remembers every place it gives the agent, for that call only. The price tool prices a place only if the lookup gave it in this same call (and the pickup only if it's in Los Angeles County). A place from another call, or numbers the agent made up, get "look it up first".
 - **Google has a budget.** Google's daily quotas would stop the map for every visitor, so the tools count each Google request in the database before sending it. One call may send at most 10 place searches, 20 Geocoding requests (a corner takes 3 to 6) and 10 routes, and its job cards at most 10 maps a day. All calls together stop a little before Google's own daily quotas. When a budget for lookups is used up, the agent says so plainly and ends the call, instead of retrying. When the one for maps is, the card says the map isn't loading.
-- **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the whole numbers the caller gives (enough for the on-screen text message; an extension like "ext 22" is cut off first, so the last 4 are the number's own) and never an insurance claim number. Every free-text field is cut to 300 characters, and a long number inside one ("call my wife at 310-555-0222") is cut to its last 4 digits before it's saved.
+- **Nothing extra is kept.** The saved price never includes the caller's phone number. A booking keeps only the last 4 digits of the whole numbers the caller gives (enough for the on-screen text message; an extension like "ext 22" is cut off first, so the last 4 are the number's own) and never an insurance claim number. Every free-text field is cut to 300 characters, and a number of 7 digits or more inside one ("call my wife at 310-555-0222") is cut to its last 4 digits before it's saved. Only addresses and dates are saved as they were said.
 - **Each call keeps its own prices and places.** Prices and looked-up places are saved under the call's id from ElevenLabs ("conv_" and then letters and digits). A request without a real id, like "unknown", gets no Google lookup and no price, so a placeholder can't mix two calls or skip the budget.
 
 ## Limits for visitors

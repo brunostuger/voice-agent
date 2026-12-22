@@ -11,6 +11,7 @@ what a job saves and shows, because a dispatcher needs those.
 
 import re
 from collections.abc import Iterator
+from typing import Any
 
 ONES = [
     "one",
@@ -100,6 +101,19 @@ def hide_numbers(text: str) -> str:
         return f"[number ending in {digits[-4:]}]"
 
     return LONG_NUMBER.sub(last4, text)
+
+
+SAVED_AS_SAID = {"conversation_id", "pickup_address", "dropoff_address", "scheduled_at"}
+"""The text fields where a long number belongs: the call's id, an address and a date."""
+
+
+def hide_in_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """What the agent sent, ready to save: in every text field but those, a long number is a
+    phone or claim number, so it keeps only its last 4 digits."""
+    return {
+        name: hide_numbers(value) if isinstance(value, str) and name not in SAVED_AS_SAID else value
+        for name, value in fields.items()
+    }
 
 
 def spelled_out(text: str) -> set[int]:

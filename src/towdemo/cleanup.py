@@ -7,7 +7,8 @@ Cloudflare runs it once a day (the "crons" setting in wrangler.jsonc, through sr
 - After 28 days, everything else goes: the jobs, prices, places, scores, phone codes and
   visitors. Google allows keeping map points for at most 30 days.
 - The calls themselves turn into plain counts (the day, browser or phone, the minutes) with
-  nothing left about who called, because the month's minutes are counted from them.
+  nothing left about who called or when that day, because the month's minutes are counted
+  from them.
 
 28 and not 30, because it runs once a day: a row can be almost a day older than 28 days
 when its night comes, and if that night fails, the next one still comes in time.

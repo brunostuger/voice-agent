@@ -45,7 +45,7 @@ from typing import Any
 
 from towdemo.database import Database, PriceUpdate, SavedJob, SavedQuote
 from towdemo.models import NOT_SAID, SaveDetailsAnswer, SaveDetailsRequest
-from towdemo.numbers import hide_numbers
+from towdemo.numbers import hide_in_fields
 from towdemo.pricing import TOW_SERVICES
 from towdemo.quotes import (
     CALIFORNIA_BOXES,
@@ -95,9 +95,6 @@ NOT_SAVED_FIELDS = {"conversation_id", "caller_phone", "job", "caller_intent", "
 """Never saved: the call's id and job are the row's key, the status says what the
 caller wanted, and the caller's own number and an insurance claim number aren't
 needed for a demo."""
-SAVED_AS_SAID = {"pickup_address", "dropoff_address", "scheduled_at"}
-"""The text fields where a long number belongs: an address and a date. In every other one
-it's a phone or claim number, and only its last 4 digits are saved."""
 TRIP_FIELDS = {
     "reason",
     "scheduled_at",
@@ -336,9 +333,7 @@ def saved_fields(request: SaveDetailsRequest) -> dict[str, Any]:
         digits = sent.pop(name, "")
         if len(digits) >= PHONE_DIGITS:
             sent[f"{name}_last4"] = digits[-4:]
-    for name, value in sent.items():
-        if isinstance(value, str) and name not in SAVED_AS_SAID:
-            sent[name] = hide_numbers(value)
+    sent = hide_in_fields(sent)
     _keep_points_inside(sent, "pickup", LA_COUNTY_BOXES)
     _keep_points_inside(sent, "dropoff", CALIFORNIA_BOXES)
     for stop in sent.get("stops") or []:

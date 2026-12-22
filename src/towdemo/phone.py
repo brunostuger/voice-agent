@@ -70,7 +70,8 @@ behind many different numbers (a caller's number can be faked).
 The price, chosen on purpose: someone who types 300 wrong codes in a day (about 34
 numbers at 9 each) closes the phone line until midnight. They'd still have spent a hundred
 calls on it, the browser button keeps working, and a guessed code would start a call on a
-stranger's allowance and put the guesser's job on that stranger's board."""
+stranger's allowance and put the guesser's job and score (which can quote them) on that
+stranger's board."""
 ALL_CALLERS = "all callers"
 
 VOICE = "Polly.Matthew-Neural"

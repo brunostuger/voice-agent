@@ -152,9 +152,10 @@ def test_an_old_call_is_only_a_count_and_its_minutes_still_count() -> None:
     database = D1Database(sqlite)
     assert [asyncio.run(database.forget_callers(KEEP_DAYS)) for _ in range(2)] == [1, 0]
     after = dict(sqlite.connection.execute("SELECT * FROM demo_calls").fetchone())
-    kept = {"id", "way", "day", "month", "minutes", "started_at"}
-    assert {name for name, value in after.items() if value} == kept
+    kept = {"id", "way", "day", "month", "minutes"}
+    assert {name for name, value in after.items() if value} == kept | {"started_at"}
     assert all(after[name] == before[name] for name in kept)
+    assert after["started_at"] == before["started_at"][:10]  # the day, not the time
     counts = asyncio.run(database.count_calls(before["day"], before["month"], "x", "x", "x", 5))
     assert (counts.today, counts.month_minutes) == (1, 2)
 

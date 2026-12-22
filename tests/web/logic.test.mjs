@@ -586,6 +586,13 @@ test("a new board says which phone call used the code and which calls to watch",
   assert.deepEqual(late.watch, [{ id: "conv_ended", startedAt: Date.parse("2026-12-21T20:02:00Z") }]);
   assert.equal(late.liveUntil, 0);
 
+  // While the page says the score is coming, it's asking for it: a page opened 7 minutes into
+  // it all watches the call, but the call itself can't be on anymore.
+  const justOver = call("conv_over", "1111", "2026-12-21T20:03:00Z");
+  assert.equal(scoreWait(justOver, undefined, now).text, SCORE_COMING);
+  const scoring = boardNews({ calls: [justOver], now, shown: null, watched: new Set(), left });
+  assert.deepEqual([scoring.watch.map((item) => item.id), scoring.liveUntil], [["conv_over"], 0]);
+
   // The code's call already has its score: it's over, so there's nothing to watch.
   const scored = { ...fresh, review: { score: 10 } };
   const done = boardNews({ calls: [scored, earlier], now, shown, watched: new Set(), left });

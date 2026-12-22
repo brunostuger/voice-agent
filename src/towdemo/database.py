@@ -406,9 +406,9 @@ class Database(Protocol):
 
     async def forget_callers(self, days: int) -> int:
         """Wipes who made each call started more than `days` days ago: the visitor, the
-        scrambled address and phone number, the code and the call's ids. What's left is a
-        count (the day, browser or phone, the minutes), because the month's limit is counted
-        from these rows. Says how many calls it wiped."""
+        scrambled address and phone number, the code, the call's ids and the time of day.
+        What's left is a count (the day, browser or phone, the minutes), because the month's
+        limit is counted from these rows. Says how many calls it wiped."""
         ...
 
     async def delete_old(self, table: OldTable, days: int) -> int:
@@ -929,7 +929,8 @@ class D1Database:
         # An empty visitor_id marks a call already wiped, so each one is written once.
         return await self._run(
             "UPDATE demo_calls SET visitor_id = '', address_key = '', phone_key = NULL,"
-            " conversation_id = NULL, call_sid = NULL, code = NULL, values_key = NULL"
+            " conversation_id = NULL, call_sid = NULL, code = NULL, values_key = NULL,"
+            " started_at = date(started_at)"
             " WHERE started_at < datetime('now', ?) AND visitor_id != ''",
             f"-{days} days",
         )

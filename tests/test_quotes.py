@@ -5,6 +5,7 @@ database is SQLite in memory running the app's real SQL (sqlite_d1.py).
 """
 
 import asyncio
+import json
 import time
 from datetime import datetime
 from typing import Any
@@ -23,7 +24,7 @@ from towdemo.models import (
     GetQuoteRequest,
     PriceBreakdown,
 )
-from towdemo.quotes import Timing, apply_discount, get_quote, say_when
+from towdemo.quotes import Timing, _details, apply_discount, get_quote, say_when
 
 # Lets pytest run the async tests, with anyio (it comes with FastAPI).
 pytestmark = pytest.mark.anyio
@@ -836,14 +837,27 @@ async def test_the_phone_number_is_never_saved() -> None:
     assert "2135550100" not in saved.details
 
 
-async def test_a_number_in_the_callers_own_words_keeps_only_its_last_4_digits() -> None:
+async def test_a_number_in_any_text_is_saved_with_only_its_last_4_digits() -> None:
     desk = Desk()
-    said = "won't start, call me at 213-555-0100"
-    await desk.quote(tow(issue_said=said, vehicle_said=said))
+    said = "call me at 213-555-0100"
+    names = ("issue_said", "vehicle_said", "vehicle_color", "vehicle_year")
+    texts: dict[str, Any] = dict.fromkeys(names, said)
+    await desk.quote(tow(**texts))
     saved = await desk.database.last_quote("conv_test", 1)
     assert saved is not None
+    details = json.loads(saved.details)
     assert "555-0100" not in saved.details
-    assert saved.details.count("won't start, call me at [number ending in 0100]") == 2
+    assert {details[name] for name in texts} == {"call me at [number ending in 0100]"}
+    # The rest reads back as it was asked: the call's id, the places and their map points.
+    asked = tow().model_dump(exclude_none=True)
+    for name in ("conversation_id", "pickup_address", "pickup_lat", "dropoff_address"):
+        assert details[name] == asked[name]
+
+
+async def test_a_call_id_full_of_digits_is_saved_whole() -> None:
+    call = "conv_12012345678901234567890123456"
+    asked = tow(conversation_id=call)
+    assert json.loads(_details(asked))["conversation_id"] == call
 
 
 async def test_a_placeholder_call_id_gets_no_price_and_saves_nothing() -> None:

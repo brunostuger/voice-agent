@@ -443,7 +443,8 @@ export function recentCalls(calls, now, withinMs) {
 export function boardNews({ calls, now, shown, watched, left }) {
   const list = Array.isArray(calls) ? calls : [];
   const usedBy = shown ? codeCall(list, shown.before, shown.code) : null;
-  const watch = recentCalls(list, now, MAYBE_ON_MS).filter((item) => !watched.has(item.id));
+  // As long as scoreWait says the score is coming, the page has to be asking for it.
+  const watch = recentCalls(list, now, LONGEST_WATCH_MS).filter((item) => !watched.has(item.id));
   const used = usedBy ? list.find((call) => call.conversation_id === usedBy) : null;
   if (used && !used.review && !watched.has(usedBy) && !watch.some((item) => item.id === usedBy)) {
     const startedAt = new Date(used.started_at).getTime();
