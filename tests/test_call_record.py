@@ -234,6 +234,7 @@ def test_a_no_from_a_tool_turns_the_job_down(what: str) -> None:
         "We actually don't tow RVs.",
         "I can't help with an RV, sorry.",
         "We aren't able to haul containers.",
+        "I'm sorry, we won't be able to tow a motorhome.",
         "Lo siento, no hacemos eso. ¿Le puedo ayudar con otra cosa?",
         "Lo siento, no le podemos ayudar con una casa rodante.",
         "¿Una casa rodante? Solo remolcamos carros y camionetas.",
@@ -242,7 +243,13 @@ def test_a_no_from_a_tool_turns_the_job_down(what: str) -> None:
 )
 def test_the_agents_own_no_turns_the_job_down(no: str) -> None:
     assert turned_down(parse_record(elevenlabs_call(agent(no), *GOODBYE)))
-    for more in ("Hello? Are you there?", "What else can I do for you?", "Is that correct?"):
+    more_words = [
+        "Hello? Are you there?",
+        "What else can I do for you?",
+        "Is that correct?",
+        "Do you have a different vehicle that needs a tow?",
+    ]
+    for more in more_words:
         assert turned_down(parse_record(elevenlabs_call(agent(no), agent(more), *GOODBYE)))
 
 
@@ -257,6 +264,7 @@ def test_the_agents_own_no_turns_the_job_down(no: str) -> None:
         [agent("We don't tow RVs."), agent("Can you help me with the closest cross street?")],
         [agent("Lo siento, no podemos darle el precio en este momento.")],
         [agent("We don't offer payment plans, but you can pay by card.")],
+        [caller("Write me a poem."), agent("I can't help with that. Do you need a tow?")],
         [agent("We don't tow RVs right now."), caller("It's a Honda."), agent("Where is it?")],
         [agent("We don't tow RVs right now."), tool("find_place", found())],
         [agent("We cover all of LA County."), caller("We don't tow it ourselves.")],

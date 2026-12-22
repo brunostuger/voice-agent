@@ -46,17 +46,18 @@ CITY = re.compile(r"([^,]+), CA(?: \d{5}(?:-\d{4})?)?(?:, USA)?$")
 WE_DONT = re.compile(
     r"\bwe(?: \w+)? (?:do not|don.t|cannot|can.t|only)(?: \w+)?"
     r" (?:tow|haul|work on|cover|handle|do)\b"
-    r"|\b(?:cannot|can.t)(?: \w+)? help(?: you)? with\b"
-    r"|\b(?:not |aren.t |un)able to (?:tow|haul|work on|help)\b|\bnot towing\b"
+    r"|\b(?:cannot|can.t)(?: \w+)? help(?: you)? with\b(?! (?:that|this)\b)"
+    r"|\b(?:not |aren.t |won.t be |un)able to (?:tow|haul|work on|help)\b|\bnot towing\b"
     r"|\bno (?:remolcamos|trabajamos con|cubrimos|manejamos|hacemos)\b"
     r"|\bno (?:\w+ )?podemos (?:remolcar|ayudar)|\bs[oó]lo (?:remolcamos|trabajamos|cubrimos)\b",
     re.IGNORECASE,
 )
-"""How the agent turns a job down in its own words: "we don't tow RVs right now"."""
+"""How the agent turns a job down in its own words: "we don't tow RVs right now". Not "I can't
+help with that", which it also says when someone asks for a poem."""
 NOTHING_NEW = re.compile(
     r"\b(?:anything|something|what) else\b|\bhelp you\b|\bcan i help\b"
-    r"|\banother (?:vehicle|car)\b|^hello\b|\b(?:are you|still) (?:there|with me)\b"
-    r"|\bis that (?:where|right|correct)\b"
+    r"|\b(?:another|different|other) (?:vehicle|car)\b|\bis that (?:where|right|correct)\b"
+    r"|^hello\b|\b(?:are you|still) (?:there|with me)\b"
     r"|\balgo m[aá]s\b|\botra cosa\b|\bqu[eé] m[aá]s\b|\bayudar|\b(?:es|sigue|est[aá]) ah[ií]\b",
     re.IGNORECASE,
 )
