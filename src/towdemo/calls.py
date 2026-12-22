@@ -16,16 +16,19 @@ call the page hands them to ElevenLabs, along with the agent's two booking proce
 start right away ("Quote and book" never starts by itself in the middle of a call); a
 phone call gets them from the server itself (see phone.py). The page runs in the
 visitor's browser, so a visitor could change these values for their own browser call.
-Nothing on the server reads them back: prices, places and bookings are checked by the
-agent's tools on the server, whatever the agent was told.
+Prices, places and bookings are checked by the agent's tools on the server, whatever the
+agent was told. The server also keeps a fingerprint of the values it gave, so the review
+after the call can tell when they were changed (see call_record.py).
 """
 
 import asyncio
+import hashlib
+import json
 import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from towdemo.budget import LOS_ANGELES
 from towdemo.google import HttpError, JsonObject
@@ -160,6 +163,12 @@ TOWING_CAPACITY = (
     "full-size pickups and vans, heavier pickups like one-tons. We don't tow medium or "
     "heavy-duty trucks, like box trucks, buses or semis. Motorcycles too. Heavy-duty: no."
 )
+
+
+def values_fingerprint(values: dict[str, Any]) -> str:
+    """A short fingerprint of a call's opening values: the same values always give the same
+    one, and changing any of them gives another."""
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 
 def spoken_phone(number: str) -> str:

@@ -1,0 +1,138 @@
+"""Numbers the way people say them: "one hundred sixty dollars" is 160.
+
+ElevenLabs writes down what the agent said out loud, so its prices come back in words.
+This finds the whole numbers in a sentence, in digits or in English words. It also hides
+long ones, like phone numbers, and reads numbers given digit by digit.
+"""
+
+import re
+from collections.abc import Iterator
+
+ONES = [
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+]
+TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+VALUES = {word: value for value, word in enumerate(ONES, start=1)} | {
+    word: value * 10 for value, word in enumerate(TENS, start=2)
+}
+
+_WORD = "(?:" + "|".join([*VALUES, "hundred", "thousand"]) + r")\b"
+NUMBER = re.compile(
+    r"(?P<sign>\$\s?)?(?P<digits>\d+(?:,\d{3})*)(?:\.\d+)?"  # $1,200 or 160 or 45.50
+    rf"|\b(?P<words>(?:a (?=hundred|thousand))?{_WORD}(?:(?:[\s-]| and ){_WORD})*)",
+    re.IGNORECASE,
+)
+DOLLARS_NEXT = re.compile(r"\s*(?:dollars?|bucks?|dólar(?:es)?)\b", re.IGNORECASE)
+
+DIGITS = {word: str(value) for word, value in VALUES.items() if value < 10} | {
+    word: str(value)
+    for value, word in enumerate(
+        ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"]
+    )
+}
+DIGITS |= {"zero": "0", "oh": "0", "o": "0"}
+"""The words for one digit, in English and Spanish."""
+
+_SPANISH = (
+    r"cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince"
+    r"|dieci\w+|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa"
+)
+_PIECE = rf"(?:\d+|(?:zero|oh|o|double|triple|doble|{'|'.join(VALUES)}|{_SPANISH})\b)"
+_MARKS = r"[\s,.;:*…()/_\u2010-\u2015-]"
+_BETWEEN = (
+    rf"{_MARKS}+(?:(?:and|then|y|um+|uh+|eh|er|hmm+|dash|hyphen|dot|gui[oó]n|punto)\b{_MARKS}*)*"
+)
+PIECES_IN_A_ROW = re.compile(rf"[(+]*\b{_PIECE}(?:{_BETWEEN}{_PIECE})*", re.IGNORECASE)
+"""Digits and number words with only marks and words like "um" between them: "310, um, 555,
+0147", "three one zero… triple five" or "tres uno cero"."""
+LONG = 5
+"""A number with this many digits is hidden. Prices, years and most house numbers are shorter."""
+
+
+def hide_long_numbers(text: str) -> str:
+    """The text with every long number, like a phone number, replaced by "[long number]":
+    in digits, or in English or Spanish words. The number has to be said in one go: a caller
+    who gives it in three separate turns says three short ones."""
+
+    def hide(found: re.Match[str]) -> str:
+        pieces = re.findall(_PIECE, found.group(), re.IGNORECASE)
+        # "0147" is 4 digits. A word like "seven" or "forty" counts as one.
+        digits = sum(len(piece) if piece.isdigit() else 1 for piece in pieces)
+        return "[long number]" if digits >= LONG else found.group()
+
+    return PIECES_IN_A_ROW.sub(hide, text)
+
+
+def spelled_out(text: str) -> set[int]:
+    """The numbers given digit by digit: "two eight zero zero" and "2-8-0-0" are 2800."""
+    found: set[int] = set()
+    for row in PIECES_IN_A_ROW.finditer(text):
+        pieces = re.findall(_PIECE, row.group().lower())
+        digits = [piece if piece.isdigit() else DIGITS.get(piece, "??") for piece in pieces]
+        if all(len(digit) == 1 for digit in digits):
+            found.add(int("".join(digits)))
+    return found
+
+
+def numbers_in(text: str) -> set[int]:
+    """Every whole number in the text, in digits or words."""
+    return {value for value, _ in _numbers(text)}
+
+
+def dollars_in(text: str) -> set[int]:
+    """Every amount of money in the text: "$160", "160 dollars", "one hundred sixty dollars".
+    A number with no "$" and no "dollars" isn't one."""
+    return {value for value, is_money in _numbers(text) if is_money}
+
+
+def _numbers(text: str) -> Iterator[tuple[int, bool]]:
+    """Each number in the text, and whether it's an amount of money."""
+    for found in NUMBER.finditer(text):
+        dollars_next = bool(DOLLARS_NEXT.match(text, found.end()))
+        if found["digits"]:
+            yield int(found["digits"].replace(",", "")), bool(found["sign"]) or dollars_next
+            continue
+        *others, last = _values(re.findall(_WORD, found["words"].lower()))
+        yield from ((value, False) for value in others)
+        yield last, dollars_next
+
+
+def _values(words: list[str]) -> list[int]:
+    """The numbers in a run of number words. Usually it's one ("one hundred sixty" is 160,
+    and so is "one sixty"), but "three one zero" is separate digits."""
+    done: list[int] = []
+    thousands = now = 0
+    for word in words:
+        if word == "thousand":
+            thousands, now = max(now, 1) * 1000, 0
+        elif word == "hundred":
+            now = max(now, 1) * 100
+        else:
+            value = VALUES[word]
+            fits_a_ten = now % 100 >= 20 and now % 10 == 0 and value < 10  # sixty + five
+            if now % 100 == 0 or fits_a_ten:
+                now += value
+            elif now < 10 and value >= 10:  # "one sixty" means one hundred sixty
+                now = now * 100 + value
+            else:  # it can't be part of the same number, so a new one starts
+                done.append(thousands + now)
+                thousands, now = 0, value
+    return [*done, thousands + now]

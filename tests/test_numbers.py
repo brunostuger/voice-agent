@@ -1,0 +1,118 @@
+"""Tests for reading numbers people say out loud."""
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from towdemo.numbers import (
+    ONES,
+    TENS,
+    dollars_in,
+    hide_long_numbers,
+    numbers_in,
+    spelled_out,
+)
+
+
+def in_words(number: int) -> str:
+    """165 as "one hundred sixty-five", the way ElevenLabs writes what the agent said."""
+    if number >= 1000:
+        rest = f" {in_words(number % 1000)}" if number % 1000 else ""
+        return f"{in_words(number // 1000)} thousand{rest}"
+    if number >= 100:
+        rest = f" {in_words(number % 100)}" if number % 100 else ""
+        return f"{ONES[number // 100 - 1]} hundred{rest}"
+    if number >= 20:
+        ones = f"-{ONES[number % 10 - 1]}" if number % 10 else ""
+        return TENS[number // 10 - 2] + ones
+    return ONES[number - 1]
+
+
+@given(st.integers(min_value=1, max_value=99_999))
+def test_every_price_reads_back_from_words_and_from_digits(number: int) -> None:
+    said = f"So it's going to be {in_words(number)} dollars. I can have a driver there."
+    assert dollars_in(said) == {number}
+    assert dollars_in(f"That's ${number:,}.") == {number}
+    assert dollars_in(f"That's {number} dollars.") == {number}
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("Could you do one twenty?", {120}),
+        ("a hundred and sixty is a lot", {160}),
+        ("from one hundred sixty down to one hundred forty-four", {160, 144}),
+        ("about thirty to forty-five minutes", {30, 45}),
+        ("three one zero", {3, 1}),
+        ("a 2015 Honda", {2015}),
+        ("someone often mentioned the weight", set()),
+        ("", set()),
+    ],
+)
+def test_numbers_without_dollars(text: str, numbers: set[int]) -> None:
+    assert numbers_in(text) == numbers
+    assert dollars_in(text) == set()
+
+
+def test_only_the_number_right_before_dollars_is_money() -> None:
+    text = "It takes thirty minutes and costs sixty-five dollars or 50 bucks, son 20 dólares."
+    assert dollars_in(text) == {65, 50, 20}
+    assert dollars_in("$45.50 for 2 gallons") == {45}
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "310-555-0147",
+        "+1 (310) 555-0147",
+        "310, 555, 0147",
+        "3 1 0, 5 5 5, 0 1 4 7",
+        "3-1-0, 5-5-5, 0-1-4-7",
+        "310 555",  # the first half, when the caller stops for a moment
+        "three one zero, five five five, zero one four seven",
+        "three one zero, triple five, oh one four seven",
+        "three ten, five fifty-five, oh one forty-seven",
+        "tres uno cero, cinco cinco cinco, cero uno cuatro siete",
+        "tres diez, cinco cincuenta y cinco, cero uno cuarenta y siete",
+        "310 five five five 0147",
+        "310, um, 555, uh, 0147",
+        "three one zero… five five five… zero one four seven",
+        "310;555;0147",
+        "310:555:0147",
+        "310. Then 555. Then 0147",
+        "310 dash 555 dash 0147",
+        "tres uno cero guion cinco cinco cinco guion cero uno cuatro siete",
+    ],
+)
+def test_a_phone_number_said_in_one_go_is_hidden(number: str) -> None:
+    assert hide_long_numbers(f"It's {number}, thanks.") == "It's [long number], thanks."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "So it's one hundred sixty dollars. About thirty to forty-five minutes.",
+        "Could you do one twenty? $160 is a lot.",
+        "A 2015 Honda at 1700 East Starlight Road.",
+        "Tengo dos carros, uno o dos kilómetros.",
+        "I only called once. Oh, no one came.",
+    ],
+)
+def test_prices_years_and_house_numbers_stay(text: str) -> None:
+    assert hide_long_numbers(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("two eight zero zero East Observatory Road", {2800}),
+        ("It's 2-8-0-0, on Observatory", {2800}),
+        ("dos ocho cero cero", {2800}),
+        ("oh one four seven", {147}),
+        ("1700 East Starlight Road", set()),
+        ("twenty eight hundred", set()),
+        ("My car won't start", set()),
+    ],
+)
+def test_a_number_given_digit_by_digit(text: str, numbers: set[int]) -> None:
+    assert spelled_out(text) == numbers
