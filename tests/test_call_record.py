@@ -214,6 +214,8 @@ def test_a_no_from_a_tool_turns_the_job_down(what: str) -> None:
     # The caller gave another place or another car, and the call went on.
     for went_on in (tool("find_place", found()), tool("get_quote", PRICE), tool("find_place", "")):
         assert not turned_down(parse_record(elevenlabs_call(no, went_on, *GOODBYE)))
+    another = [caller("My Honda needs a jump too."), agent("Okay. Where's the car right now?")]
+    assert not turned_down(parse_record(elevenlabs_call(no, *another)))
 
 
 @pytest.mark.parametrize(
@@ -224,11 +226,17 @@ def test_a_no_from_a_tool_turns_the_job_down(what: str) -> None:
         "I'm sorry, we only work on cars. Is there something else you need?",
         "We don't currently handle semis.",
         "Sorry, we only cover Los Angeles County.",
+        "Sorry, we can't help with RVs. Anything else?",
+        "Unfortunately we're not able to tow trailers.",
         "Ahora no remolcamos casas rodantes. ¿Algo más?",
+        "Lo siento, no hacemos eso. ¿Le puedo ayudar con otra cosa?",
+        "No remolcamos eso ahorita. ¿En qué más le puedo servir?",
     ],
 )
 def test_the_agents_own_no_turns_the_job_down(no: str) -> None:
     assert turned_down(parse_record(elevenlabs_call(agent(no), *GOODBYE)))
+    quiet = agent("Are you still there?")
+    assert turned_down(parse_record(elevenlabs_call(agent(no), quiet, *GOODBYE)))
 
 
 @pytest.mark.parametrize(

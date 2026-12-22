@@ -44,13 +44,21 @@ CITY = re.compile(r"([^,]+), CA(?: \d{5}(?:-\d{4})?)?(?:, USA)?$")
 """The city at the end of a Google address, like "..., Santa Monica, CA 90401, USA"."""
 
 WE_DONT = re.compile(
-    r"\bwe (?:do not|don.t|cannot|can.t|only)(?: \w+)? (?:tow|work on|cover|handle|offer|do)\b"
-    r"|\bno (?:remolcamos|trabajamos con|cubrimos|ofrecemos)\b|\bs[oó]lo cubrimos\b",
+    r"\bwe (?:do not|don.t|cannot|can.t|only)(?: \w+)?"
+    r" (?:tow|work on|cover|handle|offer|do|help with)\b"
+    r"|\b(?:not|un)(?: ?able) to (?:tow|work on|help with)\b"
+    r"|\bno (?:remolcamos|trabajamos con|cubrimos|ofrecemos|hacemos|podemos)\b"
+    r"|\bs[oó]lo cubrimos\b",
     re.IGNORECASE,
 )
 """How the agent turns a job down in its own words: "we don't tow RVs right now"."""
-ANYTHING_ELSE = re.compile(r"\b(?:any|some)thing else\b|\bhelp\b|\balgo m[aá]s\b", re.IGNORECASE)
-"""What it asks after turning one down. Any other question means the call went on."""
+NOTHING_NEW = re.compile(
+    r"\b(?:any|some)thing else\b|\bhelp\b|\bstill (?:there|with me)\b|\bis that (?:where|right)\b"
+    r"|\balgo m[aá]s\b|\botra cosa\b|\bqu[eé] m[aá]s\b|\bayudar|\b(?:es|sigue|est[aá]) ah[ií]\b",
+    re.IGNORECASE,
+)
+"""Questions that fit after a no: "anything else?", "are you still there?", "is that where the
+car is?". Any other question means the call went on."""
 
 
 class CallRecordError(Exception):
@@ -311,19 +319,19 @@ def city_near(record: CallRecord, lat: Any, lng: Any) -> str:
 
 
 def turned_down(record: CallRecord) -> bool:
-    """True when the call ended with a job we don't do. Either the last answer from find_place
-    or get_quote was a no (a place outside our area, a vehicle we don't work on), or the agent
-    said so itself after that ("we don't tow RVs right now") and asked nothing new since."""
-    went_on = False
+    """True when the call ended with a job we don't do. The no can come from a tool (a place
+    outside our area, a vehicle we don't work on) or from the agent itself ("we don't tow RVs
+    right now"). It doesn't count when the call went on after it, with a new lookup or a new
+    question."""
     for event in reversed(record.events):
         if isinstance(event, ToolUse):
             if event.name in ("find_place", "get_quote"):
                 return _was_a_no(event)
         elif not event.by_caller:
             sentences = re.split(r"(?<=[.!?])\s", event.text)
-            questions = [sentence for sentence in sentences if sentence.endswith("?")]
-            went_on = went_on or not all(ANYTHING_ELSE.search(one) for one in questions)
-            if WE_DONT.search(event.text) and not went_on:
+            if any(one.endswith("?") and not NOTHING_NEW.search(one) for one in sentences):
+                return False
+            if WE_DONT.search(event.text):
                 return True
     return False
 
