@@ -32,7 +32,7 @@ WEDNESDAY_10_AM = datetime(2026, 12, 2, 10, 0, tzinfo=LOS_ANGELES)
 DODGER_STADIUM = (34.0612345, -118.2212345)
 SANTA_MONICA_PIER = (34.0234567, -118.5012345)
 
-GOOGLE_QUOTAS = {"text_search": 100, "geocode": 200, "routes": 200}
+GOOGLE_QUOTAS = {"text_search": 100, "geocode": 200, "routes": 200, "static_map": 200}
 """The daily quotas set in the Google Cloud console for this demo's project."""
 
 
@@ -436,7 +436,7 @@ async def test_google_without_a_budget_sends_nothing() -> None:
     with pytest.raises(NotCountedError):
         await google.geocode("Sunset & Vine")
     with pytest.raises(NotCountedError):
-        await google.driving_meters([Point(*DODGER_STADIUM), Point(*SANTA_MONICA_PIER)])
+        await google.driving_route([Point(*DODGER_STADIUM), Point(*SANTA_MONICA_PIER)])
     assert fake.searched == []
 
 

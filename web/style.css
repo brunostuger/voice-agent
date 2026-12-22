@@ -180,7 +180,7 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .no-price h5 { font-size: 1rem; font-weight: 500; }
 .no-price p { color: #c9ccd1; font-size: .9375rem; }
 
-/* Job details: the price line by line and what the dispatcher wrote down */
+/* Job details: the map, the price line by line and what the dispatcher wrote down */
 .details-toggle {
   margin-top: .9rem; display: inline-flex; align-items: center; gap: .6rem;
   min-height: 2.75rem; padding: .5rem 1rem; border-radius: 99px; cursor: pointer;
@@ -192,6 +192,10 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .details { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--line); display: grid; gap: 1.1rem; }
 .details[hidden] { display: none; }
 .details h5 { font: 500 .8125rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: #c9ccd1; margin-bottom: .6rem; }
+/* The whole picture always shows, never cropped: Google's name and credits are in its corners. */
+.map img { display: block; width: 100%; height: auto; aspect-ratio: 480 / 300; border-radius: 6px; background: var(--panel); }
+.map-key { margin-top: .5rem; color: var(--muted); font-size: .8125rem; }
+.map-problem { color: var(--amber); font-size: .9375rem; }
 .breakdown { display: grid; gap: .35rem; }
 .breakdown div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .breakdown dt { color: #c9ccd1; }

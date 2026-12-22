@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 
-from towdemo import board, phone
+from towdemo import board, maps, phone
 from towdemo.app import TOO_MANY_CODES, app
 from towdemo.models import (
     BoardAnswer,
@@ -22,6 +22,7 @@ from towdemo.models import (
     CodeAnswer,
     Fact,
     JobCard,
+    MapPicture,
     PriceLine,
     SessionAnswer,
     TextMessage,
@@ -89,6 +90,10 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     assert set(PriceLine.model_fields) == {"label", "cents"}
     assert "line.label" in logic and "line.cents" in logic
     assert "text" in TextMessage.model_fields and "message.text" in logic
+    # The map comes from our own server, at the address the board gives.
+    assert set(MapPicture.model_fields) == {"url", "has_route"} and "map" in JobCard.model_fields
+    assert "job.map?.url" in logic and "job.map.has_route" in logic
+    assert '"/api/map?"' in logic and ("GET", "/api/map") in routes()
     # The page's words for a job with no reason given are the server's, letter for letter.
     assert f'const NO_PRICE = "{board.NO_PRICE}";' in logic
     # Short names the pattern above can't tell from other words: the code and the call's way.
@@ -151,6 +156,16 @@ def test_every_file_the_page_loads_is_in_the_folder() -> None:
     assert len(paths) >= 10
     for path in paths:
         assert (WEB / path.lstrip("/")).is_file(), path
+
+
+def test_the_pins_google_fetches_are_in_the_folder() -> None:
+    for icon in (maps.CAR_ICON, maps.FLAG_ICON):
+        assert icon.startswith(f"{phone.PUBLIC_ORIGIN}/")
+        data = (WEB / icon.removeprefix(f"{phone.PUBLIC_ORIGIN}/")).read_bytes()
+        assert data.startswith(b"\x89PNG")
+        # The width and height, from the PNG's first bytes: Google takes 4,096 pixels at most.
+        width, height = (int.from_bytes(data[start : start + 4]) for start in (16, 20))
+        assert width * height <= 4_096
 
 
 def test_cloudflare_serves_the_folder() -> None:

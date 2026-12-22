@@ -15,10 +15,11 @@ import time
 from typing import Annotated, Any, Protocol, cast
 from urllib.parse import parse_qsl
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import ValidationError
 
 from towdemo import board, phone, visitors
+from towdemo.budget import CallBudget
 from towdemo.calls import (
     START_PROCEDURES,
     CallTokenError,
@@ -27,9 +28,16 @@ from towdemo.calls import (
     get_call_token,
 )
 from towdemo.database import D1Database, Database
-from towdemo.google import GoogleMaps, HttpClient
+from towdemo.google import (
+    BudgetSpentError,
+    GoogleMaps,
+    GoogleRefusedError,
+    HttpClient,
+    HttpError,
+)
 from towdemo.hold import caller_asked_to_wait
 from towdemo.jobs import save_call_details
+from towdemo.maps import picture_request
 from towdemo.models import (
     AfterCallEvent,
     ApplyDiscountAnswer,
@@ -133,7 +141,8 @@ def get_session_limit(env: Annotated[WorkerEnv, Depends(get_env)]) -> RateLimit:
 
 
 def get_board_limit(env: Annotated[WorkerEnv, Depends(get_env)]) -> RateLimit:
-    """A looser limit for the live board, which the page asks for every 2 seconds."""
+    """A looser limit for the live board, which the page asks for every 2 seconds, and for
+    its maps (counted on their own)."""
     return _rate_limit(env, "BOARD_LIMIT")
 
 
@@ -513,6 +522,50 @@ async def api_board(
         raise HTTPException(status_code=503, detail="Try again in a moment") from error
     return BoardAnswer(
         your_calls_left=left.yours, demo_calls_left=left.demo, calls=board.board(rows)
+    )
+
+
+@app.get("/api/map")
+async def api_map(
+    request: Request,
+    env: Env,
+    database: Db,
+    google: Google,
+    limit: BoardLimit,
+    call: Annotated[str, Query(max_length=100)],
+    job: Annotated[int, Query(ge=1, le=1000)],
+) -> Response:
+    """The map of one job on the visitor's own board, as a PNG picture drawn by Google.
+
+    Only the visitor's browser keeps the picture, for a day (as long as Google allows), so
+    looking at it again costs nothing. Each new drawing counts in the call's Google budget.
+    401 without a working ticket, 404 when the job isn't on this visitor's board or has no
+    map, 429 after too many requests from one internet address, 503 when the map can't be
+    drawn (the budget is used up, or Google or the database isn't answering).
+    """
+    _, address = _visitor_address(request, env)
+    await _slow_down(limit, f"map:{address}")
+    visitor = await _known_visitor(request, database)
+    no_store = {"cache-control": "no-store"}
+    not_loading = HTTPException(status_code=503, detail="The map isn't loading", headers=no_store)
+    try:
+        rows = await database.visitor_calls(visitor, board.BOARD_HOURS, board.MOST_CALLS)
+        drawn = board.find_map(rows, call, job)
+        if drawn is None:
+            raise HTTPException(status_code=404, detail="No map for this job", headers=no_store)
+        picture = await google.for_call(CallBudget(database, call)).draw_map(picture_request(drawn))
+    except HTTPException:
+        raise
+    except (BudgetSpentError, GoogleRefusedError, HttpError, TimeoutError) as error:
+        logger.warning("Drawing a map failed: %s %s", type(error).__name__, error)
+        raise not_loading from error
+    except Exception as error:
+        logger.exception("Drawing a map failed")
+        raise not_loading from error
+    return Response(
+        content=picture.content,
+        media_type="image/png",
+        headers={"cache-control": "private, max-age=86400", "x-content-type-options": "nosniff"},
     )
 
 

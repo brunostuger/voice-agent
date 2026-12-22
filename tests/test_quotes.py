@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from saved_google import saved_google
+from saved_google import SavedGoogle, saved_google
 from sqlite_d1 import SqliteD1
 from towdemo.budget import LOS_ANGELES
 from towdemo.database import D1Database
-from towdemo.google import GoogleMaps
+from towdemo.google import MOST_LINE_POINTS, GoogleMaps, JsonObject, Params, Picture
 from towdemo.models import (
     ApplyDiscountAnswer,
     ApplyDiscountRequest,
@@ -141,6 +141,35 @@ async def test_a_price_is_saved_with_how_it_was_worked_out() -> None:
     ]
     assert sum(line.cents for line in plan.lines) == 160_00
     assert plan.arrives_at is None  # as soon as possible
+
+
+async def test_a_tows_price_is_saved_with_the_line_of_its_route() -> None:
+    desk = Desk()
+    assert (await desk.quote(tow())).ok
+    route = saved_breakdown(desk).route
+    assert len(route) == MOST_LINE_POINTS  # Google's line has more points: it was thinned out
+    for found, place in ((route[0], DODGER_STADIUM), (route[-1], SANTA_MONICA_PIER)):
+        assert found == pytest.approx((place["lat"], place["lng"]), abs=0.00001)
+
+
+class OddLine(SavedGoogle):
+    """A Google that measures the drive but sends a route line that doesn't read."""
+
+    def __init__(self, polyline: object) -> None:
+        super().__init__()
+        self.polyline = polyline
+
+    async def post_json(self, url: str, body: JsonObject, headers: dict[str, str]) -> JsonObject:
+        return {"routes": [{"distanceMeters": 28_500, "polyline": self.polyline}]}
+
+
+@pytest.mark.parametrize("polyline", [None, {}, {"encodedPolyline": 5}, {"encodedPolyline": "é"}])
+async def test_an_odd_route_line_never_stops_a_price(polyline: object) -> None:
+    desk = Desk()
+    google = GoogleMaps(OddLine(polyline), "key")
+    answer = await get_quote(tow(), google, desk.database, NO_WAITING, WEDNESDAY_10_AM)
+    assert answer.price == 160
+    assert saved_breakdown(desk).route == []
 
 
 async def test_roadside_help_is_saved_with_its_lines_and_no_miles() -> None:
@@ -739,6 +768,9 @@ class BrokenHttp:
     ) -> dict[str, Any]:
         raise RuntimeError("Network connection lost")
 
+    async def get_picture(self, url: str, params: Params) -> Picture:
+        raise RuntimeError("Network connection lost")
+
 
 class BrokenDatabase:
     """A database that fails on every question."""
@@ -996,6 +1028,9 @@ class NoRoute:
         self, url: str, body: dict[str, Any], headers: dict[str, str]
     ) -> dict[str, Any]:
         return {}
+
+    async def get_picture(self, url: str, params: Params) -> Picture:
+        raise AssertionError("get_quote never draws a map")
 
 
 async def test_no_road_route_asks_to_check_the_places() -> None:

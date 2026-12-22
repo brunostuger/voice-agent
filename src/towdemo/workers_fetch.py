@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 from workers import fetch
 
-from towdemo.google import HttpError, JsonObject
+from towdemo.google import HttpError, JsonObject, Params, Picture
 
 # Cloudflare's own security screen turns away Python's default user agent,
 # so every request says plainly what it is.
@@ -19,7 +19,8 @@ USER_AGENT = "brunostuger-demo/1.0 (+https://demo.brunostuger.com)"
 
 
 class WorkersHttpClient:
-    """Sends requests with Cloudflare's `fetch` and reads the answer (JSON, or plain text)."""
+    """Sends requests with Cloudflare's `fetch` and reads the answer (JSON, plain text or a
+    picture)."""
 
     async def get_json(
         self, url: str, params: dict[str, str], headers: dict[str, str] | None = None
@@ -42,6 +43,17 @@ class WorkersHttpClient:
             method="POST",
             headers={"content-type": "application/json", **headers},
             body=json.dumps(body),
+        )
+
+    async def get_picture(self, url: str, params: Params) -> Picture:
+        """A map from Google, with its warning header (see `Picture`)."""
+        response = await fetch(f"{url}?{urlencode(params)}", headers={"user-agent": USER_AGENT})
+        if response.status != 200:
+            raise HttpError(response.status, (await response.text())[:300])
+        return Picture(
+            content=await response.bytes(),
+            kind=response.headers.get("content-type") or "",
+            warning=response.headers.get("x-staticmap-api-warning") or "",
         )
 
     async def _text(

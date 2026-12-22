@@ -217,6 +217,37 @@ test("the job details show the price line by line, like a receipt", () => {
   assert.equal(even.details.milesNote, "");
 });
 
+test("a tow's map says where the route goes and what the pins mean", () => {
+  const url = "/api/map?call=conv_1&job=1&v=abc";
+  const tow = { ...BOOKED_TOW, stops: [], map: { url, has_route: true } };
+  assert.deepEqual(jobCard(tow).details.map, {
+    url,
+    title: "The route",
+    alt: `Map of the route from ${tow.pickup} to ${tow.dropoff}.`,
+    key: "The car marks the pickup, the checkered flag the drop-off.",
+  });
+  const one = jobCard({ ...tow, stops: ["Pico and Western"] }).details.map;
+  assert.match(one.alt, /, with 1 stop on the way\.$/);
+  assert.match(one.key, /Numbered pins are the stops\.$/);
+  assert.match(jobCard({ ...tow, stops: ["A", "B"] }).details.map.alt, /, with 2 stops on the way\.$/);
+});
+
+test("roadside help's map shows only the car", () => {
+  const job = { job: 1, status: "booked", service: "Jump Start", pickup: "Dodger Stadium", map: { url: "/api/map?call=c&job=1", has_route: false } };
+  assert.deepEqual(jobCard(job).details.map, {
+    url: "/api/map?call=c&job=1",
+    title: "Where the car is",
+    alt: "Map of the pickup: Dodger Stadium.",
+    key: "The car marks the pickup.",
+  });
+});
+
+test("only a picture from our own server is ever a map", () => {
+  for (const map of [null, undefined, {}, { url: 5 }, { url: "https://example.com/api/map?x" }, { url: "//example.com" }]) {
+    assert.equal(jobCard({ ...BOOKED_TOW, map }).details.map, null);
+  }
+});
+
 test("a job with nothing to add has no job details", () => {
   const card = jobCard({ ...BOOKED_TOW, price_lines: null, noted: [] });
   assert.equal(card.details, null);

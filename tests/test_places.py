@@ -6,7 +6,7 @@ import time
 from saved_google import saved_google
 from sqlite_d1 import SqliteD1
 from towdemo.database import D1Database
-from towdemo.google import GoogleMaps, Place, clean_text
+from towdemo.google import GoogleMaps, Params, Picture, Place, clean_text
 from towdemo.models import FindPlaceAnswer, FindPlaceRequest
 from towdemo.places import Lookup, Timing, both_answer, find_place, nearest_answer, single_answer
 
@@ -372,6 +372,9 @@ class BrokenHttp:
     async def post_json(
         self, url: str, body: dict[str, object], headers: dict[str, str]
     ) -> dict[str, object]:
+        raise RuntimeError("Network connection lost")
+
+    async def get_picture(self, url: str, params: Params) -> Picture:
         raise RuntimeError("Network connection lost")
 
 

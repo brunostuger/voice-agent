@@ -115,14 +115,35 @@ function factRows(facts) {
 }
 
 /**
+ * The map in "Job details", or null when the server has none for this job. `url` is a picture
+ * on our own server, `alt` is what a screen reader says instead of showing it, and `key`
+ * says what the pins mean.
+ */
+function jobMap(job, stops) {
+  const url = job.map?.url;
+  if (typeof url !== "string" || !url.startsWith("/api/map?")) return null;
+  if (job.map.has_route !== true) {
+    return { url, title: "Where the car is", alt: `Map of the pickup: ${job.pickup}.`, key: "The car marks the pickup." };
+  }
+  const through = stops.length > 0 ? `, with ${stops.length} ${stops.length === 1 ? "stop" : "stops"} on the way` : "";
+  const numbers = stops.length > 0 ? " Numbered pins are the stops." : "";
+  return {
+    url,
+    title: "The route",
+    alt: `Map of the route from ${job.pickup} to ${job.dropoff || "the drop-off"}${through}.`,
+    key: `The car marks the pickup, the checkered flag the drop-off.${numbers}`,
+  };
+}
+
+/**
  * The words on one job card. Everything in a job came from a caller or from Google, so
  * the page shows these as plain text, never as HTML.
  *
  * Always on the card: the facts and the price. A booked job adds the text message the
  * customer would get, and the change asked after the booking, if any. A job with no price
  * adds why a person finishes it (handed off), or why it has no price (not booked, with no
- * promise of a call). Behind "Job details": how the price was worked out, line by line,
- * and what the dispatcher wrote down.
+ * promise of a call). Behind "Job details": the map, how the price was worked out, line by
+ * line, and what the dispatcher wrote down.
  */
 export function jobCard(job) {
   const lines = [];
@@ -157,6 +178,7 @@ export function jobCard(job) {
   const milesNote =
     breakdown.length > 0 && billedMore ? `Every started mile counts, so ${trip} are billed as ${job.billed_miles}.` : "";
   const noted = factRows(job.noted);
+  const map = jobMap(job, stops);
 
   const message = job.status === "booked" ? job.text_message : null;
   let textMessage = null;
@@ -199,7 +221,7 @@ export function jobCard(job) {
     handoff,
     noPrice,
     change,
-    details: breakdown.length > 0 || noted.length > 0 ? { breakdown, milesNote, noted } : null,
+    details: map || breakdown.length > 0 || noted.length > 0 ? { map, breakdown, milesNote, noted } : null,
   };
 }
 

@@ -3,10 +3,11 @@
 import asyncio
 import json
 from typing import Any
+from urllib.parse import parse_qsl
 
 from sqlite_d1 import SqliteD1
 from towdemo import quotes
-from towdemo.board import board, hide_numbers, job_card
+from towdemo.board import board, find_map, hide_numbers, job_card
 from towdemo.database import BoardRow, D1Database
 from towdemo.models import GetQuoteRequest, JobCard, PriceBreakdown, PriceLine
 
@@ -82,6 +83,52 @@ def test_a_booked_tow_shows_what_get_quote_priced() -> None:
     assert card.vehicle == "2015 Honda Civic, gray"
     assert (card.price_cents, card.discount_cents, card.you_pay_cents) == (160_00, None, 160_00)
     assert card.insurance_pays is False
+
+
+def with_route(breakdown: str) -> str:
+    """The same breakdown, with a route line."""
+    found = PriceBreakdown.model_validate_json(breakdown)
+    return found.model_copy(
+        update={"route": [(34.06, -118.22), (34.01, -118.49)]}
+    ).model_dump_json()
+
+
+def test_a_priced_tow_says_where_its_map_is() -> None:
+    card = job_card(row(breakdown=with_route(DODGER_TO_PIER)))
+    assert card.map is not None
+    assert card.map.has_route is True
+    address, _, query = card.map.url.partition("?")
+    assert address == "/api/map"
+    asked = dict(parse_qsl(query))
+    assert (asked["call"], asked["job"]) == (CALL, "1")
+    # A new price for another trip is another address, so the browser gets the new map.
+    elsewhere = row(breakdown=with_route(DODGER_TO_PIER), priced_trip=priced(dropoff_lat=34.02))
+    other = job_card(elsewhere).map
+    assert other is not None and other.url != card.map.url
+
+
+def test_roadside_help_has_a_map_without_a_route() -> None:
+    found = row(
+        priced_trip=priced(reason="Jump Start"),
+        price_cents=65_00,
+        breakdown=plan(("Jump Start", 65_00)),
+    )
+    card = job_card(found)
+    assert card.map is not None and card.map.has_route is False
+
+
+def test_a_tow_without_its_route_line_or_a_price_has_no_map() -> None:
+    assert job_card(row(breakdown=DODGER_TO_PIER)).map is None  # priced before maps
+    assert job_card(row()).map is None
+    assert job_card(row(status="callback", price_cents=None, priced_trip=None)).map is None
+
+
+def test_a_map_is_found_only_for_a_job_on_the_board() -> None:
+    rows = [row(breakdown=with_route(DODGER_TO_PIER)), row(job=None, conversation_id="conv_other")]
+    assert find_map(rows, CALL, 1) is not None
+    assert find_map(rows, CALL, 2) is None
+    assert find_map(rows, "conv_other", 1) is None
+    assert find_map([], CALL, 1) is None
 
 
 def test_the_caller_pays_the_price_minus_the_discount() -> None:
@@ -270,6 +317,9 @@ def test_a_booked_tow_shows_its_miles_and_how_the_price_was_worked_out() -> None
     card = job_card(row(breakdown=DODGER_TO_PIER, priced_trip=priced(stops=[STOP])))
     assert (card.trip_miles, card.billed_miles) == (17.8, 18)
     assert card.stops == ["Pico and Western"]  # the miles include the stop
+    # A stop with no name stays, so the numbers match the map's pins.
+    unnamed = job_card(row(priced_trip=priced(stops=[{**STOP, "address": "unknown"}, STOP])))
+    assert unnamed.stops == ["A stop on the way", "Pico and Western"]
     assert [(line.label, line.cents) for line in card.price_lines or []] == [
         ("Tow, first 5 miles included", 95_00),
         ("13 more miles at $5 a mile", 65_00),

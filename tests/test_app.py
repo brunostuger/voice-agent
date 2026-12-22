@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from saved_google import saved_google
+from saved_google import NO_MAP, SavedGoogle, saved_google
 from sqlite_d1 import SqliteD1
 from test_calls import FakeElevenLabs
 from test_visitors import FakeSiteverify
@@ -30,7 +30,8 @@ from towdemo.app import (
 )
 from towdemo.calls import START_PROCEDURES, call_start_values
 from towdemo.database import D1Database
-from towdemo.google import HttpError
+from towdemo.google import GoogleMaps, HttpError, Picture
+from towdemo.models import PriceBreakdown, PriceLine
 from towdemo.signatures import sign_elevenlabs_payload
 
 SECRET = "test-secret"
@@ -653,6 +654,113 @@ def test_the_board_has_its_own_looser_rate_limit(visits: Visits) -> None:
     visits.limit.limit = 0  # the visit and call limit is used up
     visits.board_limit.limit = 3
     assert [board(visits).status_code for _ in range(4)] == [200, 200, 200, 429]
+
+
+# The map
+
+
+@pytest.fixture
+def google(visits: Visits) -> SavedGoogle:
+    fake = SavedGoogle()
+    app.dependency_overrides[get_google] = lambda: GoogleMaps(fake, "test-key")
+    return fake
+
+
+def booked_tow(visits: Visits) -> str:
+    """A visitor with one booked tow. Returns the address of its map, from the board."""
+    assert open_session(visits).status_code == 200
+    call = start_call(visits).json()["conversation_id"]
+    trip = {
+        "reason": "Tow",
+        "pickup_address": "Dodger Stadium",
+        "pickup_lat": 34.0612,
+        "pickup_lng": -118.22,
+        "dropoff_address": "Santa Monica Pier",
+        "dropoff_lat": 34.0101,
+        "dropoff_lng": -118.4962,
+    }
+    plan = PriceBreakdown(
+        meters=28_500,
+        billed_miles=18,
+        lines=[PriceLine(label="Tow", cents=160_00)],
+        route=[(34.06, -118.22), (34.01, -118.49)],
+    )
+    visits.database._binding.connection.execute(
+        "INSERT INTO jobs (conversation_id, job, status, details, price_cents, priced_trip,"
+        " breakdown) VALUES (?, 1, 'booked', '{}', 16000, ?, ?)",
+        (call, json.dumps(trip), plan.model_dump_json()),
+    )
+    return str(board(visits).json()["calls"][0]["jobs"][0]["map"]["url"])
+
+
+def ask_map(visits: Visits, url: str) -> Response:
+    return visits.client.get(url, headers=VISITOR_ADDRESS)
+
+
+def test_a_visitor_sees_the_map_of_their_own_job(visits: Visits, google: SavedGoogle) -> None:
+    response = ask_map(visits, booked_tow(visits))
+    assert response.status_code == 200
+    assert response.content == NO_MAP.content
+    assert response.headers["content-type"] == "image/png"
+    # Kept by this visitor's browser only, never by a cache other people share.
+    assert response.headers["cache-control"] == "private, max-age=86400"
+    assert len(google.maps) == 1
+    used = visits.database._binding.connection.execute(
+        "SELECT used FROM google_use WHERE api = 'static_map' ORDER BY scope"
+    ).fetchall()
+    assert [line["used"] for line in used] == [1, 1]  # the day's count and the call's
+
+
+def test_nobody_else_sees_the_map(visits: Visits, google: SavedGoogle) -> None:
+    url = booked_tow(visits)
+    visits.client.cookies.clear()
+    assert ask_map(visits, url).status_code == 401
+    assert open_session(visits).status_code == 200  # another visitor, same internet address
+    assert ask_map(visits, url).status_code == 404
+    assert google.maps == []
+
+
+def test_a_job_that_isnt_there_has_no_map(visits: Visits, google: SavedGoogle) -> None:
+    url = booked_tow(visits)
+    missing = ask_map(visits, url.replace("job=1", "job=2"))
+    assert (missing.status_code, missing.headers["cache-control"]) == (404, "no-store")
+    assert ask_map(visits, url.replace("job=1", "job=0")).status_code == 422
+    assert ask_map(visits, "/api/map").status_code == 422
+    assert google.maps == []
+
+
+def test_one_call_cant_use_up_the_days_maps(visits: Visits, google: SavedGoogle) -> None:
+    url = booked_tow(visits)
+    most = budget.PER_CALL["static_map"]
+    answers = [ask_map(visits, url).status_code for _ in range(most + 1)]
+    assert answers == [200] * most + [503]
+    assert len(google.maps) == most
+
+
+@pytest.mark.parametrize("problem", ["refused", "failing", "error on the map", "dropped"])
+def test_a_map_that_fails_says_so_and_isnt_kept(
+    visits: Visits, google: SavedGoogle, problem: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def dropped(url: str, params: object) -> Picture:
+        raise RuntimeError("Network connection lost")
+
+    url = booked_tow(visits)
+    if problem == "error on the map":
+        google.picture = Picture(NO_MAP.content, "image/png", warning="Failed to fetch image url")
+    elif problem == "dropped":
+        monkeypatch.setattr(google, "get_picture", dropped)
+    else:
+        google.status = 403 if problem == "refused" else 500
+    response = ask_map(visits, url)
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"detail": "The map isn't loading"}
+
+
+def test_the_map_has_the_boards_rate_limit(visits: Visits, google: SavedGoogle) -> None:
+    url = booked_tow(visits)
+    visits.board_limit.limit = 2
+    assert [ask_map(visits, url).status_code for _ in range(3)] == [200, 200, 429]
 
 
 def test_a_failing_database_leaves_the_board_saying_try_again(visits: Visits) -> None:

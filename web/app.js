@@ -354,9 +354,36 @@ function TextMessage({ message }) {
   `;
 }
 
+/**
+ * Google's map of the job, as a picture from our own server. When it doesn't load, it says so,
+ * and closing and opening "Job details" asks for it again.
+ */
+function JobMap({ map, open }) {
+  const [failed, setFailed] = useState(false);
+  // Asked for only once "Job details" opens, because each new map counts in the day's budget.
+  const [wanted, setWanted] = useState(open);
+  useEffect(() => {
+    if (!open) return;
+    setWanted(true);
+    setFailed(false); // a map that failed gets a new try now that somebody is looking
+  }, [open]);
+  useEffect(() => setFailed(false), [map.url]);
+  return html`
+    <section class="map">
+      <h5>${map.title}</h5>
+      ${failed
+        ? html`<p class="map-problem">The map isn't loading right now.</p>`
+        : wanted &&
+          html`<img src=${map.url} alt=${map.alt} width="480" height="300" onError=${() => setFailed(true)} />
+            <p class="map-key">${map.key}</p>`}
+    </section>
+  `;
+}
+
 function JobDetails({ id, details, open }) {
   return html`
     <div id=${id} class="details" hidden=${!open}>
+      ${details.map && html`<${JobMap} map=${details.map} open=${open} />`}
       ${details.breakdown.length > 0 &&
       html`<section>
         <h5>How the price was worked out</h5>

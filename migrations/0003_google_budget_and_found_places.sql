@@ -4,7 +4,7 @@
 CREATE TABLE google_use (
     day   TEXT    NOT NULL,  -- the date in Los Angeles, like 2026-12-07 (Google's quotas start over then)
     scope TEXT    NOT NULL,  -- a call's conversation_id, or "all calls" for the whole day
-    api   TEXT    NOT NULL,  -- text_search, geocode or routes
+    api   TEXT    NOT NULL,  -- text_search, geocode, routes or static_map
     used  INTEGER NOT NULL,  -- requests counted so far
     PRIMARY KEY (day, scope, api)
 );

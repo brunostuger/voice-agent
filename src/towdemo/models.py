@@ -547,6 +547,9 @@ class PriceBreakdown(BaseModel):
     arrives_at: str | None = None
     """When the driver comes, for a job wanted later (Los Angeles time, like
     "2026-12-25T09:00:00-08:00"), or None for "as soon as possible"."""
+    route: list[tuple[float, float]] = []
+    """The line of a tow's route, as latitude and longitude pairs, for the job card's map.
+    Empty for roadside help and for prices saved before the map was added."""
 
 
 class Fact(BaseModel):
@@ -563,6 +566,15 @@ class TextMessage(BaseModel):
     """The last 4 digits of the number it would go to."""
     text: str
     """The message, one line per line."""
+
+
+class MapPicture(BaseModel):
+    """Where the page finds the map of a job."""
+
+    url: str
+    """On our own server (/api/map), never at Google."""
+    has_route: bool
+    """True for a tow (the route, a car and a flag), False for roadside help (only the car)."""
 
 
 class JobCard(BaseModel):
@@ -599,6 +611,8 @@ class JobCard(BaseModel):
     """For a booked job, the text the customer would get."""
     stops: list[str] = []
     """A tow's stops on the way, in order (the trip's miles include them)."""
+    map: MapPicture | None = None
+    """The map of what was priced, or None when there's nothing sure to draw."""
     handoff: str | None = None
     """For a job a person finishes (callback), why, in plain words."""
     no_price: str | None = None

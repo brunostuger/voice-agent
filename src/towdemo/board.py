@@ -12,6 +12,7 @@ in each one. A card holds plain facts, never everything the agent saved:
   A job with no price (a person calls back) shows what the agent saved instead.
 - How the price was worked out: the trip's miles and each line of the price, saved by
   get_quote with the price, shown only when the lines add up to the job's price.
+- Where its map is: the address of a picture this server draws of the same trip (maps.py).
 - What the caller pays: the price minus the discount, or nothing when their insurance pays.
 - Who the customer is: their name and the last 4 digits of their number (the whole number
   is never saved), and what the dispatcher wrote down (what's wrong, neutral, keys, notes).
@@ -30,16 +31,19 @@ import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
 from towdemo.database import BoardRow
 from towdemo.jobs import BOOKED, CALLBACK, COMPANY, is_placeholder
+from towdemo.maps import JobMap, job_map
 from towdemo.models import (
     CallCard,
     Fact,
     GetQuoteRequest,
     JobCard,
+    MapPicture,
     PriceBreakdown,
     TextMessage,
 )
@@ -93,6 +97,8 @@ LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
 """7 digits or more in a row (spaces, dashes of any length, dots, slashes, underscores and
 brackets between them allowed): a phone or claim number a caller said inside free text.
 Not commas: "gate 1234, 1000 Main St" would lose the gate code the driver needs."""
+NO_NAME = "A stop on the way"
+"""A stop with no name still counts, so the card's stops and the map's numbered pins agree."""
 NO_PRICE = "No price was given for this job, and the demo calls nobody back."
 """The dispatcher may have offered a call back (when the map or pricing wasn't answering)."""
 
@@ -143,7 +149,9 @@ def job_card(row: BoardRow) -> JobCard:
             "service": service_of(trip),
             "pickup": _text(trip.pickup_address),
             "dropoff": (_text(dropoff_name(trip)) or None) if is_tow(trip) else None,
-            "stops": [_text(stop.address) for stop in trip.stops or []] if is_tow(trip) else [],
+            "stops": [_text(stop.address) or NO_NAME for stop in trip.stops or []]
+            if is_tow(trip)
+            else [],
             "vehicle": _vehicle(trip.model_dump(), _text(saved.get("vehicle_color"))) or None,
             "insurance_pays": pays,
         }
@@ -158,6 +166,9 @@ def job_card(row: BoardRow) -> JobCard:
         if plan.billed_miles > PRICES.included_miles:
             # Only then do the billed miles change the price.
             card["billed_miles"] = plan.billed_miles
+    drawn = job_map(trip, plan)
+    if drawn is not None:
+        card["map"] = MapPicture(url=_map_url(row, drawn), has_route=bool(drawn.line))
     card["noted"] = noted(saved, trip, plan)
     if row.status == BOOKED:
         card["text_message"] = text_message(card, saved, plan)
@@ -169,6 +180,24 @@ def job_card(row: BoardRow) -> JobCard:
         if card["handoff"] is None:
             card["no_price"] = refused or NO_PRICE
     return JobCard.model_validate(card)
+
+
+def find_map(rows: list[BoardRow], conversation_id: str, job: int) -> JobMap | None:
+    """The map of one job on this visitor's board. None when the job isn't theirs, or has
+    no map."""
+    for row in rows:
+        if row.conversation_id == conversation_id and row.job == job:
+            return job_map(
+                _priced_trip(row.priced_trip), _breakdown(row.breakdown, row.price_cents)
+            )
+    return None
+
+
+def _map_url(row: BoardRow, drawn: JobMap) -> str:
+    """The picture's address. `v` changes with the map: the server doesn't read it, but the
+    browser then asks for the new picture."""
+    query = {"call": row.conversation_id, "job": row.job or 1, "v": drawn.version}
+    return f"/api/map?{urlencode(query)}"
 
 
 def tenths_of_a_mile(meters: int) -> float:

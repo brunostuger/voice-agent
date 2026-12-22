@@ -33,7 +33,14 @@ from itertools import pairwise
 
 from towdemo.budget import LOS_ANGELES, CallBudget
 from towdemo.database import Database, FoundSpot
-from towdemo.google import BudgetSpentError, GoogleMaps, GoogleRefusedError, HttpError, Point
+from towdemo.google import (
+    BudgetSpentError,
+    GoogleMaps,
+    GoogleRefusedError,
+    HttpError,
+    Point,
+    Route,
+)
 from towdemo.models import (
     NOT_SAID,
     ApplyDiscountAnswer,
@@ -185,14 +192,14 @@ async def _quote(
     if not_looked_up:
         return not_looked_up, timing.question_seconds
 
-    points = _route_points(request)
+    points = route_points(request)
     budget = CallBudget(database, request.conversation_id)
     try:
         async with asyncio.timeout(timing.route_seconds):
             if is_tow(request):
-                meters = await google.for_call(budget).driving_meters(points)
+                route = await google.for_call(budget).driving_route(points)
             else:
-                meters = 0
+                route = Route(meters=0, line=())
     except TimeoutError:
         logger.warning("get_quote: Google Routes was too slow")
         return _slow_answer(), 0
@@ -205,13 +212,13 @@ async def _quote(
     except Exception:
         logger.exception("get_quote: the Google Routes lookup failed")
         return _down_answer(), timing.problem_seconds
-    if meters is None:
+    if route is None:
         return _no_route_answer(), timing.problem_seconds
 
     when = scheduled_time(request.scheduled_at, now)
     job = Job(
         service=service_of(request),
-        meters=meters,
+        meters=route.meters,
         size=vehicle_size(request),
         accident=is_crash(request),
         winching=bool(request.needs_winching),
@@ -232,7 +239,7 @@ async def _quote(
         _details(request),
         quote.total,
         discount(quote.total),
-        breakdown(quote, meters, when).model_dump_json(),
+        breakdown(quote, route, when).model_dump_json(),
     )
     return _price_answer(request, quote.total, quote.miles, off, when), timing.price_seconds
 
@@ -864,14 +871,15 @@ def _no_route_answer() -> GetQuoteAnswer:
 # ---------------------------------------------------------------- small helpers
 
 
-def breakdown(quote: Quote, meters: int, when: datetime | None) -> PriceBreakdown:
+def breakdown(quote: Quote, route: Route, when: datetime | None) -> PriceBreakdown:
     """How a price was worked out, to save with it: the job card shows it later, and it
     can't be worked out again then (Google's miles and the night extra can change)."""
     return PriceBreakdown(
-        meters=meters,
+        meters=route.meters,
         billed_miles=quote.miles,
         lines=[PriceLine(label=line.label, cents=line.cents) for line in quote.lines],
         arrives_at=when.isoformat() if when else None,
+        route=[(point.lat, point.lng) for point in route.line],
     )
 
 
@@ -919,7 +927,9 @@ def _stops(request: GetQuoteRequest) -> list[Stop]:
     return list(request.stops or []) if is_tow(request) else []
 
 
-def _route_points(request: GetQuoteRequest) -> list[Point]:
+def route_points(request: GetQuoteRequest) -> list[Point]:
+    """The map points of the job, in order: the pickup, any stops, the drop-off (our yard
+    when insurance pays and the caller named no other place). maps.py draws them too."""
     pickup = Point(request.pickup_lat or 0.0, request.pickup_lng or 0.0)
     if not is_tow(request):
         return [pickup, pickup]
