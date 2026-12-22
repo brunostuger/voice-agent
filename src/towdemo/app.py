@@ -3,15 +3,17 @@
 The demo page itself (web/) is plain files that Cloudflare serves before the Python code
 runs; every other request goes to `app` (see src/entry.py). Phone calls to the demo number
 come in from Twilio at /twilio/voice and /twilio/code (see phone.py). Secrets, the database,
-Google, the web clients and the rate limits come in through `get_env`, `get_database`,
-`get_google`, `get_http`, `get_elevenlabs`, `get_session_limit` and `get_board_limit`,
-so the tests can swap them for fakes.
+Google, the web clients, the rate limits and the work that runs after an answer come in
+through `get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`,
+`get_review_http`, `get_session_limit`, `get_board_limit` and `get_after_answering`, so the
+tests can swap them for fakes.
 """
 
 import hmac
 import logging
 import platform
 import time
+from collections.abc import Callable, Coroutine
 from typing import Annotated, Any, Protocol, cast
 from urllib.parse import parse_qsl
 
@@ -19,6 +21,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from pydantic import ValidationError
 
 from towdemo import board, phone, visitors
+from towdemo.after_call import ReviewHttp, review_call, setup_from
 from towdemo.budget import CallBudget
 from towdemo.calls import (
     START_PROCEDURES,
@@ -26,6 +29,7 @@ from towdemo.calls import (
     ElevenLabsHttp,
     call_start_values,
     get_call_token,
+    values_fingerprint,
 )
 from towdemo.database import D1Database, Database
 from towdemo.google import (
@@ -73,6 +77,12 @@ TOO_MANY_CODES = "Too many phone codes from your internet address. Try again in 
 """What /api/code says when one address holds too many working codes. The page shows these
 exact words (web/logic.js has the same line)."""
 
+CALL_REPORT = "post_call_transcription"
+"""The kind of ElevenLabs report that says a call is written up and ready to read."""
+LONGEST_REPORT = 5_000_000
+"""The biggest after-call report the server reads, in bytes. A 2-minute call's is about
+110,000."""
+
 
 class WorkerEnv(Protocol):
     """What Cloudflare hands the Worker on every request: its secrets and services."""
@@ -86,6 +96,8 @@ class WorkerEnv(Protocol):
     ELEVENLABS_AGENT_ID: str
     TWILIO_ACCOUNT_SID: str
     TWILIO_AUTH_TOKEN: str
+    OPENAI_API_KEY: str
+    SLACK_WEBHOOK_URL: str
     DB: Any
     SESSION_LIMIT: Any
     BOARD_LIMIT: Any
@@ -122,6 +134,22 @@ def get_elevenlabs() -> ElevenLabsHttp:
     from towdemo.workers_fetch import WorkersHttpClient
 
     return WorkersHttpClient()
+
+
+def get_review_http() -> ReviewHttp:
+    from towdemo.workers_fetch import WorkersHttpClient
+
+    return WorkersHttpClient()
+
+
+type AfterAnswering = Callable[[Coroutine[Any, Any, None]], None]
+"""Starts work that goes on after the answer has gone out."""
+
+
+def get_after_answering() -> AfterAnswering:
+    from towdemo.workers_background import run_after_answering
+
+    return run_after_answering
 
 
 def _rate_limit(env: WorkerEnv, name: str) -> RateLimit:
@@ -167,6 +195,8 @@ Db = Annotated[Database, Depends(get_database)]
 Google = Annotated[GoogleMaps, Depends(get_google)]
 Http = Annotated[HttpClient, Depends(get_http)]
 ElevenLabs = Annotated[ElevenLabsHttp, Depends(get_elevenlabs)]
+ReviewWeb = Annotated[ReviewHttp, Depends(get_review_http)]
+Afterwards = Annotated[AfterAnswering, Depends(get_after_answering)]
 SessionLimit = Annotated[RateLimit, Depends(get_session_limit)]
 BoardLimit = Annotated[RateLimit, Depends(get_board_limit)]
 
@@ -184,18 +214,22 @@ async def health(database: Db) -> Health:
 
 
 @app.post("/after-call")
-async def after_call(request: Request, env: Env) -> Received:
+async def after_call(
+    request: Request, env: Env, database: Db, http: ReviewWeb, afterwards: Afterwards
+) -> Received:
     """ElevenLabs sends a report here after every demo call.
 
-    For now it checks the signature and logs which call it was. Scoring the
-    call and posting to Slack come later.
+    It checks the signature, answers right away, and then reviews the call: its real
+    length, its score and the Slack message (see after_call.py). The answer can't wait for
+    that: ElevenLabs switches a webhook off when it keeps failing, and the review takes
+    several seconds. The same report arriving twice is reviewed once.
     """
     secret = getattr(env, "ELEVENLABS_WEBHOOK_SECRET", "")
     if not secret:
         logger.error("ELEVENLABS_WEBHOOK_SECRET is not set")
         raise HTTPException(status_code=500, detail="Server not configured")
 
-    raw_body = await request.body()
+    raw_body = await _small_body(request, LONGEST_REPORT)
     try:
         verify_elevenlabs_signature(
             raw_body, request.headers.get("elevenlabs-signature"), secret, now=time.time()
@@ -216,6 +250,10 @@ async def after_call(request: Request, env: Env) -> Received:
         event.data.conversation_id,
         event.data.agent_id,
     )
+    setup = setup_from(env)
+    # Only the demo's own agent, and only the report that says the call is ready to read.
+    if event.type == CALL_REPORT and event.data.agent_id == setup.agent_id:
+        afterwards(review_call(database, http, setup, event.data.conversation_id))
     return Received()
 
 
@@ -269,6 +307,22 @@ async def agent_save_details(request: SaveDetailsRequest, database: Db) -> SaveD
 async def agent_hold(request: HoldRequest) -> HoldAnswer:
     """The agent's caller_asked_to_wait tool: tells it to wait quietly while the caller is busy."""
     return await caller_asked_to_wait(request)
+
+
+async def _small_body(request: Request, longest: int) -> bytes:
+    """The request's body, or 413 when it's over `longest` bytes: first by the size the request
+    says, so a huge body is refused without being read, then by the size really read."""
+    too_big = HTTPException(status_code=413, detail="Too big")
+    try:
+        said = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        said = 0
+    if said > longest:
+        raise too_big
+    body = await request.body()
+    if len(body) > longest:
+        raise too_big
+    return body
 
 
 def _visitor_address(request: Request, env: WorkerEnv) -> tuple[str, str]:
@@ -428,9 +482,15 @@ async def api_token(
             status_code=503, detail="The demo line isn't answering. Try again in a minute."
         ) from error
 
+    values = call_start_values()
     try:
         started = await visitors.start_call(
-            database, visitor, address, "browser", conversation_id=call.conversation_id
+            database,
+            visitor,
+            address,
+            "browser",
+            conversation_id=call.conversation_id,
+            values_key=values_fingerprint(values),
         )
     except Exception as error:
         logger.exception("Writing down a call failed")
@@ -447,7 +507,7 @@ async def api_token(
     return TokenAnswer(
         conversation_token=call.token,
         conversation_id=call.conversation_id,
-        dynamic_variables=call_start_values(),
+        dynamic_variables=values,
         start_procedure_ids=START_PROCEDURES,
         your_calls_left=left.yours,
         demo_calls_left=left.demo,
@@ -581,18 +641,7 @@ async def twilio_call(request: Request, env: Env) -> phone.PhoneCall:
     if not (auth_token and account):
         logger.error("A Twilio secret is missing, so phone calls are locked")
         raise HTTPException(status_code=503, detail="Phone calls are not set up")
-    # The size the request says first, so a huge body is refused without being parsed; then the
-    # size really read, for a request that doesn't say.
-    too_big = HTTPException(status_code=413, detail="Too big")
-    try:
-        said = int(request.headers.get("content-length") or 0)
-    except ValueError:
-        said = 0
-    if said > phone.LONGEST_BODY:
-        raise too_big
-    body = await request.body()
-    if len(body) > phone.LONGEST_BODY:
-        raise too_big
+    body = await _small_body(request, phone.LONGEST_BODY)
     params = parse_qsl(body.decode("utf-8", errors="replace"), keep_blank_values=True)
     query = request.scope.get("query_string", b"").decode("latin-1")
     url = phone.PUBLIC_ORIGIN + request.url.path + (f"?{query}" if query else "")

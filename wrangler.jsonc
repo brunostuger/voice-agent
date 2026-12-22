@@ -31,9 +31,10 @@
     }
   ],
 
-  // Once a day, at 10:00 UTC (the middle of the night in Los Angeles), Cloudflare runs the
-  // clean-up in src/towdemo/cleanup.py.
-  "triggers": { "crons": ["0 10 * * *"] },
+  // Jobs on a timer. Every 5 minutes: review the calls that still need it, in case
+  // ElevenLabs' report never came (src/towdemo/after_call.py). Once a day, at 10:00 UTC (the
+  // middle of the night in Los Angeles): the clean-up in src/towdemo/cleanup.py.
+  "triggers": { "crons": ["*/5 * * * *", "0 10 * * *"] },
 
   // At most 1 second of computing per request, so a bug or abuse can't run up the bill.
   "limits": { "cpu_ms": 1000 },
@@ -59,11 +60,11 @@
   //   AGENT_TOOL_SECRET          the voice agent sends it with every tool request (locked without it)
   //   TURNSTILE_SECRET_KEY       checks that a visitor passed the robot check (Cloudflare Turnstile)
   //   VISITOR_HASH_SECRET        scrambles visitors' internet addresses and phone numbers before they're saved
-  //   ELEVENLABS_API_KEY         asks ElevenLabs for a pass for each browser call, and registers each phone call
+  //   ELEVENLABS_API_KEY         asks ElevenLabs for a pass for each browser call, registers each phone call, and reads each call back when it's over
   //   ELEVENLABS_AGENT_ID        which ElevenLabs agent takes the demo calls
   //   TWILIO_ACCOUNT_SID         the Twilio sub-account that holds the demo phone number
   //   TWILIO_AUTH_TOKEN          checks that phone call requests really come from Twilio
-  //   OPENAI_API_KEY             the judge that scores each call
+  //   OPENAI_API_KEY             the AI judge that reads each call for its score
   //   GOOGLE_MAPS_API_KEY        finds places, measures the miles and draws the maps
   //   SLACK_WEBHOOK_URL          posts a short summary of each call in Slack
 }

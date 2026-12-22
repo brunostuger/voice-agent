@@ -5,7 +5,7 @@ import json
 import re
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,22 +13,27 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
+from made_up_calls import BOOKED_CALL, elevenlabs_call
 from saved_google import NO_MAP, SavedGoogle, saved_google
 from sqlite_d1 import SqliteD1
+from test_after_call import FakeWeb
 from test_calls import FakeElevenLabs
 from test_visitors import FakeSiteverify
 from towdemo import budget, phone, places, quotes, visitors
 from towdemo.app import (
+    LONGEST_REPORT,
     app,
+    get_after_answering,
     get_board_limit,
     get_database,
     get_elevenlabs,
     get_env,
     get_google,
     get_http,
+    get_review_http,
     get_session_limit,
 )
-from towdemo.calls import START_PROCEDURES, call_start_values
+from towdemo.calls import START_PROCEDURES, call_start_values, values_fingerprint
 from towdemo.database import D1Database
 from towdemo.google import GoogleMaps, HttpError, Picture
 from towdemo.models import PriceBreakdown, PriceLine
@@ -42,7 +47,7 @@ REPORT = json.dumps(
         "type": "post_call_transcription",
         "event_timestamp": 1_764_720_000,
         "data": {
-            "agent_id": "agent_demo",
+            "agent_id": "agent_test",
             "conversation_id": "conv_123",
             "transcript": [{"role": "agent", "message": "BSV Towing, how can I help?"}],
         },
@@ -61,6 +66,8 @@ class FakeEnv:
     ELEVENLABS_AGENT_ID: str = "agent_test"
     TWILIO_ACCOUNT_SID: str = "AC" + "1" * 32
     TWILIO_AUTH_TOKEN: str = "test-twilio-auth-token"
+    OPENAI_API_KEY: str = "test-openai-key"
+    SLACK_WEBHOOK_URL: str = "https://hooks.slack.com/services/test"
     DB: object = None
 
 
@@ -79,6 +86,8 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_env] = lambda: FakeEnv()
     app.dependency_overrides[get_database] = lambda: database
     app.dependency_overrides[get_google] = lambda: saved_google()[0]
+    app.dependency_overrides[get_review_http] = FakeWeb
+    app.dependency_overrides[get_after_answering] = lambda: lambda work: work.close()
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -121,6 +130,69 @@ def test_after_call_rejects_a_signed_report_with_the_wrong_shape(client: TestCli
     body = b'{"hello": "world"}'
     signature = sign_elevenlabs_payload(body, SECRET, timestamp=int(time.time()))
     assert post_report(client, body, signature).status_code == 400
+
+
+class Report:
+    """Sends signed after-call reports, and runs the work the server leaves for afterwards."""
+
+    def __init__(self, client: TestClient) -> None:
+        self.client = client
+        self.database = D1Database(SqliteD1())
+        self.web = FakeWeb()
+        self.work: list[Coroutine[Any, Any, None]] = []
+        app.dependency_overrides[get_database] = lambda: self.database
+        app.dependency_overrides[get_review_http] = lambda: self.web
+        app.dependency_overrides[get_after_answering] = lambda: self.work.append
+
+    def send(self, **changes: str) -> Response:
+        report = json.loads(REPORT)
+        report["type"] = changes.pop("type", report["type"])
+        report["data"] |= changes
+        body = json.dumps(report).encode()
+        return post_report(
+            self.client, body, sign_elevenlabs_payload(body, SECRET, int(time.time()))
+        )
+
+
+def test_a_report_is_answered_first_and_reviewed_after(client: TestClient) -> None:
+    report = Report(client)
+    call = "conv_123456"
+    values = call_start_values()
+    asyncio.run(
+        visitors.start_call(
+            report.database,
+            "visitor",
+            "address",
+            "browser",
+            conversation_id=call,
+            values_key=values_fingerprint(values),
+        )
+    )
+    report.web.calls[call] = elevenlabs_call(*BOOKED_CALL, conversation_id=call, values=values)
+    for _ in range(2):  # ElevenLabs may send the same report again
+        assert report.send(conversation_id=call).json() == {"status": "received"}
+    assert report.web.posted == []  # answered, and nothing has run yet
+
+    async def afterwards() -> None:
+        await asyncio.gather(*report.work)
+
+    asyncio.run(afterwards())
+    assert len(report.web.posted) == 1
+
+
+@pytest.mark.parametrize(
+    "changes", [{"type": "post_call_audio"}, {"agent_id": "agent_of_someone_else"}]
+)
+def test_other_reports_are_received_and_left_alone(
+    client: TestClient, changes: dict[str, str]
+) -> None:
+    report = Report(client)
+    assert report.send(**changes).status_code == 200
+    assert report.work == []
+
+
+def test_a_huge_report_is_turned_away_before_its_signature_is_checked(client: TestClient) -> None:
+    assert post_report(client, b"x" * (LONGEST_REPORT + 1), signature=None).status_code == 413
 
 
 def test_after_call_fails_loudly_when_the_secret_is_missing(client: TestClient) -> None:
@@ -488,6 +560,10 @@ def test_a_visitor_gets_a_pass_for_one_call(visits: Visits) -> None:
     assert answer["start_procedure_ids"] == START_PROCEDURES
     assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
     assert counted_calls(visits) == [call]
+    # The review after the call compares this with what the call really started with.
+    started = asyncio.run(visits.database.started_call(call))
+    assert started is not None
+    assert started.values_key == values_fingerprint(answer["dynamic_variables"])
     assert visits.elevenlabs.asked == [
         (
             "https://api.elevenlabs.io/v1/convai/conversation/token",

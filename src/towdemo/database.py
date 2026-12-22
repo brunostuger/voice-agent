@@ -79,6 +79,8 @@ class NewCall:
     """Twilio's id for a phone call, or "" for a browser call."""
     code: str = ""
     """The 4-digit code that started a phone call (used up by then), or "" for a browser call."""
+    values_key: str = ""
+    """The fingerprint of the opening values given to a browser call, or "" for a phone call."""
 
 
 @dataclass(frozen=True)
@@ -134,6 +136,33 @@ class BoardRow:
     priced_trip: str | None
     breakdown: str | None = None
     """How the price was worked out, as JSON (`PriceBreakdown`), or None."""
+
+
+@dataclass(frozen=True)
+class StartedCall:
+    """A demo call our server started, as the review after it needs it."""
+
+    way: str
+    """browser or phone."""
+    values_key: str | None
+    """The fingerprint of a browser call's opening values, or None when there's none."""
+    minutes_ago: int
+    """How long ago it was started, in whole minutes."""
+    reviewed: bool
+    """True once its review is done."""
+
+
+@dataclass(frozen=True)
+class FinishedReview:
+    """What a call's review found, ready to save."""
+
+    outcome: str
+    score: int | None
+    """1 to 10, or None for a call that gets no score."""
+    reasons: str
+    """The score's reasons, as JSON (a list of `ScoreReason`)."""
+    seconds: int
+    cost_cents: int | None
 
 
 MOST_SPOTS = 20
@@ -302,6 +331,45 @@ class Database(Protocol):
     async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
         """This visitor's last `most` calls from the last `hours` hours that ElevenLabs gave
         an id, newest first, each joined with its saved jobs in job order."""
+        ...
+
+    async def call_jobs(self, conversation_id: str) -> list[BoardRow]:
+        """The jobs saved in one call, in job order (empty when there are none)."""
+        ...
+
+    async def started_call(self, conversation_id: str) -> StartedCall | None:
+        """The call as our server started it, or None if it isn't one of ours."""
+        ...
+
+    async def forget_call(self, conversation_id: str, minutes: int) -> bool:
+        """Deletes a call that never connected, so it no longer counts against anyone. Only
+        if it was started more than `minutes` minutes ago, never asked Google anything and has
+        no saved job (a call that did was a real one, whatever ElevenLabs says). True if it's
+        gone."""
+        ...
+
+    async def save_minutes(self, conversation_id: str, minutes: int) -> None:
+        """Writes down how long a call really lasted, for the month's minutes."""
+        ...
+
+    async def claim_review(
+        self, conversation_id: str, retry_minutes: int, most_tries: int
+    ) -> int | None:
+        """Takes on the review of a call, and says which try this is (1 for the first). None
+        when it's already done, when another review of it started less than `retry_minutes`
+        minutes ago, or after `most_tries` tries. One statement, so of two reports arriving
+        together only one gets the review."""
+        ...
+
+    async def finish_review(self, conversation_id: str, review: FinishedReview) -> bool:
+        """Saves the review. False, with nothing changed, if it was already done."""
+        ...
+
+    async def calls_to_review(
+        self, after_minutes: int, hours: int, retry_minutes: int, most_tries: int, most: int
+    ) -> list[str]:
+        """The ids of up to `most` calls that still need a review, newest first: started more
+        than `after_minutes` minutes and less than `hours` hours ago, and free to claim."""
         ...
 
     async def forget_routes(self, days: int) -> int:
@@ -562,8 +630,9 @@ class D1Database:
         # unique columns: a conversation_id or a call_sid already written adds nothing.
         changed = await self._run(
             "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, phone_key, way,"
-            " day, month, call_sid, code)"
-            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, '')"
+            " day, month, call_sid, code, values_key)"
+            " SELECT NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''),"
+            " NULLIF(?, '')"
             " WHERE (SELECT count(*) FROM demo_calls WHERE day = ? AND visitor_id = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND address_key = ?) < ?"
             " AND (SELECT count(*) FROM demo_calls WHERE day = ? AND phone_key = ?) < ?"
@@ -580,6 +649,7 @@ class D1Database:
             call.month,
             call.call_sid,
             call.code,
+            call.values_key,
             call.day,
             call.visitor_id,
             limits.per_visitor,
@@ -703,22 +773,102 @@ class D1Database:
             f"-{hours} hours",
             most,
         )
-        return [
-            BoardRow(
-                row["conversation_id"],
-                row["started_at"],
-                row["way"],
-                row["code"],
-                None if row["job"] is None else int(row["job"]),
-                row["status"],
-                row["details"],
-                None if row["price_cents"] is None else int(row["price_cents"]),
-                None if row["discount_cents"] is None else int(row["discount_cents"]),
-                row["priced_trip"],
-                row["breakdown"],
-            )
-            for row in rows
-        ]
+        return [_board_row(row) for row in rows]
+
+    async def call_jobs(self, conversation_id: str) -> list[BoardRow]:
+        rows = await self._rows(
+            "SELECT c.conversation_id, c.started_at, c.way, c.code, j.job, j.status, j.details,"
+            " j.price_cents, j.discount_cents, j.priced_trip, j.breakdown"
+            " FROM demo_calls AS c JOIN jobs AS j ON j.conversation_id = c.conversation_id"
+            " WHERE c.conversation_id = ? ORDER BY j.job",
+            conversation_id,
+        )
+        return [_board_row(row) for row in rows]
+
+    async def started_call(self, conversation_id: str) -> StartedCall | None:
+        rows = await self._rows(
+            "SELECT c.way, c.values_key, r.finished_at IS NOT NULL AS reviewed,"
+            " CAST((strftime('%s', 'now') - strftime('%s', c.started_at)) / 60 AS INTEGER)"
+            " AS minutes_ago FROM demo_calls AS c LEFT JOIN call_reviews AS r"
+            " ON r.conversation_id = c.conversation_id WHERE c.conversation_id = ?",
+            conversation_id,
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        return StartedCall(
+            row["way"], row["values_key"], int(row["minutes_ago"]), bool(row["reviewed"])
+        )
+
+    async def forget_call(self, conversation_id: str, minutes: int) -> bool:
+        changed = await self._run(
+            "DELETE FROM demo_calls WHERE conversation_id = ?"
+            " AND started_at < datetime('now', ?)"
+            " AND NOT EXISTS (SELECT 1 FROM google_use WHERE scope = ?)"
+            " AND NOT EXISTS (SELECT 1 FROM jobs WHERE conversation_id = ?)",
+            conversation_id,
+            f"-{minutes} minutes",
+            conversation_id,
+            conversation_id,
+        )
+        return changed == 1
+
+    async def save_minutes(self, conversation_id: str, minutes: int) -> None:
+        await self._run(
+            "UPDATE demo_calls SET minutes = ? WHERE conversation_id = ?", minutes, conversation_id
+        )
+
+    async def claim_review(
+        self, conversation_id: str, retry_minutes: int, most_tries: int
+    ) -> int | None:
+        # A new row is the first try. An existing one is only taken over when its review
+        # never finished and is too old to still be running; otherwise no row comes back.
+        rows = await self._rows(
+            "INSERT INTO call_reviews (conversation_id) VALUES (?)"
+            " ON CONFLICT (conversation_id) DO UPDATE"
+            " SET tries = tries + 1, claimed_at = datetime('now')"
+            " WHERE finished_at IS NULL AND claimed_at < datetime('now', ?) AND tries < ?"
+            " RETURNING tries",
+            conversation_id,
+            f"-{retry_minutes} minutes",
+            most_tries,
+        )
+        return int(rows[0]["tries"]) if rows else None
+
+    async def finish_review(self, conversation_id: str, review: FinishedReview) -> bool:
+        # A score is never 0 and a call with no known cost sends -1: NULL is written in the
+        # SQL itself, because Cloudflare can't receive Python's None.
+        changed = await self._run(
+            "UPDATE call_reviews SET finished_at = datetime('now'), outcome = ?,"
+            " score = NULLIF(?, 0), reasons = ?, seconds = ?, cost_cents = NULLIF(?, -1)"
+            " WHERE conversation_id = ? AND finished_at IS NULL",
+            review.outcome,
+            review.score or 0,
+            review.reasons,
+            review.seconds,
+            -1 if review.cost_cents is None else review.cost_cents,
+            conversation_id,
+        )
+        return changed == 1
+
+    async def calls_to_review(
+        self, after_minutes: int, hours: int, retry_minutes: int, most_tries: int, most: int
+    ) -> list[str]:
+        rows = await self._rows(
+            "SELECT c.conversation_id FROM demo_calls AS c LEFT JOIN call_reviews AS r"
+            " ON r.conversation_id = c.conversation_id"
+            " WHERE c.conversation_id IS NOT NULL AND r.finished_at IS NULL"
+            " AND c.started_at < datetime('now', ?) AND c.started_at > datetime('now', ?)"
+            " AND (r.conversation_id IS NULL"
+            "   OR (r.claimed_at < datetime('now', ?) AND r.tries < ?))"
+            " ORDER BY c.id DESC LIMIT ?",
+            f"-{after_minutes} minutes",
+            f"-{hours} hours",
+            f"-{retry_minutes} minutes",
+            most_tries,
+            most,
+        )
+        return [row["conversation_id"] for row in rows]
 
     async def forget_routes(self, days: int) -> int:
         # A job's route comes from a price given in the same call, minutes before at most,
@@ -745,6 +895,22 @@ class D1Database:
         """Runs a statement that changes rows, and says how many it changed."""
         result = await self._binding.prepare(sql).bind(*values).run()
         return int(result.meta.changes)
+
+
+def _board_row(row: dict[str, Any]) -> BoardRow:
+    return BoardRow(
+        row["conversation_id"],
+        row["started_at"],
+        row["way"],
+        row["code"],
+        None if row["job"] is None else int(row["job"]),
+        row["status"],
+        row["details"],
+        None if row["price_cents"] is None else int(row["price_cents"]),
+        None if row["discount_cents"] is None else int(row["discount_cents"]),
+        row["priced_trip"],
+        row["breakdown"],
+    )
 
 
 def _to_python(value: Any) -> Any:

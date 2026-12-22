@@ -256,9 +256,9 @@ function CallPanel(props) {
       </div>
       <${RobotBox} boxRef=${callBox} />
       <p class="small">
-        Talk asks to use your microphone. Calls are recorded, so use a made-up name, and when
-        the dispatcher asks for your number, a made-up one with its area code, like
-        (310) 555-0147. A call ends after 5 minutes.
+        Talk asks to use your microphone. Calls are recorded and an AI grades them, so use a
+        made-up name, and when the dispatcher asks for your number, a made-up one with its area
+        code, like (310) 555-0147. A call ends after 5 minutes.
       </p>
     </section>
   `;

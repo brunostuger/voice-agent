@@ -10,7 +10,7 @@ A live demo of my AI phone dispatcher, for a made-up towing company in Los Angel
 |---|---|
 | `GET /` | The demo page (the files in `web/`, served by Cloudflare as they are). See "The demo page" below. |
 | `GET /health` | Checks that the database (Cloudflare D1) answers. |
-| `POST /after-call` | Receives ElevenLabs' report after each call. It checks the report's signature (HMAC-SHA256 with a shared secret, at most 30 minutes old) and answers 200. A report without a valid signature gets 401. |
+| `POST /after-call` | Receives ElevenLabs' report after each call. It checks the report's signature (HMAC-SHA256 with a shared secret, at most 30 minutes old), answers 200 right away, and then reads the call back and scores it. See "After a call" below. A report without a valid signature gets 401. |
 | `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). |
 | `POST /agent/quote` | The agent's price tool. Until it knows enough, it tells the agent the next question to ask ("Does it go into neutral, do you know?"). Then it measures the drive with Google Routes, works out the price from the made-up price list, and gives the agent the exact sentence to say ("So it's going to be $160."). |
 | `POST /agent/discount` | The one-time discount after the caller pushes back on the price. It takes 10% off the last price it gave in this call, rounded down to whole dollars, and only once per call. |
@@ -91,6 +91,20 @@ Call (424) 367-1421, type a visitor's 4-digit code (from `/api/code`), and talk 
 - **The code is read back** before the agent answers ("Code 4, 8, 1, 7. Connecting you..."), so someone who mistyped and hit another visitor's code can hang up before their job lands on a stranger's board.
 - **A number with no calls left is told before any code is used**, so the code still works from another phone.
 
+## After a call
+
+When a call ends, the server reads it back from ElevenLabs, gives it a score from 1 to 10 with the reasons, writes down how long it really lasted and about what it cost, and posts a short message in Slack.
+
+- **The score is a receipt.** A call starts with points for how it ended (10 for a booking, 8 when a person has to take over, 6 for a price the caller didn't take), and each problem takes points off. The reasons are listed with their points, and they always add up to the score (it never goes below 1).
+- **Plain code finds the dispatcher's mistakes** (`checks.py`). Did it promise to look something up and never do it? Did it say an address no lookup gave, or a price no tool gave? Did it ask the same question twice, leave the caller in silence for more than 8 seconds, or say goodbye without hanging up? The call's record shows every tool that ran and what it answered, so no AI is needed for this. When the record isn't clear, the dispatcher gets the benefit of the doubt. The agent's prices come back in words ("one hundred sixty dollars"), so the code reads number words too.
+- **An AI judge answers what code can't see** (`judge.py`): what the caller did with the price, how much they pushed back, and their mood. It's OpenAI's cheapest current model, and it only picks answers from a fixed list. Plain Python turns the answers into points, so the same answers always give the same score, and a caller can't talk the judge into writing something of its own.
+- **The judge has to show proof.** Each answer comes with the caller's exact words, and the code looks for those words in the call. An answer with no real quote never takes points off.
+- **Each call is scored once and posted once.** ElevenLabs can send the same report twice. Before anything paid runs, the server claims the call in the database with one SQL statement, and only one claim can win. A test sends the same report several times at the same moment and checks that the judge and Slack each hear about it once.
+- **Missed calls are picked up.** ElevenLabs gets its answer first, and the review runs after it. Every 5 minutes a sweep looks for calls with no finished review, in case a report never came or a review stopped halfway. If OpenAI doesn't answer on the third try either, the call is scored on the facts alone. The Slack message is sent once and never tried again, so a slow answer from Slack can't post it twice.
+- **A call that never connected is given back.** Calls are counted before anyone knows whether they connect. If ElevenLabs says one never did, the server deletes it after 20 minutes, when its pass can't start a call anymore, so it stops counting against the visitor.
+- **A changed call gets no score.** A browser call's opening values pass through the visitor's browser, so a visitor could change them. The server keeps a fingerprint (SHA-256) of the values it gave and compares it with what ElevenLabs recorded.
+- **Little leaves the server.** Numbers with 5 digits or more, like phone numbers, are hidden before OpenAI reads the call when they're said in one go, whether they come as digits or as English or Spanish words, and OpenAI is asked not to store the call. The Slack message has no names, no phone numbers and nothing anyone said: only how the call ended, the cities, the price, the score with its reasons, the length and the cost.
+
 ## How the tools stay safe
 
 - **When something fails, the tool still answers.** A dropped connection, a database that doesn't answer or an odd reply from Google turns into a plain line for the agent ("my map isn't loading"), never a crashed tool.
@@ -105,7 +119,7 @@ Call (424) 367-1421, type a visitor's 4-digit code (from `/api/code`), and talk 
 
 Every demo call costs real money (the voice AI is paid by the minute), so the demo has limits, counted in the database:
 
-- **2 calls per visitor and 20 in total each day**, starting over at midnight Los Angeles time, and **300 call minutes a month**. A call counts as 5 minutes, the longest one can last, until its real length is known.
+- **2 calls per visitor and 20 in total each day**, starting over at midnight Los Angeles time, and **300 call minutes a month**. A call counts as 5 minutes, the longest one can last, until its real length is known (a few seconds after it ends).
 - **A visitor is recognized three ways, and each must still have room:** a random ticket in a browser cookie (2 calls a day), the number they call from on the phone (2 a day), and the internet address (4 a day). The address gets more because an office or a phone network can put many people behind one address. From one address, clearing cookies still gives no one more than 4. With IPv6, a whole /64 block (the least a home line gets) counts as one address.
 - **The check and the count are one step.** A call is only written down if every limit still has room, in one SQL statement. So 30 calls starting at the same moment still get exactly 2 per visitor. A test proves it: a two-step version lets all 30 through. Another test makes a few hundred random calls and checks that the "calls left" the page shows always matches what the check allows.
 - **A robot check first, and again for every call.** A new visitor gets a ticket only after Cloudflare Turnstile says they're a person, and every call needs a fresh check too (a browser call's pass, or a phone code), so a copied cookie alone can't start calls. The server asks Cloudflare's Siteverify service itself and checks that the answer names this site and what the check was for ("visit" or "call"), so a check made for one can't be spent on the other.
@@ -118,7 +132,7 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 
 - **Python 3.14** on Cloudflare Python Workers, with FastAPI and Pydantic.
 - **The logic is plain Python** in `src/towdemo/`, so it runs and gets tested on any computer. `src/entry.py` is the thin layer that connects it to Cloudflare.
-- **Secrets, the database, Google, the web clients and the rate limiters come in from outside** (`get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`, `get_session_limit` and `get_board_limit` in `app.py`), so the tests swap them for fakes and run without the internet. The Google tests replay real Google answers saved in `tests/google_answers/`.
+- **Secrets, the database, Google, the web clients and the rate limiters come in from outside** (`get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`, `get_review_http`, `get_session_limit`, `get_board_limit` and `get_after_answering` in `app.py`), so the tests swap them for fakes and run without the internet. The Google tests replay real Google answers saved in `tests/google_answers/`.
 - **The demo page is plain files** in `web/` (no build step), served by Cloudflare before the Python code runs.
 - **Checks on every push:** ruff (style), mypy in strict mode (types), pytest (tests), and Node's test runner for the page's logic. The badge above shows the latest result.
 - **Limits:** each request gets at most 1 second of computing time.
@@ -127,14 +141,14 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 
 | File or folder | What it is |
 |---|---|
-| `src/entry.py` | Where Cloudflare starts. It hands every request to the app and runs the daily clean-up. |
+| `src/entry.py` | Where Cloudflare starts. It hands every request to the app and runs the two jobs on a timer: the sweep for calls that still need a review, and the daily clean-up. |
 | `web/` | The demo page: HTML, CSS and JavaScript with no build step, the list of suggested places, the security headers, the fonts, the map's two pins and the copied browser libraries. |
-| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the job card's map, the daily clean-up, the signature check and the database. |
+| `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the job card's map, the review after each call (the code checks, the AI judge, the score and the Slack message), the daily clean-up, the signature check and the database. |
 | `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. `tests/web/` tests the demo page's logic with Node. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
-| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, the demo page's folder, database, limits, the time of the daily clean-up and the names of its secrets. |
+| `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, the demo page's folder, database, limits, the times of the sweep and the daily clean-up, and the names of its secrets. |
 | `pyproject.toml` | The project's settings: the packages it needs and how the checks are set up. |
 | `uv.lock` | The exact version of every package, so every computer installs the same thing. uv writes it. |
 | `.python-version` | The Python version to use: 3.14, the same one Cloudflare runs. |

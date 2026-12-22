@@ -1,4 +1,5 @@
-"""Tests for the daily clean-up: old route lines go, everything else stays."""
+"""Tests for the daily clean-up: old route lines go, everything else stays. Also that
+Cloudflare's timers reach the clean-up and the sweep for calls that need a review."""
 
 import asyncio
 import importlib
@@ -11,7 +12,9 @@ from typing import Any
 
 import pytest
 
+from made_up_calls import AGENT, BOOKED_CALL, elevenlabs_call
 from sqlite_d1 import SqliteD1
+from test_after_call import FakeWeb
 from towdemo.board import BOARD_HOURS
 from towdemo.cleanup import ROUTE_DAYS, clean_up
 from towdemo.database import D1Database
@@ -85,29 +88,49 @@ def test_routes_outlive_the_board_and_go_well_before_googles_30_days() -> None:
     assert BOARD_HOURS / 24 < ROUTE_DAYS < 30 - 7
 
 
-def test_cloudflares_daily_call_reaches_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+CLEAN_UP_TIME = "0 10 * * *"
+SWEEP_TIME = "*/5 * * * *"
+
+
+def test_each_of_cloudflares_timers_runs_its_own_job(monkeypatch: pytest.MonkeyPatch) -> None:
     class Entrypoint:
         """What Cloudflare's own class does with the settings (`env`): it keeps them."""
 
         def __init__(self, ctx: Any, env: Any) -> None:
             self.ctx, self.env = ctx, env
 
-    # Cloudflare's `workers` package only runs on Cloudflare, so a stand-in takes its place.
+    web = FakeWeb()
+    # Cloudflare's `workers` package only runs on Cloudflare, so stand-ins take its place.
     asgi = SimpleNamespace(entrypoint=lambda app: Entrypoint)
     monkeypatch.setitem(sys.modules, "workers", SimpleNamespace(asgi=asgi))
+    fetch = SimpleNamespace(WorkersHttpClient=lambda: web)
+    monkeypatch.setitem(sys.modules, "towdemo.workers_fetch", fetch)
     entry = importlib.import_module("entry")
-    del sys.modules["entry"]  # it has the stand-in inside, so no other test may get it
+    del sys.modules["entry"]  # it has the stand-ins inside, so no other test may get it
     sqlite = SqliteD1()
     save(sqlite, "conv_old", 40)
-    worker = entry.Default(None, SimpleNamespace(DB=sqlite))
+    sqlite.connection.execute(
+        "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, way, day, month,"
+        " started_at) VALUES ('conv_1234', 'v', 'a', 'browser', '', '', datetime('now', '-1 hour'))"
+    )
+    env = SimpleNamespace(DB=sqlite, ELEVENLABS_AGENT_ID=AGENT, ELEVENLABS_API_KEY="key")
+    web.calls["conv_1234"] = elevenlabs_call(*BOOKED_CALL, conversation_id="conv_1234")
+    worker = entry.Default(None, env)
+
+    def reviews() -> int:
+        return len(sqlite.connection.execute("SELECT * FROM call_reviews").fetchall())
+
     # On the Mac's copy of Cloudflare, the `env` handed to the call was empty.
-    asyncio.run(worker.scheduled(None, None, None))
+    asyncio.run(worker.scheduled(SimpleNamespace(cron=SWEEP_TIME), None, None))
+    assert reviews() == 1
+    assert all("route" in (found or "") for found in breakdowns(sqlite, "conv_old"))
+    sqlite.connection.execute("DELETE FROM call_reviews")
+    asyncio.run(worker.scheduled(SimpleNamespace(cron=CLEAN_UP_TIME), None, None))
     assert all("route" not in (found or "") for found in breakdowns(sqlite, "conv_old"))
+    assert reviews() == 0
 
 
-def test_cloudflare_runs_it_every_day() -> None:
+def test_cloudflare_has_both_timers() -> None:
     text = (ROOT / "wrangler.jsonc").read_text()
     settings = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
-    [cron] = settings["triggers"]["crons"]
-    minute, hour, *every = cron.split()
-    assert minute.isdigit() and hour.isdigit() and every == ["*", "*", "*"]
+    assert sorted(settings["triggers"]["crons"]) == sorted([CLEAN_UP_TIME, SWEEP_TIME])
