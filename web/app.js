@@ -1009,13 +1009,14 @@ function App() {
 
   async function hangUp() {
     const live = conversation.current;
+    const id = callId.current;
     if (!live) return;
     setCall({ phase: "ending", note: "" });
     try {
       await live.endSession();
     } catch (error) {
       console.warn("Hanging up failed:", error);
-      callOver(callId.current, true);
+      if (!callOver(id, true)) return;
       setCall({ phase: "idle", note: endedText({ reason: "user" }) });
       watcher.current.callEnded();
     }

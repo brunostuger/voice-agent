@@ -967,7 +967,7 @@ def _placeholder(text: str) -> bool:
 def _details(request: GetQuoteRequest) -> str:
     """What get_quote was asked, without the conversation so far (it can be long) and
     without the caller's phone number, which a price never needs. A long number inside any
-    other text keeps only its last 4 digits."""
+    other text keeps only its last 4 digits, except in an address, a date or a vehicle."""
     asked = request.model_dump(
         exclude={"said_so_far", "what_if", "caller_phone"}, exclude_none=True
     )

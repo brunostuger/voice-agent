@@ -858,6 +858,7 @@ async def test_a_call_id_and_a_vehicle_full_of_digits_are_saved_whole() -> None:
     whole: dict[str, Any] = {
         "conversation_id": "conv_12012345678901234567890123456",
         "vehicle_year": "2015-2016",
+        "vehicle_make": "Ram 1500/2500",
         "vehicle_model": "2500/3500",
         "vehicle_said": "2020 650 Ninja",
     }

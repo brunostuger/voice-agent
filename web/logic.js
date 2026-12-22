@@ -310,7 +310,7 @@ export function scoreWait(call, end, now) {
   }
   if (now < startedAt + LATE_SCORE_MS) {
     return {
-      text: "The score is taking longer than usual. Reload the page in a few minutes.",
+      text: "The score is taking longer than usual. Reload the page in a few minutes. A call that never connected gets no score.",
       until: startedAt + LATE_SCORE_MS,
     };
   }

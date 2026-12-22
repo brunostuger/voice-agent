@@ -31,8 +31,9 @@ again; later, it only gets the goodbye.
 The caller's phone numbers are never saved whole: only their last 4 digits, enough for
 the on-screen text message, and only for a whole number (10 digits or more, area code
 included). A number inside a note or any other text ("call my wife at 310-555-0222") is cut
-to its last 4 digits too. The insurance claim number is never saved. Map points outside the
-area are left out (they didn't come from find_place), like get_quote does.
+to its last 4 digits too, except in an address, a date or a vehicle (see SAVED_AS_SAID in
+numbers.py). The insurance claim number is never saved. Map points outside the area are left
+out (they didn't come from find_place), like get_quote does.
 """
 
 import asyncio
