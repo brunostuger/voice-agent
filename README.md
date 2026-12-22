@@ -118,7 +118,7 @@ I gave the scorer an exam: 30 made-up calls (`tests/known_calls.py`), each with 
 | 10 final calls, kept aside until the first fix was in | 10 of 10, from the first time it read them |
 | All 30, by the same AI with my rules taken out of its instructions | 24 of 30 |
 
-- **What it caught.** Both misses in the first run were in my code, and the AI had every answer right. A job we turn down, like an RV or a car outside the county, counted as a call that ended before there was a price. In the next run the judge slipped on one practice call, in 1 of its 3 reads, so I made that line of its instructions clearer.
+- **What it caught.** Both misses in the first run were in my code, and the AI had every answer right. A job we turn down, like an RV or a car outside the county, counted as a call that ended before there was a price. While fixing that, I found that the live agent turns down RVs on its own words, without asking a tool, so I reworded the RV practice call to match (its right score stayed the same). In the next run the judge slipped on one practice call, in 1 of its 3 reads, so I made that line of its instructions clearer.
 - **It runs again on every push.** The judge's answers are saved in `tests/judge_answers.json`, and the tests replay them with no key and no internet. If the judge's instructions, its model or a call changes, the tests fail until the exam is taken again with the real judge.
 - **What it doesn't prove.** 30 calls is a small exam, and I made them up so that each has one clear right answer. Real callers can be harder to read.
 
