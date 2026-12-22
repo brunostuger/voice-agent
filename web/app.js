@@ -11,14 +11,15 @@
 //    starts with and the agent's two booking procedures, all decided by the server.
 // 4. While the call is on, and for 2 minutes after, the page asks for the board every
 //    2 seconds (watcher.js), so the job card pops up a few seconds after the agent saves it.
+//    The call's score shows up the same way, about 30 seconds after it ends.
 // 5. "Call from your phone instead" runs the same "call" robot check, then /api/code hands
 //    back a 4-digit code and the demo's number. The page keeps asking for the board while
 //    the code works. A new phone call on the board means the code was used: the page says
 //    so and keeps asking while that call can still be on.
 //
 // The page never holds a key: the robot check's site key is public, and the call's pass
-// only works for one call. Everything on a job card came from a caller or from Google,
-// so it's only ever shown as plain text (Preact does that for every value below).
+// only works for one call. Everything on a job card came from a caller or from Google, and
+// a score can quote someone's words, so it's only ever shown as plain text (Preact does that for every value below).
 
 import { html, render, useEffect, useRef, useState } from "./vendor/preact-htm.js";
 import { AREAS } from "./places.js";
@@ -30,11 +31,12 @@ import {
   LONGEST_CALL_SECONDS,
   callHeading,
   callPass,
+  callReview,
   callTime,
   callsLeftFrom,
   CODE_USED_SAID,
   codeAfterProblem,
-  phoneNews,
+  boardNews,
   callsLeftLines,
   canCall,
   clock,
@@ -50,6 +52,11 @@ import {
   pickPair,
   problemText,
   retryAfter,
+  SCORE_COMING,
+  scoreAnnouncement,
+  scoreKey,
+  scoreKeys,
+  scoreWait,
 } from "./logic.js";
 
 /** Cloudflare Turnstile's site key for demo.brunostuger.com. It's public on purpose:
@@ -168,6 +175,7 @@ function HowTo({ pair, onSuggest }) {
           happened, with both places and your car.
         </li>
         <li>Hear the price and say yes. Your job card shows up below a few seconds later.</li>
+        <li>Hang up. About 30 seconds later you see how the call scored, from 1 to 10, and why.</li>
       </ol>
       <div class="pair">
         <dl>
@@ -258,7 +266,8 @@ function CallPanel(props) {
       <p class="small">
         Talk asks to use your microphone. Calls are recorded and an AI grades them, so use a
         made-up name, and when the dispatcher asks for your number, a made-up one with its area
-        code, like (310) 555-0147. A call ends after 5 minutes.
+        code, like (310) 555-0147. A call ends after 5 minutes. Recordings and job details are
+        deleted after about 30 days.
       </p>
     </section>
   `;
@@ -456,29 +465,90 @@ function JobCard({ call, job, fresh }) {
   `;
 }
 
-function Board({ calls, fresh, live }) {
+/** A finished call's score with its reasons, like a receipt, or why it has no score. */
+function ScoreCard({ review, fresh }) {
+  const facts =
+    review.facts.length > 0 &&
+    html`<dl class="prices">
+      ${review.facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.text}</dd></div>`)}
+    </dl>`;
+  if (review.score === null) {
+    return html`
+      <section class=${`score${fresh ? " pop" : ""}`}>
+        <h4>No score</h4>
+        <p class="score-why">${review.why}</p>
+        ${facts}
+      </section>
+    `;
+  }
+  return html`
+    <section class=${`score ${review.level}${fresh ? " pop" : ""}`}>
+      <header>
+        <h4>Call score</h4>
+        <p class="score-number">${review.score}<span> out of 10</span></p>
+      </header>
+      <dl class="breakdown">
+        ${review.lines.map(
+          (line) => html`<div>
+            <dt>${line.text}${line.quote && html`<span class="quote">“${line.quote}”</span>`}</dt>
+            <dd>${line.points}</dd>
+          </div>`,
+        )}
+        <div class="sum main"><dt>Score</dt><dd>${review.score}</dd></div>
+      </dl>
+      ${review.note && html`<p class="score-small">${review.note}</p>`}
+      ${facts}
+      <p class="score-small">
+        Python code looks for the dispatcher's mistakes, an AI judge reads the caller's side, and
+        the points add up to the score.
+      </p>
+    </section>
+  `;
+}
+
+/** What a call says until its score arrives. The words change by themselves when it's late. */
+function ScoreWait({ call, end, live }) {
+  const [, redraw] = useState(0);
+  const { text, until } = live ? { text: SCORE_COMING, until: null } : scoreWait(call, end, Date.now());
+  useEffect(() => {
+    if (until === null) return undefined;
+    // A moment later than needed, because a timer can go off a little early.
+    const timer = setTimeout(() => redraw((count) => count + 1), Math.max(0, until - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [until]);
+  return html`<p class="score-wait">${text}</p>`;
+}
+
+function Board({ calls, fresh, live, ends }) {
   return html`
     <section class="card board" aria-labelledby="board-title">
-      <h2 id="board-title">Your jobs</h2>
+      <h2 id="board-title">Your calls</h2>
       ${calls.length === 0 &&
       html`<p class="empty">
         ${live
           ? "Your job card shows up here a few seconds after the dispatcher saves your job."
-          : "No calls yet. Your job card shows up here a few seconds after you book."}
+          : "No calls yet. Your job card shows up here a few seconds after you book, and the call's score about 30 seconds after you hang up."}
       </p>`}
-      ${calls.map(
-        (call, index) => html`
+      ${calls.map((call, index) => {
+        const review = callReview(call);
+        const end = ends[call.conversation_id];
+        // Only the newest call can still be on, and not once its end or its score is here.
+        const stillOn = live && index === 0 && !review && !end;
+        return html`
           <div class="call-group" key=${call.conversation_id}>
             <h3>${callHeading(call)}</h3>
+            ${review
+              ? html`<${ScoreCard} review=${review} fresh=${fresh.has(scoreKey(call))} />`
+              : html`<${ScoreWait} call=${call} end=${end} live=${stillOn} />`}
             ${(call.jobs ?? []).length === 0 &&
-            html`<p class="empty">${live && index === 0 ? "No job saved in this call yet." : "No job saved in this call."}</p>`}
+            html`<p class="empty">${stillOn ? "No job saved in this call yet." : "No job saved in this call."}</p>`}
             ${(call.jobs ?? []).map((job) => {
               const key = jobKey(call, job);
               return html`<${JobCard} key=${`${key}:${job.status}`} call=${call} job=${job} fresh=${fresh.has(key)} />`;
             })}
           </div>
-        `,
-      )}
+        `;
+      })}
     </section>
   `;
 }
@@ -493,18 +563,26 @@ function App() {
   const [call, setCall] = useState({ phase: "idle", note: "" });
   const [mode, setMode] = useState("listening");
   const [seconds, setSeconds] = useState(0);
+  // How each browser call made on this page ended, by the call's id: when, and whether it
+  // ever connected.
+  const [ends, setEnds] = useState({});
   const [busyHint, setBusyHint] = useState(false);
   // The phone code: phase none, robot, asking, shown or used; `code` from phoneCode();
   // `expired` once a shown code runs out; `note` a problem; `said` words for screen readers.
   const [code, setCode] = useState(NO_CODE);
-  // Whether a phone call may still be on, and until when (for the board's "yet" words).
-  const [phoneCall, setPhoneCall] = useState({ live: false, until: 0 });
+  // Whether a call this page didn't make (a phone call, or one in another tab) may still be
+  // on, and until when (for the board's "yet" words).
+  const [otherCall, setOtherCall] = useState({ live: false, until: 0 });
 
   const visitBox = useRef(null);
   const callBox = useRef(null);
   const watcher = useRef(null);
   const conversation = useRef(null);
   const seen = useRef(null);
+  /** The scores on the newest board (null before the first one). */
+  const seenScores = useRef(null);
+  /** ElevenLabs' id for the browser call this page started last. */
+  const callId = useRef("");
   const startedAt = useRef(0);
   const reopened = useRef(false);
   const opening = useRef(null);
@@ -522,8 +600,8 @@ function App() {
   /** The shown code's digits and the phone calls on the board when it was handed out, until
    * its phone call shows up (then null). */
   const codeWatch = useRef(null);
-  /** The phone calls this page has watched the board for, so each one is watched once. */
-  const watchedPhone = useRef(new Set());
+  /** The calls this page has watched the board for, so each one is watched once. */
+  const watchedCalls = useRef(new Set());
   /** Counts code requests; forgetCode counts one too, so a request still running then is dropped. */
   const codeRun = useRef(0);
   /** True while a code's robot check runs, so forgetCode can end it. */
@@ -546,13 +624,17 @@ function App() {
       }
     }
     seen.current = statuses;
+    const scored = seenScores.current
+      ? answer.calls.filter((item) => item.review && !seenScores.current.has(scoreKey(item)))
+      : [];
+    seenScores.current = scoreKeys(answer.calls);
     phoneSeen.current = phoneCallIds(answer.calls);
     const shown = codeWatch.current;
-    const news = phoneNews({
+    const news = boardNews({
       calls: answer.calls,
       now: Date.now(),
       shown,
-      watched: watchedPhone.current,
+      watched: watchedCalls.current,
       left: next,
     });
     if (news.usedBy) {
@@ -566,20 +648,31 @@ function App() {
       });
     }
     if (news.usedBy || news.codeOut) watcher.current.codeGone();
-    // Phone calls that may still be on get watched: the one that just used the code, and any
-    // that started in the last few minutes (the page was opened again during the call).
+    // Calls that may still be on, or get their score, are watched: the phone call that just
+    // used the code, and any that started in the last few minutes (the page was opened again
+    // during a phone call, or right after a browser call).
     for (const item of news.watch) {
-      watchedPhone.current.add(item.id);
-      watcher.current.phoneCallCameIn(item.startedAt);
+      watchedCalls.current.add(item.id);
+      watcher.current.callCameIn(item.startedAt);
     }
     if (news.liveUntil > 0) {
-      setPhoneCall((last) => (last.live && last.until >= news.liveUntil ? last : { live: true, until: news.liveUntil }));
+      setOtherCall((last) => (last.live && last.until >= news.liveUntil ? last : { live: true, until: news.liveUntil }));
     }
     setCalls(answer.calls);
-    if (fresher.length > 0) {
-      setFresh(new Set(fresher.map((item) => item.key)));
-      setAnnouncement(jobAnnouncement(fresher[0].job, fresher[0].changed));
+    if (fresher.length > 0 || scored.length > 0) {
+      setFresh(new Set([...fresher.map((item) => item.key), ...scored.map(scoreKey)]));
+      const said = fresher.slice(0, 1).map((item) => jobAnnouncement(item.job, item.changed));
+      setAnnouncement([...said, ...scored.slice(0, 1).map((item) => scoreAnnouncement(item))].join(" "));
     }
+  }
+
+  /** Writes down how the browser call this page started last ended. */
+  function callOver(connected) {
+    const id = callId.current;
+    const at = Date.now();
+    endedAt.current = at;
+    conversation.current = null;
+    if (id) setEnds((last) => ({ ...last, [id]: { at, connected } }));
   }
 
   /** Opens the visit. Only one opening runs at a time: asking while one runs gets the same
@@ -711,15 +804,15 @@ function App() {
     return () => clearTimeout(timer);
   }, [code]);
 
-  // A phone call that came in counts as on (for the board's words) until it must be over.
+  // A call that came in counts as on (for the board's words) until it must be over.
   useEffect(() => {
-    if (!phoneCall.live) return undefined;
-    const until = phoneCall.until;
+    if (!otherCall.live) return undefined;
+    const until = otherCall.until;
     const timer = setTimeout(() => {
-      setPhoneCall((last) => (last.until === until ? { live: false, until } : last));
+      setOtherCall((last) => (last.until === until ? { live: false, until } : last));
     }, Math.max(0, until - Date.now()));
     return () => clearTimeout(timer);
-  }, [phoneCall]);
+  }, [otherCall]);
 
   // Keyboard and screen reader users keep their place when the phone button becomes the code.
   useEffect(() => {
@@ -806,6 +899,9 @@ function App() {
         return;
       }
 
+      callId.current = String(answer.data.conversation_id ?? "");
+      watchedCalls.current.add(callId.current); // its own start and end set how long it's watched
+
       // 5. The call itself, through ElevenLabs' library.
       setCall({ phase: "connecting", note: "" });
       watcher.current.callStarted();
@@ -823,8 +919,7 @@ function App() {
         onModeChange: ({ mode: next }) => setMode(next),
         onDisconnect: (details) => {
           if (!connected) return;
-          endedAt.current = Date.now();
-          conversation.current = null;
+          callOver(true);
           setCall({ phase: "idle", note: endedText(details) });
           watcher.current.callEnded();
         },
@@ -832,8 +927,7 @@ function App() {
       });
     } catch (error) {
       console.warn("The call didn't start:", error);
-      endedAt.current = Date.now();
-      conversation.current = null;
+      callOver(connected);
       if (!connected) {
         // The library gives up after 30 seconds when no agent joins (both lines busy).
         const busy = String(error?.message ?? "").includes("agent to join");
@@ -917,8 +1011,7 @@ function App() {
       await live.endSession();
     } catch (error) {
       console.warn("Hanging up failed:", error);
-      endedAt.current = Date.now();
-      conversation.current = null;
+      callOver(true);
       setCall({ phase: "idle", note: endedText({ reason: "user" }) });
     }
   }
@@ -957,7 +1050,8 @@ function App() {
     <${Board}
       calls=${calls}
       fresh=${fresh}
-      live=${phoneCall.live || ["connecting", "live", "ending"].includes(call.phase)}
+      ends=${ends}
+      live=${otherCall.live || ["connecting", "live", "ending"].includes(call.phase)}
     />
     <p class="sr-only" aria-live="polite">${announcement}</p>
   `;

@@ -19,11 +19,13 @@ from towdemo.app import TOO_MANY_CODES, app
 from towdemo.models import (
     BoardAnswer,
     CallCard,
+    CallReview,
     CodeAnswer,
     Fact,
     JobCard,
     MapPicture,
     PriceLine,
+    ScoreReason,
     SessionAnswer,
     TextMessage,
     TokenAnswer,
@@ -69,10 +71,11 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
         *CallCard.model_fields,
         *JobCard.model_fields,
         *TextMessage.model_fields,
+        *CallReview.model_fields,
     }
     # Every snake_case name the page reads from an answer (answer.x, job.x, call.x, ...),
     # digits included, like phone_last4.
-    reads = r"\b(?:answer|job|call|item|data|message)\??\.([a-z]+(?:_[a-z0-9]+)+)"
+    reads = r"\b(?:answer|job|call|item|data|message|review)\??\.([a-z]+(?:_[a-z0-9]+)+)"
     read_fields = set(re.findall(reads, logic))
     assert read_fields, "the page should read some answer fields"
     assert read_fields <= answers, read_fields - answers
@@ -82,6 +85,13 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     # And the job details' (a misspelled one would quietly show nothing).
     assert {"price_lines", "billed_miles", "trip_miles", "phone_last4", "to_last4"} <= read_fields
     assert {"text_message", "no_price"} <= read_fields
+    # And the score's.
+    assert {"no_score", "cost_cents"} <= read_fields
+    assert "call?.review" in logic and "review" in CallCard.model_fields
+    for name in ("score", "reasons", "seconds"):
+        assert f"review.{name}" in logic and name in CallReview.model_fields, name
+    for name in ("points", "text", "quote"):
+        assert f"reason.{name}" in logic and name in ScoreReason.model_fields, name
     # One-word names the pattern can't see: each one the page reads must be one the server sends.
     for name in ("customer", "noted", "handoff", "stops", "status", "service", "pickup"):
         assert f"job.{name}" in logic and name in JobCard.model_fields, name

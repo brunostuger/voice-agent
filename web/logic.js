@@ -1,6 +1,6 @@
 // The demo page's plain logic: suggested places, the calls-left lines, money, the job
-// cards' words, the phone code, the messages for each problem, and when to ask for the
-// board again. Nothing here touches the page or the network, so tests/web/ checks it all
+// cards' words, a call's score, the phone code, the messages for each problem, and when to
+// ask for the board again. Nothing here touches the page or the network, so tests/web/ checks it all
 // with Node.
 
 /** Calls each visitor gets a day, and the whole demo (the server's limits, in visitors.py). */
@@ -20,8 +20,13 @@ export const LONGEST_BACKOFF_MS = 30_000;
 
 /** The longest a call lasts (the agent hangs up at 5 minutes). */
 export const LONGEST_CALL_SECONDS = 300;
-/** How long after its start a phone call may still be on: the longest call, plus a minute. */
-export const PHONE_CALL_MS = (LONGEST_CALL_SECONDS + 60) * 1000;
+/** How long after its start a call may still be on: the longest call, plus a minute. */
+export const MAYBE_ON_MS = (LONGEST_CALL_SECONDS + 60) * 1000;
+/** How long after its start the page watches a call it never heard the end of. */
+export const LONGEST_WATCH_MS = MAYBE_ON_MS + AFTER_CALL_MS;
+/** How long after a call's start a score may still come. The server looks for calls that
+ * still need one every 5 minutes and tries each at most 3 times. */
+export const LATE_SCORE_MS = 30 * 60_000;
 
 /**
  * Two different places from the same area, picked at random. `random` returns a number
@@ -233,6 +238,102 @@ export function jobAnnouncement(job, changed = false) {
   return `${what}: ${card.title}, ${card.status.toLowerCase()}${pay ? `, you pay ${pay.text}` : ""}.`;
 }
 
+/** The longest quote a score shows. A visitor can type a very long line into their own call. */
+const LONGEST_QUOTE = 200;
+
+function shortQuote(quote) {
+  if (typeof quote !== "string" || !quote) return "";
+  return quote.length > LONGEST_QUOTE ? `${quote.slice(0, LONGEST_QUOTE).trimEnd()}…` : quote;
+}
+
+/** Points like on a receipt: 10 is "10", minus 2 is "−2" (a real minus sign). */
+function pointsText(points) {
+  return points < 0 ? `−${-points}` : String(points);
+}
+
+/**
+ * A finished call's score as the page shows it, or null while the call has no review yet:
+ * the score, each reason with its points (they add up to the score, like a receipt), and
+ * how long the call was and what it cost. A call with no score says `why` instead. Quotes
+ * are someone's own words, so the page shows them as plain text, never as HTML.
+ */
+export function callReview(call) {
+  const review = call?.review;
+  if (!review) return null;
+  const facts = [];
+  if (Number.isInteger(review.seconds) && review.seconds > 0) {
+    facts.push({ label: "Length", text: clock(review.seconds) });
+  }
+  if (Number.isInteger(review.cost_cents)) {
+    facts.push({ label: "Cost to run", text: review.cost_cents > 0 ? `About ${money(review.cost_cents)}` : "Under 1 cent" });
+  }
+  if (!Number.isInteger(review.score)) {
+    return { score: null, why: review.no_score || NO_SCORE, facts };
+  }
+  const reasons = (Array.isArray(review.reasons) ? review.reasons : []).filter(
+    (reason) => reason && Number.isInteger(reason.points) && typeof reason.text === "string",
+  );
+  const sum = reasons.reduce((total, reason) => total + reason.points, 0);
+  return {
+    score: review.score,
+    level: review.score >= 8 ? "good" : review.score >= 5 ? "fair" : "low",
+    lines: reasons.map((reason) => ({
+      text: reason.text,
+      quote: shortQuote(reason.quote),
+      points: pointsText(reason.points),
+    })),
+    note: reasons.length > 0 && sum < review.score ? "A score never goes below 1." : "",
+    facts,
+  };
+}
+
+const NO_SCORE = "This call has no score.";
+/** What a call says while it may still be on. */
+export const SCORE_COMING = "The score shows up here about 30 seconds after you hang up.";
+
+/**
+ * What a call with no score yet says, and until when (milliseconds on the page's clock, or
+ * null when it won't change by itself). `end` is what the page knows about how the call
+ * ended: when (`at`) and whether it ever connected. It only knows that for a browser call
+ * made on this page: nobody tells it when a phone call ends, or one from before a reload.
+ */
+export function scoreWait(call, end, now) {
+  if (end && !end.connected) {
+    return { text: "This call didn't connect, so there's nothing to score.", until: null };
+  }
+  if (end && now < end.at + AFTER_CALL_MS) {
+    return { text: "Your call is being scored. This takes about 30 seconds.", until: end.at + AFTER_CALL_MS };
+  }
+  const startedAt = new Date(call?.started_at).getTime();
+  if (!end && now < startedAt + LONGEST_WATCH_MS) {
+    return { text: SCORE_COMING, until: startedAt + LONGEST_WATCH_MS };
+  }
+  if (now < startedAt + LATE_SCORE_MS) {
+    return {
+      text: "The score is taking longer than usual. Reload the page in a few minutes.",
+      until: startedAt + LATE_SCORE_MS,
+    };
+  }
+  return { text: NO_SCORE, until: null };
+}
+
+/** A call's score's key on the board, so the page can tell which scores are new. */
+export function scoreKey(call) {
+  return `${call.conversation_id}#score`;
+}
+
+/** The keys of the scores on a board (a review that gives no score counts too). */
+export function scoreKeys(calls) {
+  return new Set((Array.isArray(calls) ? calls : []).filter((call) => call?.review).map(scoreKey));
+}
+
+/** What screen readers hear when a call's score arrives. */
+export function scoreAnnouncement(call, timeZone = undefined) {
+  const review = callReview(call);
+  const what = review.score === null ? review.why : `it scored ${review.score} out of 10.`;
+  return `${callHeading(call, timeZone)}: ${what}`;
+}
+
 /** A job's key on the board, so the page can tell which cards are new. */
 export function jobKey(call, job) {
   return `${call.conversation_id}#${job.job}`;
@@ -307,16 +408,18 @@ export function codeCall(calls, before, code) {
 }
 
 /**
- * The phone calls on a board that started less than `withinMs` before `now` (milliseconds
- * on the page's clock): the ones that may still be on, each as its id and its start. A page
- * opened in the middle of a phone call keeps watching the board for it this way. A start
+ * The calls on a board that started less than `withinMs` before `now` (milliseconds on the
+ * page's clock) and have no review yet (a call is only reviewed once it's over): the ones
+ * that may still be on or about to get their score, each as its id and its start. A page
+ * opened in the middle of a phone call, or reloaded right after a browser call, keeps
+ * watching the board for it this way. A start
  * as far in the future counts too, so a page clock that's a few minutes slow still works,
  * but a very slow clock doesn't make every call of the day look new.
  */
-export function recentPhoneCalls(calls, now, withinMs) {
+export function recentCalls(calls, now, withinMs) {
   const found = [];
   for (const call of Array.isArray(calls) ? calls : []) {
-    if (call?.way !== "phone" || typeof call.conversation_id !== "string") continue;
+    if (typeof call?.conversation_id !== "string" || call.review) continue;
     const startedAt = new Date(call.started_at).getTime();
     if (!Number.isNaN(startedAt) && Math.abs(now - startedAt) < withinMs) {
       found.push({ id: call.conversation_id, startedAt });
@@ -326,25 +429,27 @@ export function recentPhoneCalls(calls, now, withinMs) {
 }
 
 /**
- * What a new board means for the phone, as plain facts for the page to act on:
+ * What a new board means for the page, as plain facts to act on:
  * - `usedBy`: the id of the phone call that used the shown code (`shown` is its digits and
  *   the calls on the board when it was handed out), or null.
- * - `watch`: the phone calls to start watching, each with its start: the ones that may
- *   still be on and aren't `watched` yet, and the call that used the code (it's watched
+ * - `watch`: the calls to start watching, each with its start: the ones that may still be
+ *   on, or get their score, and aren't `watched` yet, and the call that used the code (it's watched
  *   from its own start, so a call that ended while the page was hidden isn't watched long).
+ *   A call that already has its review is over, so it's never watched.
  * - `liveUntil`: until when one of those calls may still be on (0 when none may be).
  * - `codeOut`: the shown code can't start a call anymore (no calls left), so the page stops
  *   watching for it.
  */
-export function phoneNews({ calls, now, shown, watched, left }) {
+export function boardNews({ calls, now, shown, watched, left }) {
   const list = Array.isArray(calls) ? calls : [];
   const usedBy = shown ? codeCall(list, shown.before, shown.code) : null;
-  const watch = recentPhoneCalls(list, now, PHONE_CALL_MS).filter((item) => !watched.has(item.id));
-  if (usedBy && !watched.has(usedBy) && !watch.some((item) => item.id === usedBy)) {
-    const startedAt = new Date(list.find((call) => call.conversation_id === usedBy).started_at).getTime();
+  const watch = recentCalls(list, now, MAYBE_ON_MS).filter((item) => !watched.has(item.id));
+  const used = usedBy ? list.find((call) => call.conversation_id === usedBy) : null;
+  if (used && !used.review && !watched.has(usedBy) && !watch.some((item) => item.id === usedBy)) {
+    const startedAt = new Date(used.started_at).getTime();
     watch.push({ id: usedBy, startedAt: Number.isNaN(startedAt) ? now : startedAt });
   }
-  const ends = watch.map((item) => Math.min(now, item.startedAt) + PHONE_CALL_MS);
+  const ends = watch.map((item) => Math.min(now, item.startedAt) + MAYBE_ON_MS);
   const liveUntil = Math.max(0, ...ends.filter((end) => end > now));
   const codeOut = Boolean(shown) && !usedBy && Boolean(left) && !canCall(left);
   return { usedBy, watch, liveUntil, codeOut };
@@ -444,7 +549,7 @@ export function failedCallText(busy, left) {
       ? " Try again in a few minutes."
       : " Try again on another network."
     : "";
-  return `${what} This try used one of your calls.${again}`;
+  return `${what} This try used one of your calls. If it never started, you get it back in about 25 minutes.${again}`;
 }
 
 /**

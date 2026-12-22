@@ -8,7 +8,13 @@ import math
 import re
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    StringConstraints,
+    TypeAdapter,
+)
 
 
 class Health(BaseModel):
@@ -633,6 +639,25 @@ class ScoreReason(BaseModel):
     """What someone said in the call that shows it. Only for the visitor's own page."""
 
 
+SCORE_REASONS = TypeAdapter(list[ScoreReason])
+"""Turns a score's reasons into the text the database keeps, and back."""
+
+
+class CallReview(BaseModel):
+    """What the review after a call found (see after_call.py), for the visitor's own page."""
+
+    score: int | None
+    """1 to 10, or None for a call that gets no score."""
+    no_score: str | None = None
+    """Why there's no score, in plain words. None when there is one."""
+    reasons: list[ScoreReason]
+    """What the score is made of, like the lines of a receipt."""
+    seconds: int
+    """How long the call lasted."""
+    cost_cents: int | None
+    """About what the call cost to run, or None when ElevenLabs didn't say."""
+
+
 class CallCard(BaseModel):
     """One of the visitor's calls on the live board, with the jobs saved in it."""
 
@@ -645,6 +670,8 @@ class CallCard(BaseModel):
     """For a phone call, the 4-digit code typed to start it (used up, since a code works
     once). A new phone call with the code the page shows tells the page its code was used."""
     jobs: list[JobCard]
+    review: CallReview | None = None
+    """The call's score, or None until it's scored (about half a minute after it ends)."""
 
 
 class BoardAnswer(BaseModel):

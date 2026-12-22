@@ -7,9 +7,18 @@ from urllib.parse import parse_qsl
 
 from sqlite_d1 import SqliteD1
 from towdemo import quotes
-from towdemo.board import board, find_map, hide_numbers, job_card
+from towdemo.board import board, find_map, job_card
 from towdemo.database import BoardRow, D1Database
-from towdemo.models import GetQuoteRequest, JobCard, PriceBreakdown, PriceLine
+from towdemo.models import (
+    SCORE_REASONS,
+    CallReview,
+    GetQuoteRequest,
+    JobCard,
+    PriceBreakdown,
+    PriceLine,
+    ScoreReason,
+)
+from towdemo.numbers import hide_numbers
 
 CALL = "conv_board0000000000000000000001"
 
@@ -654,3 +663,68 @@ def test_the_board_reads_each_jobs_breakdown() -> None:
     [found] = asyncio.run(D1Database(sqlite).visitor_calls("me", 24, 10))
     assert found.breakdown == DODGER_TO_PIER
     assert board([found])[0].jobs[0].trip_miles == 17.8
+
+
+# The review after the call
+
+
+REASONS = [
+    ScoreReason(points=10, text="Booked the job"),
+    ScoreReason(points=-1, text="Pushed back a little on the price", quote="any <b>better</b>?"),
+]
+
+
+def add_review(sqlite: SqliteD1, **fields: Any) -> None:
+    review: dict[str, Any] = {
+        "conversation_id": CALL,
+        "finished_at": "2026-12-07 23:33:00",
+        "outcome": "booked",
+        "score": 9,
+        "reasons": SCORE_REASONS.dump_json(REASONS).decode(),
+        "seconds": 106,
+        "cost_cents": 40,
+        **fields,
+    }
+    sqlite.connection.execute(
+        f"INSERT INTO call_reviews ({', '.join(review)}) VALUES (:{', :'.join(review)})", review
+    )
+
+
+def reviewed(**fields: Any) -> CallReview | None:
+    """The review on the board of a call with two jobs."""
+    sqlite = SqliteD1()
+    add_call(sqlite, "me", CALL, hours_ago=0)
+    add_job(sqlite, CALL, 1)
+    add_job(sqlite, CALL, 2)
+    add_review(sqlite, **fields)
+    [call] = board(asyncio.run(D1Database(sqlite).visitor_calls("me", 24, 10)))
+    assert len(call.jobs) == 2  # the review never doubles the jobs
+    return call.review
+
+
+def test_a_finished_call_shows_its_score_with_the_reasons() -> None:
+    assert reviewed() == CallReview(score=9, reasons=REASONS, seconds=106, cost_cents=40)
+
+
+def test_a_call_with_no_finished_review_shows_none_yet() -> None:
+    assert reviewed(finished_at=None, outcome=None, score=None) is None
+    # The calls from before reviews were added have a finished one with nothing in it.
+    empty = dict.fromkeys(("outcome", "score", "reasons", "seconds", "cost_cents"))
+    assert reviewed(**empty) is None
+
+
+def test_a_call_with_no_score_says_why() -> None:
+    silent = reviewed(outcome="silent", score=None, reasons="[]")
+    assert silent is not None and silent.score is None
+    assert silent.no_score == "Nobody said anything on this call, so there's nothing to score."
+    changed = reviewed(outcome="changed", score=None, reasons="[]", cost_cents=None)
+    assert changed is not None and "aren't the demo's" in (changed.no_score or "")
+    assert changed.cost_cents is None
+    unknown = reviewed(outcome="something new", score=None, reasons="[]")
+    assert unknown is not None and unknown.no_score == "This call has no score."
+
+
+def test_reasons_that_dont_read_back_never_break_the_board() -> None:
+    for odd in ("not JSON", "{}", '[{"points": "many"}]', None):
+        found = reviewed(reasons=odd)
+        assert found is not None and (found.score, found.reasons) == (9, [])

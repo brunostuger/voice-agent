@@ -23,8 +23,6 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
-from pydantic import TypeAdapter
-
 from towdemo.board import NO_PRICE, SERVICE_WORDS, job_card
 from towdemo.call_record import (
     CallRecord,
@@ -38,7 +36,7 @@ from towdemo.checks import find_mistakes
 from towdemo.database import BoardRow, Database, FinishedReview
 from towdemo.jobs import BOOKED, QUOTE
 from towdemo.judge import JudgeError, JudgeHttp, Judgment, ask_judge
-from towdemo.models import JobCard, ScoreReason
+from towdemo.models import SCORE_REASONS, JobCard, ScoreReason
 from towdemo.scoring import Outcome, score
 from towdemo.slack import CallNews, SlackHttp, message, post
 
@@ -68,8 +66,6 @@ caller is still typing the code, so its bill can be a minute (about a cent) high
 PHONE_DOLLARS_A_CALL = 2 * Decimal("0.0032")
 """What Twilio charges for the two lines its voice says before the agent answers: asking for
 the code and reading it back. From the same bill."""
-
-REASONS = TypeAdapter(list[ScoreReason])
 
 BEST_FIRST: list[Outcome] = ["booked", "handed_off", "quoted", "turned_away", "no_price"]
 """When a call saved more than one job, the best one says how the call ended."""
@@ -170,7 +166,7 @@ async def _review(
 
     cost = None if dollars is None else int((dollars * 100).quantize(Decimal(1), ROUND_HALF_UP))
     review = FinishedReview(
-        outcome, points, REASONS.dump_json(reasons).decode(), record.seconds, cost
+        outcome, points, SCORE_REASONS.dump_json(reasons).decode(), record.seconds, cost
     )
     if not await database.finish_review(conversation_id, review):
         return

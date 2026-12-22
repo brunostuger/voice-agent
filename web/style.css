@@ -204,8 +204,24 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .breakdown .main dd { font-size: 1.125rem; color: var(--green); }
 .miles-note { margin-top: .5rem; color: var(--muted); font-size: .8125rem; }
 
+/* The call's score, like a receipt */
+.score { margin-bottom: .75rem; border: 1px solid var(--line-2); border-radius: 12px; padding: 1rem; background: var(--panel-2); --level: var(--text); }
+.score.good { --level: var(--green); }
+.score.fair { --level: var(--amber); }
+.score.low { --level: var(--red); }
+.score header { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+.score h4 { font-size: 1.125rem; font-weight: 500; }
+.score-number { font: 500 2.25rem/1 var(--mono); color: var(--level); white-space: nowrap; }
+.score-number span { font-size: .9375rem; color: var(--muted); }
+.score .breakdown dt { min-width: 0; overflow-wrap: anywhere; }
+.score .breakdown .main dd { color: var(--level); }
+.score .quote { display: block; color: var(--muted); font-size: .9375rem; }
+.score-small { margin-top: .75rem; color: var(--muted); font-size: .8125rem; }
+.score-why { margin-top: .35rem; color: #c9ccd1; }
+.score-wait { margin-bottom: .6rem; color: var(--muted); font-size: .9375rem; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .job.pop { animation: pop .5s cubic-bezier(.2, .9, .3, 1.2); }
+  .job.pop, .score.pop { animation: pop .5s cubic-bezier(.2, .9, .3, 1.2); }
 }
 @keyframes pop {
   from { opacity: 0; transform: translateY(8px) scale(.97); }

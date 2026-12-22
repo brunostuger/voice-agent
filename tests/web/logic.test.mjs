@@ -5,9 +5,16 @@ import { test } from "node:test";
 
 import {
   AFTER_CALL_MS,
+  LATE_SCORE_MS,
+  LONGEST_WATCH_MS,
+  SCORE_COMING,
+  callReview,
+  scoreAnnouncement,
+  scoreKeys,
+  scoreWait,
   FAST_POLL_MS,
   LONGEST_BACKOFF_MS,
-  PHONE_CALL_MS,
+  MAYBE_ON_MS,
   TOO_MANY_CODES,
   callHeading,
   callPass,
@@ -28,11 +35,11 @@ import {
   nextPoll,
   noCallsReason,
   phoneCallIds,
-  phoneNews,
+  boardNews,
   phoneCode,
   pickPair,
   problemText,
-  recentPhoneCalls,
+  recentCalls,
   retryAfter,
 } from "../../web/logic.js";
 import { AREAS } from "../../web/places.js";
@@ -409,15 +416,15 @@ test("the end of a call says who ended it", () => {
 test("a call that never connected says it used a call, and suggests again only with one left", () => {
   assert.equal(
     failedCallText(true, { yours: 1, demo: 10 }),
-    "The dispatcher didn't pick up. Both demo lines may be busy. This try used one of your calls. Try again in a few minutes.",
+    "The dispatcher didn't pick up. Both demo lines may be busy. This try used one of your calls. If it never started, you get it back in about 25 minutes. Try again in a few minutes.",
   );
   assert.equal(
     failedCallText(true, { yours: 0, demo: 10 }),
-    "The dispatcher didn't pick up. Both demo lines may be busy. This try used one of your calls.",
+    "The dispatcher didn't pick up. Both demo lines may be busy. This try used one of your calls. If it never started, you get it back in about 25 minutes.",
   );
   assert.equal(
     failedCallText(false, { yours: 1, demo: 0 }),
-    "The call couldn't connect. Some work networks and VPNs block browser calls. This try used one of your calls.",
+    "The call couldn't connect. Some work networks and VPNs block browser calls. This try used one of your calls. If it never started, you get it back in about 25 minutes.",
   );
   assert.match(failedCallText(false, { yours: 1, demo: 3 }), /Try again on another network\.$/);
 });
@@ -531,24 +538,26 @@ test("a code counts as used once a new phone call with that very code shows up",
   assert.equal(codeCall(undefined, before, "4817"), null);
 });
 
-test("phone calls that may still be on are the ones that started in the last few minutes", () => {
+test("calls that may still be on are the unscored ones that started in the last few minutes", () => {
   const now = Date.parse("2026-12-21T20:10:00Z");
   const call = (id, way, startedAt) => ({ conversation_id: id, way, started_at: startedAt, jobs: [] });
   const calls = [
     call("conv_new", "phone", "2026-12-21T20:08:00Z"),
     call("conv_ahead", "phone", "2026-12-21T20:10:30Z"),
     call("conv_browser", "browser", "2026-12-21T20:09:00Z"),
+    { ...call("conv_scored", "phone", "2026-12-21T20:09:00Z"), review: { score: 10 } },
     call("conv_old", "phone", "2026-12-21T20:03:59Z"),
     call("conv_far_ahead", "phone", "2026-12-21T21:10:00Z"),
     call("conv_odd", "phone", "not a time"),
   ];
   // 6 minutes: a call lasts at most 5. A server clock a little ahead of the page's still counts,
   // but not an hour ahead (a page clock that slow would make every call of the hour look new).
-  assert.deepEqual(recentPhoneCalls(calls, now, 6 * 60_000), [
+  assert.deepEqual(recentCalls(calls, now, 6 * 60_000), [
     { id: "conv_new", startedAt: Date.parse("2026-12-21T20:08:00Z") },
     { id: "conv_ahead", startedAt: Date.parse("2026-12-21T20:10:30Z") },
+    { id: "conv_browser", startedAt: Date.parse("2026-12-21T20:09:00Z") },
   ]);
-  assert.deepEqual(recentPhoneCalls(null, now, 6 * 60_000), []);
+  assert.deepEqual(recentCalls(null, now, 6 * 60_000), []);
 });
 
 test("a new board says which phone call used the code and which calls to watch", () => {
@@ -559,28 +568,33 @@ test("a new board says which phone call used the code and which calls to watch",
   const fresh = call("conv_fresh", "4817", "2026-12-21T20:09:00Z");
   const left = { yours: 1, demo: 19 };
 
-  const news = phoneNews({ calls: [fresh, earlier], now, shown, watched: new Set(), left });
+  const news = boardNews({ calls: [fresh, earlier], now, shown, watched: new Set(), left });
   assert.equal(news.usedBy, "conv_fresh");
   assert.deepEqual(news.watch, [{ id: "conv_fresh", startedAt: Date.parse("2026-12-21T20:09:00Z") }]);
-  assert.equal(news.liveUntil, Date.parse("2026-12-21T20:09:00Z") + PHONE_CALL_MS);
+  assert.equal(news.liveUntil, Date.parse("2026-12-21T20:09:00Z") + MAYBE_ON_MS);
   assert.equal(news.codeOut, false);
 
   // Already watched: nothing new to watch, and nothing counts as on because of it.
-  const again = phoneNews({ calls: [fresh, earlier], now, shown: null, watched: new Set(["conv_fresh"]), left });
+  const again = boardNews({ calls: [fresh, earlier], now, shown: null, watched: new Set(["conv_fresh"]), left });
   assert.deepEqual([again.usedBy, again.watch, again.liveUntil], [null, [], 0]);
 
   // The page was hidden for the whole call: the code's call is found after it ended. It's
   // watched from its own start (so not for long), and doesn't count as still on.
   const ended = call("conv_ended", "4817", "2026-12-21T20:02:00Z");
-  const late = phoneNews({ calls: [ended, earlier], now, shown, watched: new Set(), left });
+  const late = boardNews({ calls: [ended, earlier], now, shown, watched: new Set(), left });
   assert.equal(late.usedBy, "conv_ended");
   assert.deepEqual(late.watch, [{ id: "conv_ended", startedAt: Date.parse("2026-12-21T20:02:00Z") }]);
   assert.equal(late.liveUntil, 0);
 
+  // The code's call already has its score: it's over, so there's nothing to watch.
+  const scored = { ...fresh, review: { score: 10 } };
+  const done = boardNews({ calls: [scored, earlier], now, shown, watched: new Set(), left });
+  assert.deepEqual([done.usedBy, done.watch, done.liveUntil], ["conv_fresh", [], 0]);
+
   // No calls left: the shown code can't start a call, so the page stops watching for it.
-  const out = phoneNews({ calls: [earlier], now, shown, watched: new Set(), left: { yours: 0, demo: 19 } });
+  const out = boardNews({ calls: [earlier], now, shown, watched: new Set(), left: { yours: 0, demo: 19 } });
   assert.deepEqual([out.usedBy, out.codeOut], [null, true]);
-  assert.equal(phoneNews({ calls: [earlier], now, shown: null, watched: new Set(), left: { yours: 0, demo: 19 } }).codeOut, false);
+  assert.equal(boardNews({ calls: [earlier], now, shown: null, watched: new Set(), left: { yours: 0, demo: 19 } }).codeOut, false);
 });
 
 test("after a failed code request, a working code stays, but a code whose call came in is used", () => {
@@ -597,4 +611,95 @@ test("after a failed code request, a working code stays, but a code whose call c
   assert.deepEqual(codeAfterProblem(none, true, "No calls left today."), { ...none, note: "No calls left today." });
   const used = { ...shown, phase: "used", said: "old words" };
   assert.deepEqual(codeAfterProblem(used, true, "Try again."), { ...used, note: "Try again.", said: "" });
+});
+
+const REVIEW = {
+  score: 6,
+  no_score: null,
+  reasons: [
+    { points: 10, text: "Booked the job", quote: null },
+    { points: -2, text: "Pushed back a lot on the price", quote: "that's <b>way</b> too much" },
+    { points: -2, text: "Sounded upset", quote: "come on" },
+    { points: 0, text: "No dispatcher mistakes found", quote: null },
+  ],
+  seconds: 106,
+  cost_cents: 40,
+};
+
+test("a call's score reads like a receipt, with quotes kept as plain words", () => {
+  const review = callReview({ review: REVIEW });
+  assert.equal(review.score, 6);
+  assert.equal(review.level, "fair");
+  assert.deepEqual(review.lines, [
+    { text: "Booked the job", quote: "", points: "10" },
+    { text: "Pushed back a lot on the price", quote: "that's <b>way</b> too much", points: "−2" },
+    { text: "Sounded upset", quote: "come on", points: "−2" },
+    { text: "No dispatcher mistakes found", quote: "", points: "0" },
+  ]);
+  assert.deepEqual(review.facts, [
+    { label: "Length", text: "1:46" },
+    { label: "Cost to run", text: "About $0.40" },
+  ]);
+  assert.equal(review.note, "");
+  assert.equal(callReview({}), null, "not scored yet");
+  assert.equal(callReview({ review: null }), null);
+});
+
+test("a score that stops at 1 says why its points don't add up", () => {
+  const reasons = [{ points: 4, text: "Ended before there was a price" }, { points: -5, text: "Many things" }];
+  const review = callReview({ review: { ...REVIEW, score: 1, reasons } });
+  assert.deepEqual([review.level, review.note], ["low", "A score never goes below 1."]);
+  // Reasons that didn't read back: the score still shows, with nothing to explain.
+  assert.equal(callReview({ review: { ...REVIEW, score: 9, reasons: [] } }).note, "");
+  assert.deepEqual(callReview({ review: { ...REVIEW, reasons: [null, { text: "no points" }, { points: 1 }] } }).lines, []);
+});
+
+test("a very long quote is cut short", () => {
+  const reasons = [{ points: -1, text: "Asked twice", quote: "word ".repeat(800) }];
+  const [line] = callReview({ review: { ...REVIEW, reasons } }).lines;
+  assert.ok(line.quote.length <= 201 && line.quote.endsWith("word…"));
+});
+
+test("a call with no score says why, and what's known about it", () => {
+  const silent = { ...REVIEW, score: null, no_score: "Nobody said anything.", reasons: [], seconds: 0, cost_cents: 0 };
+  assert.deepEqual(callReview({ review: silent }), {
+    score: null,
+    why: "Nobody said anything.",
+    facts: [{ label: "Cost to run", text: "Under 1 cent" }],
+  });
+  assert.deepEqual(callReview({ review: { score: null, cost_cents: null } }), {
+    score: null,
+    why: "This call has no score.",
+    facts: [],
+  });
+});
+
+test("until its score comes, a call says what the page knows", () => {
+  const start = Date.parse("2026-12-21T20:00:00Z");
+  const call = { started_at: "2026-12-21T20:00:00Z" };
+  // A phone call, or one from before a reload: the page never hears when it ends.
+  assert.deepEqual(scoreWait(call, undefined, start + 60_000), { text: SCORE_COMING, until: start + LONGEST_WATCH_MS });
+  // A browser call made on this page: the page knows when it ended.
+  const end = { at: start + 90_000, connected: true };
+  const scoring = scoreWait(call, end, end.at + 5_000);
+  assert.match(scoring.text, /being scored/);
+  assert.equal(scoring.until, end.at + AFTER_CALL_MS);
+  // Late: each wait ends where the next words start.
+  for (const [known, until] of [[undefined, start + LONGEST_WATCH_MS], [end, scoring.until]]) {
+    const late = scoreWait(call, known, until);
+    assert.match(late.text, /longer than usual/);
+    assert.equal(late.until, start + LATE_SCORE_MS);
+  }
+  assert.deepEqual(scoreWait(call, end, start + LATE_SCORE_MS), { text: "This call has no score.", until: null });
+  assert.match(scoreWait(call, { at: start, connected: false }, start).text, /didn't connect/);
+  assert.equal(scoreWait({ started_at: "odd" }, undefined, start).until, null);
+});
+
+test("screen readers hear each new score, and which call it's for", () => {
+  const call = { conversation_id: "conv_1", way: "phone", started_at: "2026-12-21T20:00:00Z", review: REVIEW };
+  assert.equal(scoreAnnouncement(call, "America/Los_Angeles").replace(/\s/g, " "), "Phone call at 12:00 PM: it scored 6 out of 10.");
+  const silent = { ...call, review: { score: null, no_score: "Nobody said anything." } };
+  assert.match(scoreAnnouncement(silent, "UTC"), /: Nobody said anything\.$/);
+  assert.deepEqual([...scoreKeys([call, { conversation_id: "conv_2" }, null])], ["conv_1#score"]);
+  assert.deepEqual([...scoreKeys(undefined)], []);
 });

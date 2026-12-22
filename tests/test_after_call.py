@@ -27,7 +27,6 @@ from towdemo import budget, visitors
 from towdemo.after_call import (
     GIVE_BACK_MINUTES,
     MOST_TRIES,
-    REASONS,
     ReviewSetup,
     review_call,
     sweep,
@@ -35,6 +34,7 @@ from towdemo.after_call import (
 from towdemo.calls import call_start_values, values_fingerprint
 from towdemo.database import D1Database
 from towdemo.google import HttpError, JsonObject
+from towdemo.models import SCORE_REASONS
 
 pytestmark = pytest.mark.anyio
 
@@ -163,7 +163,7 @@ async def test_a_booked_call_is_counted_scored_saved_and_posted(desk: Desk) -> N
     await desk.review()
     review = desk.saved()
     assert (review["outcome"], review["score"], review["seconds"]) == ("booked", 10, 106)
-    assert REASONS.validate_json(review["reasons"])[0].text == "Booked the job"
+    assert SCORE_REASONS.validate_json(review["reasons"])[0].text == "Booked the job"
     # $0.363 at ElevenLabs, $0.032 for 2 started minutes on the phone line, and the judge.
     assert review["cost_cents"] == 40
     assert review["finished_at"] is not None

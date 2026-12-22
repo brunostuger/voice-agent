@@ -21,8 +21,12 @@ in each one. A card holds plain facts, never everything the agent saved:
   A job a person finishes says why, in plain words. A job with no price and no such reason
   (a vehicle BSV Towing doesn't work on, or no price given) says that, and promises no call.
 
+A finished call also gets its review (after_call.py): the score from 1 to 10 with its
+reasons, or why it has none, how long the call was and about what it cost.
+
 Money is in whole cents, like everywhere else. Everything on a card came from a caller or
-from Google, so the page must show it as plain text, never as HTML.
+from Google, and a reason can quote someone's own words, so the page must show it all as
+plain text, never as HTML.
 """
 
 import json
@@ -35,18 +39,22 @@ from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
-from towdemo.database import BoardRow
+from towdemo.database import BoardRow, FinishedReview
 from towdemo.jobs import BOOKED, CALLBACK, COMPANY, is_placeholder
 from towdemo.maps import JobMap, job_map
 from towdemo.models import (
+    SCORE_REASONS,
     CallCard,
+    CallReview,
     Fact,
     GetQuoteRequest,
     JobCard,
     MapPicture,
     PriceBreakdown,
+    ScoreReason,
     TextMessage,
 )
+from towdemo.numbers import hide_numbers
 from towdemo.pricing import METERS_PER_MILE_TIMES_1000, PRICES, TOW_SERVICES, dollars
 from towdemo.quotes import (
     ETA,
@@ -93,14 +101,15 @@ SERVICE_WORDS = {
     "Jump Start": "jump start",
 }
 """How the text message names each service: "your tow is booked"."""
-LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
-"""7 digits or more in a row (spaces, dashes of any length, dots, slashes, underscores and
-brackets between them allowed): a phone or claim number a caller said inside free text.
-Not commas: "gate 1234, 1000 Main St" would lose the gate code the driver needs."""
 NO_NAME = "A stop on the way"
 """A stop with no name still counts, so the card's stops and the map's numbered pins agree."""
 NO_PRICE = "No price was given for this job, and the demo calls nobody back."
 """The dispatcher may have offered a call back (when the map or pricing wasn't answering)."""
+NO_SCORE = {
+    "silent": "Nobody said anything on this call, so there's nothing to score.",
+    "changed": "This call started with settings that aren't the demo's, so it isn't scored.",
+}
+"""Why a finished call has no score, by how it ended (see after_call.py)."""
 
 
 def board(rows: list[BoardRow]) -> list[CallCard]:
@@ -116,11 +125,26 @@ def board(rows: list[BoardRow]) -> list[CallCard]:
                     way="phone" if row.way == "phone" else "browser",
                     code=row.code if row.way == "phone" else None,
                     jobs=[],
+                    review=None if row.review is None else call_review(row.review),
                 )
             )
         if row.job is not None:
             calls[-1].jobs.append(job_card(row))
     return calls
+
+
+def call_review(review: FinishedReview) -> CallReview:
+    """The call's score and reasons, or why it has no score."""
+    no_score = None
+    if review.score is None:
+        no_score = NO_SCORE.get(review.outcome, "This call has no score.")
+    return CallReview(
+        score=review.score,
+        no_score=no_score,
+        reasons=_reasons(review.reasons),
+        seconds=review.seconds,
+        cost_cents=review.cost_cents,
+    )
 
 
 def job_card(row: BoardRow) -> JobCard:
@@ -283,17 +307,6 @@ def _note(value: Any) -> str:
     return hide_numbers(_text(value))
 
 
-def hide_numbers(text: str) -> str:
-    """A phone or claim number inside free text, like "call my wife at 310-555-0222",
-    keeps only its last 4 digits: "call my wife at [number ending in 0222]"."""
-
-    def last4(match: re.Match[str]) -> str:
-        digits = re.sub(r"\D", "", match.group())
-        return f"[number ending in {digits[-4:]}]"
-
-    return LONG_NUMBER.sub(last4, text)
-
-
 def _spot(saved: dict[str, Any]) -> str:
     spot = _text(saved.get("vehicle_spot"))
     if spot == "Other":
@@ -449,6 +462,14 @@ def _breakdown(saved: str | None, price: int | None) -> PriceBreakdown | None:
         logger.warning("A job's price breakdown doesn't add up to its price")
         return None
     return plan
+
+
+def _reasons(saved: str) -> list[ScoreReason]:
+    try:
+        return SCORE_REASONS.validate_json(saved)
+    except ValidationError:
+        logger.warning("A call's score reasons didn't read back")
+        return []
 
 
 def _details(saved: str | None) -> dict[str, Any]:

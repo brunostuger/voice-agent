@@ -240,7 +240,7 @@ test("a code's phone call is watched for about 8 minutes, then nothing", async (
   await runUntil(time, 100_000);
   // The page sees the call that used the code: the code's own watching stops.
   watcher.codeGone();
-  watcher.phoneCallCameIn();
+  watcher.callCameIn();
   await runUntil(time, 60 * 60_000);
   const last = asked.at(-1);
   // The phone call's end is never heard: 5 minutes, a minute's margin and 2 minutes after.
@@ -262,7 +262,7 @@ test("a phone call is watched from its start, and never cuts a later watch short
   watcher.start();
   time.advance(10 * 60_000);
   // Found by a page opened again 5 minutes into the call: 3 more minutes of watching.
-  watcher.phoneCallCameIn(5 * 60_000);
+  watcher.callCameIn(5 * 60_000);
   await runUntil(time, 60 * 60_000);
   const last = asked.at(-1);
   assert.ok(last > 12 * 60_000 && last <= 13 * 60_000, `last at ${last}`);
@@ -272,8 +272,8 @@ test("a phone call is watched from its start, and never cuts a later watch short
   const second = setUp();
   second.watcher.start();
   second.time.advance(60_000);
-  second.watcher.phoneCallCameIn(10 * 60_000);
-  second.watcher.phoneCallCameIn(0);
+  second.watcher.callCameIn(10 * 60_000);
+  second.watcher.callCameIn(0);
   await runUntil(second.time, 60 * 60_000);
   const end = second.asked.at(-1);
   assert.ok(end > 60_000 + 7 * 60_000 && end <= 60_000 + 8 * 60_000, `last at ${end}`);
