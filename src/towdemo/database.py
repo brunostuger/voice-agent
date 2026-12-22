@@ -304,6 +304,11 @@ class Database(Protocol):
         an id, newest first, each joined with its saved jobs in job order."""
         ...
 
+    async def forget_routes(self, days: int) -> int:
+        """Wipes the route line from every price and job saved more than `days` days ago, and
+        keeps the rest of them. Says how many it wiped."""
+        ...
+
 
 class D1Database:
     """Cloudflare D1, reached through the Worker's `DB` binding."""
@@ -714,6 +719,20 @@ class D1Database:
             )
             for row in rows
         ]
+
+    async def forget_routes(self, days: int) -> int:
+        # A job's route comes from a price given in the same call, minutes before at most,
+        # so the job's own date is close enough. CASE keeps a breakdown that isn't JSON
+        # from stopping the whole statement.
+        wiped = 0
+        for table, saved in (("quotes", "quoted_at"), ("jobs", "saved_at")):
+            wiped += await self._run(
+                f"UPDATE {table} SET breakdown = json_remove(breakdown, '$.route')"
+                f" WHERE {saved} < datetime('now', ?) AND CASE WHEN json_valid(breakdown)"
+                " THEN json_type(breakdown, '$.route') END IS NOT NULL",
+                f"-{days} days",
+            )
+        return wiped
 
     async def _rows(self, sql: str, *values: Any) -> list[dict[str, Any]]:
         statement = self._binding.prepare(sql)

@@ -16,8 +16,8 @@
 
   // Brakes on floods, per internet address and per Cloudflare location, counted roughly:
   // at most 10 requests a minute to each of /api/session, /api/token and /api/code, and 120 to
-  // /api/board (the page asks for the board every 2 seconds). The exact daily call
-  // limits are counted in the database (see src/towdemo/visitors.py).
+  // each of /api/board (the page asks for the board every 2 seconds) and /api/map. The exact
+  // daily call limits are counted in the database (see src/towdemo/visitors.py).
   "ratelimits": [
     {
       "name": "SESSION_LIMIT",
@@ -30,6 +30,10 @@
       "simple": { "limit": 120, "period": 60 }
     }
   ],
+
+  // Once a day, at 10:00 UTC (the middle of the night in Los Angeles), Cloudflare runs the
+  // clean-up in src/towdemo/cleanup.py.
+  "triggers": { "crons": ["0 10 * * *"] },
 
   // At most 1 second of computing per request, so a bug or abuse can't run up the bill.
   "limits": { "cpu_ms": 1000 },
