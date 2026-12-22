@@ -15,6 +15,8 @@ from sqlite_d1 import SqliteD1
 from towdemo.database import D1Database, SavedJob
 from towdemo.hold import caller_asked_to_wait
 from towdemo.jobs import (
+    NOT_SAVED_FIELDS,
+    SAVED_AS_SAID,
     SEE_YOU,
     TAKE_CARE,
     TALK_SOON,
@@ -724,13 +726,11 @@ async def test_details_that_dont_change_the_trip_can_be_added_after_the_booking(
 async def test_full_notes_keep_the_newest_words(fake: SqliteD1, database: D1Database) -> None:
     await priced(database)
     await save(database, booking())
-    for number in range(6):
-        await save(
-            database, SaveDetailsRequest(conversation_id=CALL, special_notes=f"{number}" * 290)
-        )
+    for letter in "abcdef":
+        await save(database, SaveDetailsRequest(conversation_id=CALL, special_notes=letter * 290))
     notes = saved_details(fake)["special_notes"]
     assert len(notes) == 1000
-    assert notes.endswith("5" * 290)
+    assert notes.endswith("f" * 290)
 
 
 async def test_another_address_spelling_alone_is_not_another_job(
@@ -1288,3 +1288,35 @@ async def test_the_hold_tells_the_agent_to_wait_quietly() -> None:
     assert answer.ok
     assert "skip_turn" in answer.message_for_agent
     assert "no words" in answer.message_for_agent
+
+
+async def test_a_long_number_in_any_text_is_saved_with_only_its_last_4_digits(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    """A field added later is covered too, unless it's put on the SAVED_AS_SAID list."""
+    said = "my wife, 310-555-0222"
+    texts = {
+        name: said
+        for name, field in SaveDetailsRequest.model_fields.items()
+        if field.default == "" and name not in NOT_SAVED_FIELDS | SAVED_AS_SAID
+    }
+    await save(database, SaveDetailsRequest.model_validate({"conversation_id": CALL, **texts}))
+    details = saved_details(fake)
+    assert "555-0222" not in json.dumps(details)
+    for name in ("special_notes", "problem", "key_location", "contact_name", "insurance_company"):
+        assert details[name] == "my wife, [number ending in 0222]"
+
+
+async def test_an_address_and_a_date_are_saved_whole(fake: SqliteD1, database: D1Database) -> None:
+    whole = {"pickup_address": "10250 90067-1234 St", "scheduled_at": "2026-12-25T09:00:00"}
+    await save(database, SaveDetailsRequest.model_validate({"conversation_id": CALL, **whole}))
+    assert saved_details(fake).items() >= whole.items()
+
+
+async def test_the_same_note_sent_twice_is_still_kept_once(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    await priced(database)
+    await save(database, booking(special_notes="wife: 310-555-0222"))
+    await save(database, booking(caller_intent="other", special_notes="wife: 310-555-0222"))
+    assert saved_details(fake)["special_notes"] == "wife: [number ending in 0222]"

@@ -836,6 +836,16 @@ async def test_the_phone_number_is_never_saved() -> None:
     assert "2135550100" not in saved.details
 
 
+async def test_a_number_in_the_callers_own_words_keeps_only_its_last_4_digits() -> None:
+    desk = Desk()
+    said = "won't start, call me at 213-555-0100"
+    await desk.quote(tow(issue_said=said, vehicle_said=said))
+    saved = await desk.database.last_quote("conv_test", 1)
+    assert saved is not None
+    assert "555-0100" not in saved.details
+    assert saved.details.count("won't start, call me at [number ending in 0100]") == 2
+
+
 async def test_a_placeholder_call_id_gets_no_price_and_saves_nothing() -> None:
     desk = Desk()
     answer = await desk.quote(tow(conversation_id="unknown"))

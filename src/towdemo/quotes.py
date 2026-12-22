@@ -52,6 +52,7 @@ from towdemo.models import (
     PriceLine,
     Stop,
 )
+from towdemo.numbers import hide_numbers
 from towdemo.pricing import (
     PRICES,
     TOW_SERVICES,
@@ -965,8 +966,10 @@ def _placeholder(text: str) -> bool:
 
 def _details(request: GetQuoteRequest) -> str:
     """What get_quote was asked, without the conversation so far (it can be long) and
-    without the caller's phone number, which a price never needs."""
-    return request.model_dump_json(
+    without the caller's phone number, which a price never needs. A long number inside the
+    caller's own words keeps only its last 4 digits."""
+    said = {name: hide_numbers(getattr(request, name)) for name in ("issue_said", "vehicle_said")}
+    return request.model_copy(update=said).model_dump_json(
         exclude={"said_so_far", "what_if", "caller_phone"}, exclude_none=True
     )
 

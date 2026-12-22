@@ -30,8 +30,9 @@ again; later, it only gets the goodbye.
 
 The caller's phone numbers are never saved whole: only their last 4 digits, enough for
 the on-screen text message, and only for a whole number (10 digits or more, area code
-included). The insurance claim number is never saved. Map points outside the area are
-left out (they didn't come from find_place), like get_quote does.
+included). A number inside a note or any other text ("call my wife at 310-555-0222") is cut
+to its last 4 digits too. The insurance claim number is never saved. Map points outside the
+area are left out (they didn't come from find_place), like get_quote does.
 """
 
 import asyncio
@@ -44,6 +45,7 @@ from typing import Any
 
 from towdemo.database import Database, PriceUpdate, SavedJob, SavedQuote
 from towdemo.models import NOT_SAID, SaveDetailsAnswer, SaveDetailsRequest
+from towdemo.numbers import hide_numbers
 from towdemo.pricing import TOW_SERVICES
 from towdemo.quotes import (
     CALIFORNIA_BOXES,
@@ -93,6 +95,9 @@ NOT_SAVED_FIELDS = {"conversation_id", "caller_phone", "job", "caller_intent", "
 """Never saved: the call's id and job are the row's key, the status says what the
 caller wanted, and the caller's own number and an insurance claim number aren't
 needed for a demo."""
+SAVED_AS_SAID = {"pickup_address", "dropoff_address", "scheduled_at"}
+"""The text fields where a long number belongs: an address and a date. In every other one
+it's a phone or claim number, and only its last 4 digits are saved."""
 TRIP_FIELDS = {
     "reason",
     "scheduled_at",
@@ -331,6 +336,9 @@ def saved_fields(request: SaveDetailsRequest) -> dict[str, Any]:
         digits = sent.pop(name, "")
         if len(digits) >= PHONE_DIGITS:
             sent[f"{name}_last4"] = digits[-4:]
+    for name, value in sent.items():
+        if isinstance(value, str) and name not in SAVED_AS_SAID:
+            sent[name] = hide_numbers(value)
     _keep_points_inside(sent, "pickup", LA_COUNTY_BOXES)
     _keep_points_inside(sent, "dropoff", CALIFORNIA_BOXES)
     for stop in sent.get("stops") or []:

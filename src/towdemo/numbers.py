@@ -3,6 +3,10 @@
 ElevenLabs writes down what the agent said out loud, so its prices come back in words.
 This finds the whole numbers in a sentence, in digits or in English words. It also hides
 long ones, like phone numbers, and reads numbers given digit by digit.
+
+Two ways of hiding a long number, for two readers: `hide_long_numbers` takes the whole
+number out before the AI judge reads a call, and `hide_numbers` leaves the last 4 digits in
+what a job saves and shows, because a dispatcher needs those.
 """
 
 import re
@@ -79,6 +83,23 @@ def hide_long_numbers(text: str) -> str:
         return "[long number]" if digits >= LONG else found.group()
 
     return PIECES_IN_A_ROW.sub(hide, text)
+
+
+LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
+"""7 digits or more in a row (spaces, dashes of any length, dots, slashes, underscores and
+brackets between them allowed): a phone or claim number a caller said inside free text.
+Not commas: "gate 1234, 1000 Main St" would lose the gate code the driver needs."""
+
+
+def hide_numbers(text: str) -> str:
+    """A phone or claim number inside free text, like "call my wife at 310-555-0222",
+    keeps only its last 4 digits: "call my wife at [number ending in 0222]"."""
+
+    def last4(match: re.Match[str]) -> str:
+        digits = re.sub(r"\D", "", match.group())
+        return f"[number ending in {digits[-4:]}]"
+
+    return LONG_NUMBER.sub(last4, text)
 
 
 def spelled_out(text: str) -> set[int]:
