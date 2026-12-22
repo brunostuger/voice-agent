@@ -1,13 +1,13 @@
 """30 made-up calls whose right score is already known: the exam for the AI judge.
 
-Each call has its right answers next to it, worked out by hand from the rules in the README
-("After a call"): how it ended, what the judge should say about the caller, every reason
-that takes points off, and the score. They were written down before the judge ever read
-these calls. Everyone and everything in the calls is invented.
+Each call has its right answers next to it, worked out by hand from the points in
+src/towdemo/scoring.py: how it ended, what the judge should say about the caller, every
+reason that takes points off, and the score. They were written down before the judge ever
+read these calls. Everyone and everything in the calls is invented.
 
 They come in two groups, like at school. The 20 practice calls show what the scorer gets
-wrong, so it can be fixed. The 10 final calls are kept aside until the fixes are done, so
-they show how it does on calls nobody tuned it for.
+wrong, so it can be fixed. The 10 final calls were kept aside until the first fix was in, and
+nothing was changed because of them, so they show how it does on calls nobody tuned it for.
 """
 
 import json

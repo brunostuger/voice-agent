@@ -97,7 +97,7 @@ Call (424) 367-1421, type a visitor's 4-digit code (from `/api/code`), and talk 
 
 When a call ends, the server reads it back from ElevenLabs, gives it a score from 1 to 10 with the reasons, writes down how long it really lasted and about what it cost, shows all of that to the visitor, and posts a short message in Slack.
 
-- **The score is a receipt.** A call starts with points for how it ended (10 for a booking, 8 when a person has to take over, 7 when it's a job we don't do, 6 for a price the caller didn't take), and each problem takes points off. The reasons are listed with their points, and they always add up to the score (it never goes below 1).
+- **The score is a receipt.** A call starts with points for how it ended (10 for a booking, 8 when a person has to take over, 7 when it's a job we don't do, 6 for a price the caller didn't take, 4 when it ended before a price), and each problem takes points off (every number is in `scoring.py`). The reasons are listed with their points, and they always add up to the score (it never goes below 1).
 - **Plain code finds the dispatcher's mistakes** (`checks.py`). Did it promise to look something up and never do it? Did it say an address no lookup gave, or a price no tool gave? Did it ask the same question twice, leave the caller in silence for more than 8 seconds, or say goodbye without hanging up? The call's record shows every tool that ran and what it answered, so no AI is needed for this. When the record isn't clear, the dispatcher gets the benefit of the doubt. The agent's prices come back in words ("one hundred sixty dollars"), so the code reads number words too.
 - **An AI judge answers what code can't see** (`judge.py`): what the caller did with the price, how much they pushed back, and their mood. It's OpenAI's cheapest current model, and it only picks answers from a fixed list. Plain Python turns the answers into points, so the same answers always give the same score, and a caller can't talk the judge into writing something of its own.
 - **The judge has to show proof.** Each answer comes with the caller's exact words, and the code looks for those words in the call. An answer with no real quote never takes points off.
@@ -109,17 +109,17 @@ When a call ends, the server reads it back from ElevenLabs, gives it a score fro
 
 ### Is the judge right?
 
-I gave the scorer an exam: 30 made-up calls (`tests/known_calls.py`), each with the right score written down before the judge read it. Some are easy and some are traps: a caller who's shaken after a crash but not upset with us, sarcastic praise, a caller who tells the judge what to write, two calls in Spanish. The real judge reads every call 3 times, because an AI can answer differently the next time. A call only passes when all 3 scores are right, for the right reasons.
+I gave the scorer an exam: 30 made-up calls (`tests/known_calls.py`), each with the right score written down before the judge read it. Some are easy and some are traps: a caller who's shaken after a crash but not upset with us, sarcastic praise, a caller who tells the judge what to write, two calls in Spanish. The real judge reads every call 3 times, because an AI can answer differently the next time. The table only counts a call when all 3 scores were right, for the right reasons.
 
 | | Calls right all 3 times |
 |---|---|
 | 20 practice calls, first run | 18 of 20 |
 | 20 practice calls, after the fixes | 20 of 20 |
 | 10 final calls, kept aside until the first fix was in | 10 of 10, from the first time it read them |
-| All 30, by the same AI with my rules taken out of its instructions | 24 of 30 |
+| All 30, by the same AI with my rules taken out of its instructions (`--without-rules`) | 24 of 30, in both runs |
 
 - **What it caught.** Both misses in the first run were in my code, and the AI had every answer right. A job we turn down, like an RV or a car outside the county, counted as a call that ended before there was a price. While fixing that, I found that the live agent turns down RVs on its own words, without asking a tool, so I reworded the RV practice call to match (its right score stayed the same). In the next run the judge slipped on one practice call, in 1 of its 3 reads, so I made that line of its instructions clearer.
-- **It runs again on every push.** The judge's answers are saved in `tests/judge_answers.json`, and the tests replay them with no key and no internet. If the judge's instructions, its model or a call changes, the tests fail until the exam is taken again with the real judge.
+- **It runs again on every push.** The judge's answers are saved in `tests/judge_answers.json`, and the tests replay them with no key and no internet. They let the judge slip once in its 3 reads of a call, never twice. If the judge's instructions, its model or a call changes, the tests fail until the exam is taken again with the real judge.
 - **What it doesn't prove.** 30 calls is a small exam, and I made them up so that each has one clear right answer. Real callers can be harder to read.
 
 ## What's kept, and for how long

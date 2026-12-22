@@ -5,15 +5,24 @@ If the judge's instructions, its model or a call changes, the saved answers don'
 anymore, and the test asks for a new run with the real judge.
 """
 
+import copy
 import json
 from typing import Any, get_args
 
 import pytest
 
-from judge_exam import QUESTIONS, SAVED, TIMES, Result, report, take
+from judge_exam import (
+    QUESTIONS,
+    SAVED,
+    TIMES,
+    Result,
+    report,
+    take,
+    take_with_a_second_try,
+)
 from known_calls import FINAL_CALLS, KNOWN_CALLS, PRACTICE_CALLS, KnownCall
 from test_judge import openai_answer
-from towdemo.google import JsonObject
+from towdemo.google import HttpError, JsonObject
 from towdemo.judge import Answers
 from towdemo.scoring import HOW_IT_ENDED, MISTAKES
 
@@ -36,6 +45,14 @@ async def replay(call: KnownCall, answers: dict[str, dict[str, str]]) -> Result:
     return await take(call, judge)
 
 
+async def right_answers(call: KnownCall) -> dict[str, dict[str, str]]:
+    """The first of the 3 saved reads that gave this call its right score."""
+    for answers in ANSWERS[call.name]["answers"]:
+        if (await replay(call, answers)).is_right:
+            return copy.deepcopy(answers)
+    raise AssertionError(RUN_IT_AGAIN)
+
+
 @pytest.mark.parametrize("call", KNOWN_CALLS, ids=lambda call: call.name)
 async def test_every_call_gets_its_right_score(call: KnownCall) -> None:
     assert call.name in ANSWERS, RUN_IT_AGAIN
@@ -48,8 +65,7 @@ async def test_every_call_gets_its_right_score(call: KnownCall) -> None:
 
 async def test_the_exam_notices_a_wrong_answer() -> None:
     call = next(call for call in PRACTICE_CALLS if call.mood == "upset")
-    answers = json.loads(json.dumps(ANSWERS[call.name]["answers"][0]))
-    assert (await replay(call, answers)).is_right
+    answers = await right_answers(call)
     answers["mood"]["answer"] = "calm"
     wrong = await replay(call, answers)
     assert not wrong.is_right and wrong.wrong_answers == ["mood: calm, not upset"]
@@ -59,11 +75,28 @@ async def test_the_exam_notices_a_wrong_answer() -> None:
 async def test_the_right_score_for_the_wrong_reason_is_a_miss() -> None:
     # Two points off either way: this caller said no to the price, and wasn't upset.
     call = next(call for call in PRACTICE_CALLS if call.lost == ["Said no to the price"])
-    answers = json.loads(json.dumps(ANSWERS[call.name]["answers"][0]))
+    answers = await right_answers(call)
     answers["price"]["answer"] = "thinking"
     answers["mood"] = {"answer": "upset", "quote": answers["price"]["quote"]}
     wrong = await replay(call, answers)
     assert wrong.score == call.score and not wrong.is_right
+
+
+async def test_a_busy_openai_gets_one_more_try() -> None:
+    call = KNOWN_CALLS[0]
+    answers = await right_answers(call)
+    asked = 0
+
+    async def busy(question: JsonObject) -> JsonObject:
+        nonlocal asked
+        asked += 1
+        if asked % 3:
+            raise HttpError(429, "busy")
+        return openai_answer(answers)
+
+    with pytest.raises(RuntimeError, match=call.name):
+        await take_with_a_second_try(call, busy)  # busy twice in a row
+    assert (await take_with_a_second_try(call, busy)).is_right and asked == 3
 
 
 def test_the_exam_covers_every_ending_every_mistake_and_every_answer() -> None:

@@ -44,16 +44,19 @@ CITY = re.compile(r"([^,]+), CA(?: \d{5}(?:-\d{4})?)?(?:, USA)?$")
 """The city at the end of a Google address, like "..., Santa Monica, CA 90401, USA"."""
 
 WE_DONT = re.compile(
-    r"\bwe (?:do not|don.t|cannot|can.t|only)(?: \w+)?"
-    r" (?:tow|work on|cover|handle|offer|do|help with)\b"
-    r"|\b(?:not|un)(?: ?able) to (?:tow|work on|help with)\b"
-    r"|\bno (?:remolcamos|trabajamos con|cubrimos|ofrecemos|hacemos|podemos)\b"
-    r"|\bs[oó]lo cubrimos\b",
+    r"\bwe(?: \w+)? (?:do not|don.t|cannot|can.t|only)(?: \w+)?"
+    r" (?:tow|haul|work on|cover|handle|do)\b"
+    r"|\b(?:cannot|can.t)(?: \w+)? help(?: you)? with\b"
+    r"|\b(?:not |aren.t |un)able to (?:tow|haul|work on|help)\b|\bnot towing\b"
+    r"|\bno (?:remolcamos|trabajamos con|cubrimos|manejamos|hacemos)\b"
+    r"|\bno (?:\w+ )?podemos (?:remolcar|ayudar)|\bs[oó]lo (?:remolcamos|trabajamos|cubrimos)\b",
     re.IGNORECASE,
 )
 """How the agent turns a job down in its own words: "we don't tow RVs right now"."""
 NOTHING_NEW = re.compile(
-    r"\b(?:any|some)thing else\b|\bhelp\b|\bstill (?:there|with me)\b|\bis that (?:where|right)\b"
+    r"\b(?:anything|something|what) else\b|\bhelp you\b|\bcan i help\b"
+    r"|\banother (?:vehicle|car)\b|^hello\b|\b(?:are you|still) (?:there|with me)\b"
+    r"|\bis that (?:where|right|correct)\b"
     r"|\balgo m[aá]s\b|\botra cosa\b|\bqu[eé] m[aá]s\b|\bayudar|\b(?:es|sigue|est[aá]) ah[ií]\b",
     re.IGNORECASE,
 )
@@ -321,19 +324,20 @@ def city_near(record: CallRecord, lat: Any, lng: Any) -> str:
 def turned_down(record: CallRecord) -> bool:
     """True when the call ended with a job we don't do. The no can come from a tool (a place
     outside our area, a vehicle we don't work on) or from the agent itself ("we don't tow RVs
-    right now"). It doesn't count when the call went on after it, with a new lookup or a new
-    question."""
-    for event in reversed(record.events):
+    right now"). It stops counting when the call goes on after it, with another lookup or a
+    new question."""
+    said_no = False
+    for event in record.events:
         if isinstance(event, ToolUse):
             if event.name in ("find_place", "get_quote"):
-                return _was_a_no(event)
+                said_no = _was_a_no(event)
         elif not event.by_caller:
             sentences = re.split(r"(?<=[.!?])\s", event.text)
-            if any(one.endswith("?") and not NOTHING_NEW.search(one) for one in sentences):
-                return False
             if WE_DONT.search(event.text):
-                return True
-    return False
+                said_no = True
+            elif any(one.endswith("?") and not NOTHING_NEW.search(one) for one in sentences):
+                said_no = False
+    return said_no
 
 
 def _was_a_no(tool: ToolUse) -> bool:

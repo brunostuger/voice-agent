@@ -10,6 +10,9 @@ costs about a cent:
 
     uv run --env-file .env tests/judge_exam.py
 
+With --without-rules it takes the rules out of the judge's instructions first, to see whether
+the exam is hard enough to notice. That run only prints, and saves nothing.
+
 The tests (test_judge_exam.py) replay the saved answers, so they need no key and no internet.
 """
 
@@ -30,13 +33,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from known_calls import FINAL_CALLS, KNOWN_CALLS, PRACTICE_CALLS, KnownCall
 from made_up_calls import AGENT, CALL, elevenlabs_call
 from sqlite_d1 import SqliteD1
-from towdemo import visitors
+from towdemo import judge, visitors
 from towdemo.after_call import ReviewSetup, review_call
 from towdemo.call_record import ToolUse, parse_record
 from towdemo.calls import call_start_values, values_fingerprint
 from towdemo.checks import LETTERS_A_SECOND
 from towdemo.database import D1Database
 from towdemo.google import HttpError, JsonObject
+from towdemo.judge import answer_text
 from towdemo.models import SCORE_REASONS
 
 SAVED = Path(__file__).with_name("judge_answers.json")
@@ -47,6 +51,12 @@ AT_ONCE = 10
 QUESTIONS = ("price", "pushback", "mood")
 SETUP = ReviewSetup("elevenlabs-key", AGENT, "openai-key", "https://hooks.slack.com/services/T/B/x")
 """Pretend keys. The command adds the real OpenAI key itself, and nothing goes to Slack."""
+
+NO_RULES = """\
+You get the transcript of a phone call between a towing company's dispatcher and a caller. Answer \
+three questions about the caller: price (what they did with the price), pushback (how much they \
+pushed back on the price) and mood (how they felt). For each answer, quote one sentence from the \
+caller, copied letter by letter, or "" when no words show it."""
 
 type Judge = Callable[[JsonObject], Awaitable[JsonObject]]
 """Gets the question as the app sends it to OpenAI, and gives OpenAI's answer back."""
@@ -132,8 +142,17 @@ async def take(call: KnownCall, judge: Judge) -> Result:
         score=row["score"],
         lost=[reason.text for reason in reasons if reason.points < 0],
         question=fingerprint(web.asked),
-        answers=json.loads(web.answer["output"][-1]["content"][0]["text"]),
+        answers=json.loads(answer_text(web.answer)),
     )
+
+
+async def take_with_a_second_try(call: KnownCall, judge: Judge) -> Result:
+    """OpenAI is sometimes busy or slow. Then there's no score, and the call gets one more
+    try. A wrong score is never tried again: that's what the exam is for."""
+    try:
+        return await take(call, judge)
+    except RuntimeError:
+        return await take(call, judge)
 
 
 def fingerprint(question: JsonObject) -> str:
@@ -202,7 +221,7 @@ async def ask_openai_about(calls: list[KnownCall]) -> list[list[Result]]:
 
         async def one(call: KnownCall) -> Result:
             async with turns:
-                return await take(call, openai)
+                return await take_with_a_second_try(call, openai)
 
         results = await asyncio.gather(*(one(call) for call in calls for _ in range(TIMES)))
     return [results[start : start + TIMES] for start in range(0, len(results), TIMES)]
@@ -246,6 +265,10 @@ def save(results: list[list[Result]]) -> None:
 
 
 if __name__ == "__main__":
+    without_rules = "--without-rules" in sys.argv
+    if without_rules:
+        judge.INSTRUCTIONS = NO_RULES
     everything = asyncio.run(ask_openai_about(KNOWN_CALLS))
-    save(everything)
+    if not without_rules:
+        save(everything)
     print(report(everything))

@@ -165,7 +165,7 @@ async def ask_judge(http: JudgeHttp, api_key: str, record: CallRecord) -> Judgme
         logger.warning("The judge didn't answer: %s %s", type(error).__name__, status)
         raise JudgeError from error
     try:
-        answers = Answers.model_validate_json(_text(answer))
+        answers = Answers.model_validate_json(answer_text(answer))
         dollars = _cost(answer)
     except Exception as error:
         # Any odd shape counts, so the last try can always go ahead without the judge.
@@ -202,7 +202,7 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.lower()))
 
 
-def _text(answer: JsonObject) -> str:
+def answer_text(answer: JsonObject) -> str:
     """The text in OpenAI's answer, or "" when it stopped early or refused."""
     if answer.get("status") != "completed":
         return ""
