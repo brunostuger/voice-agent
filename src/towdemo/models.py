@@ -622,6 +622,17 @@ class JobCard(BaseModel):
     """The caller asked to change a booked job, so the office would call back about it."""
 
 
+class ScoreReason(BaseModel):
+    """One line of a call's score, like "Booked the job" and 10 points."""
+
+    points: int
+    """What it adds or takes off. 0 for something worth knowing that changes nothing."""
+    text: str
+    """Our own words."""
+    quote: str | None = None
+    """What someone said in the call that shows it. Only for the visitor's own page."""
+
+
 class CallCard(BaseModel):
     """One of the visitor's calls on the live board, with the jobs saved in it."""
 
