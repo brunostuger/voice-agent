@@ -840,7 +840,7 @@ async def test_the_phone_number_is_never_saved() -> None:
 async def test_a_number_in_any_text_is_saved_with_only_its_last_4_digits() -> None:
     desk = Desk()
     said = "call me at 213-555-0100"
-    names = ("issue_said", "vehicle_said", "vehicle_color", "vehicle_year")
+    names = ("issue_said", "vehicle_color")
     texts: dict[str, Any] = dict.fromkeys(names, said)
     await desk.quote(tow(**texts))
     saved = await desk.database.last_quote("conv_test", 1)
@@ -854,10 +854,14 @@ async def test_a_number_in_any_text_is_saved_with_only_its_last_4_digits() -> No
         assert details[name] == asked[name]
 
 
-async def test_a_call_id_full_of_digits_is_saved_whole() -> None:
-    call = "conv_12012345678901234567890123456"
-    asked = tow(conversation_id=call)
-    assert json.loads(_details(asked))["conversation_id"] == call
+async def test_a_call_id_and_a_vehicle_full_of_digits_are_saved_whole() -> None:
+    whole: dict[str, Any] = {
+        "conversation_id": "conv_12012345678901234567890123456",
+        "vehicle_year": "2015-2016",
+        "vehicle_model": "2500/3500",
+        "vehicle_said": "2020 650 Ninja",
+    }
+    assert json.loads(_details(tow(**whole))).items() >= whole.items()
 
 
 async def test_a_placeholder_call_id_gets_no_price_and_saves_nothing() -> None:

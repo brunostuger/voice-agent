@@ -145,9 +145,11 @@ def test_everything_about_an_old_call_goes_and_a_newer_one_stays() -> None:
 
 
 def test_an_old_call_is_only_a_count_and_its_minutes_still_count() -> None:
-    """A call can be 28 days old while its month still runs, so its minutes must stay."""
+    """A call can be 27 days old while its month still runs, so its minutes must stay."""
     sqlite = SqliteD1()
     save_everything(sqlite, "conv_old", KEEP_DAYS + 0.1)
+    # An evening call in Los Angeles: its day there is one behind the database's (UTC) date.
+    sqlite.connection.execute("UPDATE demo_calls SET day = date(day, '-1 day')")
     before = dict(sqlite.connection.execute("SELECT * FROM demo_calls").fetchone())
     database = D1Database(sqlite)
     assert [asyncio.run(database.forget_callers(KEEP_DAYS)) for _ in range(2)] == [1, 0]
@@ -155,7 +157,8 @@ def test_an_old_call_is_only_a_count_and_its_minutes_still_count() -> None:
     kept = {"id", "way", "day", "month", "minutes"}
     assert {name for name, value in after.items() if value} == kept | {"started_at"}
     assert all(after[name] == before[name] for name in kept)
-    assert after["started_at"] == before["started_at"][:10]  # the day, not the time
+    # Only the day is left of the start, and not UTC's: that one would give away the evening.
+    assert after["started_at"] == before["day"] != before["started_at"][:10]
     counts = asyncio.run(database.count_calls(before["day"], before["month"], "x", "x", "x", 5))
     assert (counts.today, counts.month_minutes) == (1, 2)
 
@@ -173,9 +176,20 @@ def test_the_clean_up_knows_every_table() -> None:
     assert {row["name"] for row in rows} == {*WHEN_MADE, "demo_calls"}
 
 
+def test_a_review_that_never_finished_goes_too() -> None:
+    sqlite = SqliteD1()
+    save_everything(sqlite, "conv_old", KEEP_DAYS + 0.1)
+    sqlite.connection.execute("UPDATE call_reviews SET finished_at = NULL, outcome = NULL")
+    assert asyncio.run(D1Database(sqlite).delete_old("call_reviews", KEEP_DAYS)) == 1
+
+
 def test_nothing_gets_30_days_old_even_when_one_night_fails() -> None:
-    # A row just short of KEEP_DAYS one night is a day older the next, and two if that one fails.
-    assert KEEP_DAYS + 2 <= 30
+    # Up to a day until the night's run, and another if it fails.
+    waiting = 2
+    # A review counts from when it started: up to SWEEP_HOURS after the call. A row that only
+    # has its day (Los Angeles time) goes up to a day later than one with the time.
+    late_date = max(SWEEP_HOURS / 24, 1)
+    assert KEEP_DAYS + late_date + waiting <= 30
     # Nothing still in use is deleted: a working ticket, the board, the sweep for reviews.
     assert KEEP_DAYS >= visitors.VISITOR_DAYS
     assert max(BOARD_HOURS, SWEEP_HOURS) / 24 < KEEP_DAYS

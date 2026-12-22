@@ -423,7 +423,7 @@ def test_a_new_visitor_gets_a_ticket_and_the_calls_left(visits: Visits) -> None:
     assert response.headers["cache-control"] == "no-store"
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{visitors.COOKIE}=")
-    for setting in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2419200"):
+    for setting in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2332800"):
         assert setting in cookie
     assert "Domain" not in cookie
     assert visits.siteverify.asked[0]["remoteip"] == "203.0.113.7"

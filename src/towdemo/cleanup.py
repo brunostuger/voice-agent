@@ -4,14 +4,15 @@ Cloudflare runs it once a day (the "crons" setting in wrangler.jsonc, through sr
 
 - After a week, the route lines saved for the maps are wiped. The live board only shows the
   last day's jobs, so nobody needs them anymore.
-- After 28 days, everything else goes: the jobs, prices, places, scores, phone codes and
+- After 27 days, everything else goes: the jobs, prices, places, scores, phone codes and
   visitors. Google allows keeping map points for at most 30 days.
 - The calls themselves turn into plain counts (the day, browser or phone, the minutes) with
   nothing left about who called or when that day, because the month's minutes are counted
   from them.
 
-28 and not 30, because it runs once a day: a row can be almost a day older than 28 days
-when its night comes, and if that night fails, the next one still comes in time.
+27 and not 30, because a row can go up to 3 days later than that: it waits up to a day for
+the night's run, another day if that run fails, and one more when its own date isn't exact
+(some rows only know their day, and a missed call's review can start a day after the call).
 """
 
 import logging
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 ROUTE_DAYS = 7
 """How many days a saved route line is kept."""
-KEEP_DAYS = 28
+KEEP_DAYS = 27
 """How many days everything else is kept."""
 
 

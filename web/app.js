@@ -499,8 +499,7 @@ function ScoreCard({ review, fresh }) {
       ${review.note && html`<p class="score-small">${review.note}</p>`}
       ${facts}
       <p class="score-small">
-        Python code looks for the dispatcher's mistakes, an AI judge reads the caller's side, and
-        the points add up to the score.
+        Python code looks for the dispatcher's mistakes, and an AI judge reads the caller's side.
       </p>
     </section>
   `;
@@ -581,7 +580,7 @@ function App() {
   const seen = useRef(null);
   /** The scores on the newest board (null before the first one). */
   const seenScores = useRef(null);
-  /** ElevenLabs' id for the browser call this page started last. */
+  /** ElevenLabs' id for the browser call this page started, until it's over (then ""). */
   const callId = useRef("");
   const startedAt = useRef(0);
   const reopened = useRef(false);
@@ -666,12 +665,14 @@ function App() {
     }
   }
 
-  /** Writes down how the browser call `id` ended. False when a newer call is on by now (the
-   * library's "it ended" can come late): then nothing about that newer call may change. */
+  /** Writes down how the browser call `id` ended. False when it was already over (the
+   * library's "it ended" can come late): a newer call may be on or starting by now, and
+   * nothing about that one may change. */
   function callOver(id, connected) {
     const at = Date.now();
     setEnds((last) => (last[id] ? last : { ...last, [id]: { at, connected } }));
     if (callId.current !== id) return false;
+    callId.current = "";
     endedAt.current = at;
     conversation.current = null;
     return true;
@@ -1016,6 +1017,7 @@ function App() {
       console.warn("Hanging up failed:", error);
       callOver(callId.current, true);
       setCall({ phase: "idle", note: endedText({ reason: "user" }) });
+      watcher.current.callEnded();
     }
   }
 

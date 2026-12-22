@@ -103,8 +103,18 @@ def hide_numbers(text: str) -> str:
     return LONG_NUMBER.sub(last4, text)
 
 
-SAVED_AS_SAID = {"conversation_id", "pickup_address", "dropoff_address", "scheduled_at"}
-"""The text fields where a long number belongs: the call's id, an address and a date."""
+SAVED_AS_SAID = {
+    "conversation_id",
+    "pickup_address",
+    "dropoff_address",
+    "scheduled_at",
+    "vehicle_year",
+    "vehicle_make",
+    "vehicle_model",
+    "vehicle_said",
+}
+"""The text fields where a long number belongs: the call's id, an address, a date, and a
+vehicle ("2015-2016 Honda Civic" or "2020 650 Ninja" has 7 digits or more too)."""
 
 
 def hide_in_fields(fields: dict[str, Any]) -> dict[str, Any]:

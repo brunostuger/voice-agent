@@ -1307,8 +1307,14 @@ async def test_a_long_number_in_any_text_is_saved_with_only_its_last_4_digits(
         assert details[name] == "my wife, [number ending in 0222]"
 
 
-async def test_an_address_and_a_date_are_saved_whole(fake: SqliteD1, database: D1Database) -> None:
-    whole = {"pickup_address": "10250 90067-1234 St", "scheduled_at": "2026-12-25T09:00:00"}
+async def test_an_address_a_date_and_a_vehicle_are_saved_whole(
+    fake: SqliteD1, database: D1Database
+) -> None:
+    whole = {
+        "pickup_address": "10250 90067-1234 St",
+        "scheduled_at": "2026-12-25T09:00:00",
+        "vehicle_year": "2015-2016",
+    }
     await save(database, SaveDetailsRequest.model_validate({"conversation_id": CALL, **whole}))
     assert saved_details(fake).items() >= whole.items()
 

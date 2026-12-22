@@ -930,7 +930,7 @@ class D1Database:
         return await self._run(
             "UPDATE demo_calls SET visitor_id = '', address_key = '', phone_key = NULL,"
             " conversation_id = NULL, call_sid = NULL, code = NULL, values_key = NULL,"
-            " started_at = date(started_at)"
+            " started_at = day"
             " WHERE started_at < datetime('now', ?) AND visitor_id != ''",
             f"-{days} days",
         )
