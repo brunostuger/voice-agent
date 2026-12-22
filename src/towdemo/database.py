@@ -117,6 +117,19 @@ class CodeOwner:
 
 
 @dataclass(frozen=True)
+class FinishedReview:
+    """What a call's review found."""
+
+    outcome: str
+    score: int | None
+    """1 to 10, or None for a call that gets no score."""
+    reasons: str
+    """The score's reasons, as JSON (a list of `ScoreReason`)."""
+    seconds: int
+    cost_cents: int | None
+
+
+@dataclass(frozen=True)
 class BoardRow:
     """One of a visitor's calls, joined with one of its saved jobs (or none yet)."""
 
@@ -136,6 +149,8 @@ class BoardRow:
     priced_trip: str | None
     breakdown: str | None = None
     """How the price was worked out, as JSON (`PriceBreakdown`), or None."""
+    review: FinishedReview | None = None
+    """The call's review (the same on each of its rows), or None until it's done."""
 
 
 @dataclass(frozen=True)
@@ -152,22 +167,34 @@ class StartedCall:
     """True once its review is done."""
 
 
-@dataclass(frozen=True)
-class FinishedReview:
-    """What a call's review found, ready to save."""
-
-    outcome: str
-    score: int | None
-    """1 to 10, or None for a call that gets no score."""
-    reasons: str
-    """The score's reasons, as JSON (a list of `ScoreReason`)."""
-    seconds: int
-    cost_cents: int | None
-
-
 MOST_SPOTS = 20
 """The most places one find_place answer can remember at once (it gives at most a few).
 D1 takes at most 100 values per statement, and each place needs 4."""
+
+
+type OldTable = Literal[
+    "quotes",
+    "jobs",
+    "found_places",
+    "call_reviews",
+    "phone_codes",
+    "visitors",
+    "google_use",
+    "code_tries",
+]
+"""The tables whose old rows the daily clean-up deletes. demo_calls isn't one of them: see
+`forget_callers`."""
+WHEN_MADE: dict[OldTable, str] = {
+    "quotes": "quoted_at",
+    "jobs": "saved_at",
+    "found_places": "found_at",
+    "call_reviews": "claimed_at",
+    "phone_codes": "made_at",
+    "visitors": "made_at",
+    "google_use": "day",
+    "code_tries": "day",
+}
+"""The column that says when each table's row was made."""
 
 
 type PriceUpdate = Literal["from_quote", "none", "keep"]
@@ -375,6 +402,17 @@ class Database(Protocol):
     async def forget_routes(self, days: int) -> int:
         """Wipes the route line from every price and job saved more than `days` days ago, and
         keeps the rest of them. Says how many it wiped."""
+        ...
+
+    async def forget_callers(self, days: int) -> int:
+        """Wipes who made each call started more than `days` days ago: the visitor, the
+        scrambled address and phone number, the code and the call's ids. What's left is a
+        count (the day, browser or phone, the minutes), because the month's limit is counted
+        from these rows. Says how many calls it wiped."""
+        ...
+
+    async def delete_old(self, table: OldTable, days: int) -> int:
+        """Deletes the table's rows made more than `days` days ago, and says how many."""
         ...
 
 
@@ -763,11 +801,14 @@ class D1Database:
     async def visitor_calls(self, visitor_id: str, hours: int, most: int) -> list[BoardRow]:
         rows = await self._rows(
             "SELECT c.conversation_id, c.started_at, c.way, c.code, j.job, j.status, j.details,"
-            " j.price_cents, j.discount_cents, j.priced_trip, j.breakdown"
+            " j.price_cents, j.discount_cents, j.priced_trip, j.breakdown,"
+            " r.outcome, r.score, r.reasons, r.seconds, r.cost_cents"
             " FROM (SELECT id, conversation_id, started_at, way, code FROM demo_calls"
             "   WHERE visitor_id = ? AND conversation_id IS NOT NULL"
             "   AND started_at > datetime('now', ?) ORDER BY id DESC LIMIT ?) AS c"
             " LEFT JOIN jobs AS j ON j.conversation_id = c.conversation_id"
+            " LEFT JOIN call_reviews AS r ON r.conversation_id = c.conversation_id"
+            "   AND r.finished_at IS NOT NULL"
             " ORDER BY c.id DESC, j.job",
             visitor_id,
             f"-{hours} hours",
@@ -884,6 +925,24 @@ class D1Database:
             )
         return wiped
 
+    async def forget_callers(self, days: int) -> int:
+        # An empty visitor_id marks a call already wiped, so each one is written once.
+        return await self._run(
+            "UPDATE demo_calls SET visitor_id = '', address_key = '', phone_key = NULL,"
+            " conversation_id = NULL, call_sid = NULL, code = NULL, values_key = NULL"
+            " WHERE started_at < datetime('now', ?) AND visitor_id != ''",
+            f"-{days} days",
+        )
+
+    async def delete_old(self, table: OldTable, days: int) -> int:
+        # The names come from WHEN_MADE above, never from outside. A "day" has no time in it,
+        # so it's compared with a day.
+        made = WHEN_MADE[table]
+        cutoff = "date" if made == "day" else "datetime"
+        return await self._run(
+            f"DELETE FROM {table} WHERE {made} < {cutoff}('now', ?)", f"-{days} days"
+        )
+
     async def _rows(self, sql: str, *values: Any) -> list[dict[str, Any]]:
         statement = self._binding.prepare(sql)
         if values:
@@ -910,6 +969,21 @@ def _board_row(row: dict[str, Any]) -> BoardRow:
         None if row["discount_cents"] is None else int(row["discount_cents"]),
         row["priced_trip"],
         row["breakdown"],
+        _review(row),
+    )
+
+
+def _review(row: dict[str, Any]) -> FinishedReview | None:
+    """The call's review, when the query asked for it and it's done. The calls from before
+    reviews were added have one with no outcome, which counts as none."""
+    if row.get("outcome") is None:
+        return None
+    return FinishedReview(
+        row["outcome"],
+        None if row["score"] is None else int(row["score"]),
+        row["reasons"] or "[]",
+        int(row["seconds"] or 0),
+        None if row["cost_cents"] is None else int(row["cost_cents"]),
     )
 
 

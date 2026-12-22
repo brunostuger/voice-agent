@@ -35,8 +35,8 @@ LIMITS = CallLimits(
     per_visitor=2, per_address=4, per_day=20, minutes_per_month=300, minutes_per_call=5
 )
 
-VISITOR_DAYS = 30
-"""How long a visitor's ticket lasts. Demo data is kept 30 days too."""
+VISITOR_DAYS = 28
+"""How long a visitor's ticket lasts: as long as the daily clean-up keeps the visitor."""
 
 CODE_MINUTES = 10
 """How long a phone code works."""
