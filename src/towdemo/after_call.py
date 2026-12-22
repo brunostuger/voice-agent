@@ -30,6 +30,7 @@ from towdemo.call_record import (
     RecordHttp,
     city_near,
     read_call,
+    turned_down,
     was_changed,
 )
 from towdemo.checks import find_mistakes
@@ -239,13 +240,16 @@ async def call_facts(database: Database, record: CallRecord) -> CallFacts:
                 priced_trip=quote.details,
             )
         )
+    # The agent saves nothing for a job it turns down, so only the call itself shows it.
+    no_price: Outcome = "turned_away" if turned_down(record) else "no_price"
     if not rows:
-        return CallFacts("no_price")
+        return CallFacts(no_price)
     cards = [(row, job_card(row)) for row in rows]
     row, card = min(cards, key=lambda one: BEST_FIRST.index(outcome_of(one[1])))
+    outcome = outcome_of(card)
     trip = _json(row.priced_trip) or _json(row.details)
     return CallFacts(
-        outcome=outcome_of(card),
+        outcome=no_price if outcome == "no_price" else outcome,
         discount=await database.discount_given(record.conversation_id),
         service=card.service if card.service in SERVICE_WORDS else "",
         pickup_city=city_near(record, trip.get("pickup_lat"), trip.get("pickup_lng")),

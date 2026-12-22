@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 from towdemo.calls import CONVERSATION_ID, START_PROCEDURES, values_fingerprint
 from towdemo.google import HttpError, JsonObject
 from towdemo.jobs import NEARBY_DEGREES
-from towdemo.models import FindPlaceAnswer, FoundPlace
+from towdemo.models import FindPlaceAnswer, FoundPlace, GetQuoteAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,15 @@ into their own browser call, and a giant line would make the checks slow."""
 
 CITY = re.compile(r"([^,]+), CA(?: \d{5}(?:-\d{4})?)?(?:, USA)?$")
 """The city at the end of a Google address, like "..., Santa Monica, CA 90401, USA"."""
+
+WE_DONT = re.compile(
+    r"\bwe (?:do not|don.t|cannot|can.t|only)(?: \w+)? (?:tow|work on|cover|handle|offer|do)\b"
+    r"|\bno (?:remolcamos|trabajamos con|cubrimos|ofrecemos)\b|\bs[oó]lo cubrimos\b",
+    re.IGNORECASE,
+)
+"""How the agent turns a job down in its own words: "we don't tow RVs right now"."""
+ANYTHING_ELSE = re.compile(r"\b(?:any|some)thing else\b|\bhelp\b|\balgo m[aá]s\b", re.IGNORECASE)
+"""What it asks after turning one down. Any other question means the call went on."""
 
 
 class CallRecordError(Exception):
@@ -299,6 +308,34 @@ def city_near(record: CallRecord, lat: Any, lng: Any) -> str:
         if city:
             return city.group(1).strip()
     return ""
+
+
+def turned_down(record: CallRecord) -> bool:
+    """True when the call ended with a job we don't do. Either the last answer from find_place
+    or get_quote was a no (a place outside our area, a vehicle we don't work on), or the agent
+    said so itself after that ("we don't tow RVs right now") and asked nothing new since."""
+    went_on = False
+    for event in reversed(record.events):
+        if isinstance(event, ToolUse):
+            if event.name in ("find_place", "get_quote"):
+                return _was_a_no(event)
+        elif not event.by_caller:
+            sentences = re.split(r"(?<=[.!?])\s", event.text)
+            questions = [sentence for sentence in sentences if sentence.endswith("?")]
+            went_on = went_on or not all(ANYTHING_ELSE.search(one) for one in questions)
+            if WE_DONT.search(event.text) and not went_on:
+                return True
+    return False
+
+
+def _was_a_no(tool: ToolUse) -> bool:
+    try:
+        if tool.name == "get_quote":
+            return bool(GetQuoteAnswer.model_validate_json(tool.answer).decline)
+        place = FindPlaceAnswer.model_validate_json(tool.answer)
+    except ValidationError:
+        return False
+    return bool(place.out_of_area) or place.covered is False
 
 
 def _found_places(record: CallRecord) -> Iterator[FoundPlace]:

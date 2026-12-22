@@ -6,8 +6,20 @@ from decimal import Decimal
 
 import pytest
 
-from made_up_calls import AGENT, BOOKED_CALL, CALL, agent, caller, elevenlabs_call, found, tool
+from made_up_calls import (
+    AGENT,
+    BOOKED_CALL,
+    CALL,
+    PRICE,
+    Turns,
+    agent,
+    caller,
+    elevenlabs_call,
+    found,
+    tool,
+)
 from test_calls import FakeElevenLabs
+from test_places import ask
 from towdemo import call_record
 from towdemo.call_record import (
     LONGEST_LINE,
@@ -17,10 +29,13 @@ from towdemo.call_record import (
     city_near,
     parse_record,
     read_call,
+    turned_down,
     was_changed,
 )
 from towdemo.calls import call_start_values, values_fingerprint
 from towdemo.google import HttpError
+from towdemo.models import GetQuoteRequest
+from towdemo.quotes import refuse
 
 pytestmark = pytest.mark.anyio
 KEY = "sk_test_key_never_logged"
@@ -169,3 +184,62 @@ def test_the_city_comes_from_googles_address_for_that_point() -> None:
     assert city_near(record, 34.0101, -118.4901) == "Santa Monica"
     for lat, lng in ((34.5, -118.49), (35.0, -118.49), (34.02, -118.49), (None, None), ("a", 1)):
         assert city_near(record, lat, lng) == ""
+
+
+# Jobs we don't do
+
+
+def no_from_the_tool(what: str) -> Turns:
+    """The app's own no: get_quote's for an RV, or find_place's for a place outside our area."""
+    if what == "an RV":
+        rv = refuse(
+            GetQuoteRequest.model_validate({"reason": "Tow", "vehicle_type": "rv"} | NOWHERE)
+        )
+        assert rv is not None
+        return tool("get_quote", rv.model_dump_json(exclude_none=True))
+    place, _ = ask("pickup", what)
+    return tool("find_place", place.model_dump_json(exclude_none=True))
+
+
+NOWHERE = {"pickup_address": "", "pickup_lat": None, "pickup_lng": None}
+GOODBYE = [caller("Oh, okay."), agent("No problem at all. Have a good one.")]
+
+
+# A park and a whole city outside the county, and a tower outside California.
+@pytest.mark.parametrize("what", ["an RV", "Wonder Harbor", "Anaheim", "Cloud Tower"])
+def test_a_no_from_a_tool_turns_the_job_down(what: str) -> None:
+    no = no_from_the_tool(what)
+    check = [agent("Is that where the car is?"), caller("Yes.")]
+    assert turned_down(parse_record(elevenlabs_call(no, *check, *GOODBYE)))
+    # The caller gave another place or another car, and the call went on.
+    for went_on in (tool("find_place", found()), tool("get_quote", PRICE), tool("find_place", "")):
+        assert not turned_down(parse_record(elevenlabs_call(no, went_on, *GOODBYE)))
+
+
+@pytest.mark.parametrize(
+    "no",
+    [
+        "We don't tow RVs right now.",
+        "No, we don\u2019t tow those right now. Anything else I can help you with?",
+        "I'm sorry, we only work on cars. Is there something else you need?",
+        "We don't currently handle semis.",
+        "Sorry, we only cover Los Angeles County.",
+        "Ahora no remolcamos casas rodantes. ¿Algo más?",
+    ],
+)
+def test_the_agents_own_no_turns_the_job_down(no: str) -> None:
+    assert turned_down(parse_record(elevenlabs_call(agent(no), *GOODBYE)))
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        [agent("We don't tow semis. What kind of vehicle is it?"), caller("A Honda.")],
+        [agent("We don't tow RVs right now."), caller("It's a Honda."), agent("Where is it?")],
+        [agent("We don't tow RVs right now."), tool("find_place", found())],
+        [agent("We cover all of LA County."), caller("We don't tow it ourselves.")],
+        [],
+    ],
+)
+def test_a_call_that_went_on_wasnt_turned_down(said: list[Turns]) -> None:
+    assert not turned_down(parse_record(elevenlabs_call(*said, *GOODBYE)))

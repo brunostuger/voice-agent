@@ -315,6 +315,25 @@ async def test_a_vehicle_we_dont_tow_is_turned_away(desk: Desk) -> None:
     assert (desk.saved()["outcome"], desk.saved()["score"]) == ("turned_away", 7)
 
 
+@pytest.mark.parametrize("saves_it", [False, True])
+async def test_a_job_the_agent_says_no_to_is_turned_away(desk: Desk, saves_it: bool) -> None:
+    await desk.start()
+    desk.over(caller("Can you tow my RV?"), agent("We don't tow RVs right now."))
+    if saves_it:
+        desk.job("callback", None, reason="Tow")
+    await desk.review()
+    assert (desk.saved()["outcome"], desk.saved()["score"]) == ("turned_away", 7)
+    assert "Turned down a job we can't do" in desk.saved()["reasons"]
+
+
+async def test_a_price_counts_more_than_a_no_after_it(desk: Desk) -> None:
+    await desk.start()
+    await desk.database.save_quote(CALL, 1, json.dumps(TRIP), 160_00, 0)
+    desk.over(caller("What if it was my RV?"), agent("We don't tow RVs right now."))
+    await desk.review()
+    assert desk.saved()["outcome"] == "quoted"
+
+
 async def test_a_price_with_no_saved_job_still_counts(desk: Desk) -> None:
     await desk.start()
     await desk.database.save_quote(CALL, 1, json.dumps(TRIP), 160_00, 0)

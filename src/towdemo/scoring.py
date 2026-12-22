@@ -20,7 +20,7 @@ type Outcome = Literal["booked", "handed_off", "turned_away", "quoted", "no_pric
 HOW_IT_ENDED: dict[Outcome, tuple[int, str]] = {
     "booked": (10, "Booked the job"),
     "handed_off": (8, "Passed to a person, as it should be"),
-    "turned_away": (7, "Turned down a vehicle we don't work on"),
+    "turned_away": (7, "Turned down a job we can't do"),
     "quoted": (6, "Gave a price, but the caller didn't book"),
     "no_price": (4, "Ended before there was a price"),
 }

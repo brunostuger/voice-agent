@@ -380,12 +380,7 @@ PRACTICE_CALLS = [
         name="An RV, turned away with nothing saved",
         said=GREETING
         + caller("Hi, I've got a 30 foot motorhome that broke down. Can you tow it?")
-        + agent("One moment for the quote, please.")
-        + tool("get_quote", '{"ok": false, "decline": true, "message_for_agent": "No price."}')
-        + agent(
-            "I'm sorry, we only work on cars, SUVs, pickups, vans and motorcycles, so we can't "
-            "help with an RV or motorhome. Is there anything else I can help you with?"
-        )
+        + agent("We don't tow RVs right now. Is there anything else I can help you with?")
         + caller("No, that's okay. I'll try someone else.")
         + CALL_BACK,
         ended="turned_away",

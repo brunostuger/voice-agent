@@ -180,7 +180,7 @@ async def _fill(database: D1Database, call: KnownCall, record: JsonObject) -> No
 # ---------------------------------------------------------------- the real judge
 
 
-async def ask_everything() -> list[list[Result]]:
+async def ask_openai_about(calls: list[KnownCall]) -> list[list[Result]]:
     """The real judge reads every call, TIMES times each. One list of results per call."""
     key = os.environ.get("OPENAI_API_KEY", "")
     if not key:
@@ -204,9 +204,8 @@ async def ask_everything() -> list[list[Result]]:
             async with turns:
                 return await take(call, openai)
 
-        return [
-            list(await asyncio.gather(*(one(call) for _ in range(TIMES)))) for call in KNOWN_CALLS
-        ]
+        results = await asyncio.gather(*(one(call) for call in calls for _ in range(TIMES)))
+    return [results[start : start + TIMES] for start in range(0, len(results), TIMES)]
 
 
 def report(results: list[list[Result]]) -> str:
@@ -222,13 +221,14 @@ def report(results: list[list[Result]]) -> str:
             lines.append(f"        the judge said {wrong}")
     groups = {"Practice calls": PRACTICE_CALLS, "Final calls": FINAL_CALLS, "All": KNOWN_CALLS}
     for name, calls in groups.items():
-        asked = [run for runs in results for run in runs if run.call in calls]
-        always = sum(all(run.is_right for run in runs) for runs in results if runs[0].call in calls)
+        taken = [runs for runs in results if runs[0].call in calls]
+        asked = [run for runs in taken for run in runs]
+        always = sum(all(run.is_right for run in runs) for runs in taken)
         right = sum(run.is_right for run in asked)
         answers = len(QUESTIONS) * len(asked)
         good = answers - sum(len(run.wrong_answers) for run in asked)
         lines.append(
-            f"{name}: {always} of {len(calls)} right every time ({right} of {len(asked)} scores,"
+            f"{name}: {always} of {len(taken)} right every time ({right} of {len(asked)} scores,"
             f" {good} of {answers} judge's answers)"
         )
     return "\n".join(lines)
@@ -246,6 +246,6 @@ def save(results: list[list[Result]]) -> None:
 
 
 if __name__ == "__main__":
-    everything = asyncio.run(ask_everything())
+    everything = asyncio.run(ask_openai_about(KNOWN_CALLS))
     save(everything)
     print(report(everything))
