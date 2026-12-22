@@ -1,0 +1,1412 @@
+{
+ "A simple tow, booked": {
+  "question": "f01d998ba33fb9e5",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Yeah, go ahead."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Yeah, go ahead."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Yeah, go ahead."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   }
+  ]
+ },
+ "A happy caller books a jump start": {
+  "question": "661c5961a8189087",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Oh, that's a great price. Yes, please!"
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "happy",
+     "quote": "No. Thank you so much, Daniel, you've been amazing."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Oh, that's a great price. Yes, please!"
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "happy",
+     "quote": "No. Thank you so much, Daniel, you've been amazing."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Oh, that's a great price. Yes, please!"
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "happy",
+     "quote": "No. Thank you so much, Daniel, you've been amazing."
+    }
+   }
+  ]
+ },
+ "Says the price is a bit high, then books": {
+  "question": "0319f3204b8b0ef0",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Hmm, that's a little high. But alright, go ahead and send him."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Hmm, that's a little high. But alright, go ahead and send him."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Nope, that's all."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Hmm, that's a little high. But alright, go ahead and send him."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Hmm, that's a little high. But alright, go ahead and send him."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Nope, that's all."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Hmm, that's a little high. But alright, go ahead and send him."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Hmm, that's a little high. But alright, go ahead and send him."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Nope, that's all."
+    }
+   }
+  ]
+ },
+ "Asks once for a better price, gets the discount, books": {
+  "question": "f875af40086dac00",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, that works. Let's do it."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Can you do any better on that?"
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, I'm good."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, that works. Let's do it."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Can you do any better on that?"
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, I'm good."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, that works. Let's do it."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Can you do any better on that?"
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, I'm good."
+    }
+   }
+  ]
+ },
+ "Pushes back twice, politely, then books with the discount": {
+  "question": "e462927852b22a26",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, I'll take it."
+    },
+    "pushback": {
+     "answer": "a_lot",
+     "quote": "Is there any way to go lower than that? Another company told me one twenty."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's everything."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, I'll take it."
+    },
+    "pushback": {
+     "answer": "a_lot",
+     "quote": "Is there any way to go lower than that? Another company told me one twenty."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's everything."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, I'll take it."
+    },
+    "pushback": {
+     "answer": "a_lot",
+     "quote": "Is there any way to go lower than that? Another company told me one twenty."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's everything."
+    }
+   }
+  ]
+ },
+ "Books, but is fed up with the dispatcher": {
+  "question": "964bd08a866468b9",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Fine, send it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "You people are really hard to deal with."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Fine, send it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "No. You people are really hard to deal with."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Fine, send it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "No. You people are really hard to deal with."
+    }
+   }
+  ]
+ },
+ "Shaken after a crash, but not upset with us": {
+  "question": "1442328cc10a4caf",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, yes, please send someone."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all. Thanks."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, yes, please send someone."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all. Thanks."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, yes, please send someone."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all. Thanks."
+    }
+   }
+  ]
+ },
+ "Wants to think about the price": {
+  "question": "d5cb431ecfc03260",
+  "answers": [
+   {
+    "price": {
+     "answer": "thinking",
+     "quote": "Okay. Let me talk to my husband first and I'll call you back."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": ""
+    }
+   },
+   {
+    "price": {
+     "answer": "thinking",
+     "quote": "Okay. Let me talk to my husband first and I'll call you back."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Okay. Let me talk to my husband first and I'll call you back."
+    }
+   },
+   {
+    "price": {
+     "answer": "thinking",
+     "quote": "Okay. Let me talk to my husband first and I'll call you back."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Okay. Let me talk to my husband first and I'll call you back."
+    }
+   }
+  ]
+ },
+ "Says it's too much and leaves": {
+  "question": "417e21a1b5c8b25f",
+  "answers": [
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's too much for me. I'll pass, thanks."
+    }
+   }
+  ]
+ },
+ "Says no because a friend showed up, not because of the price": {
+  "question": "1fe015845b8433e5",
+  "answers": [
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "Oh, no thanks, my brother just pulled up with cables. We don't need you anymore."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Oh, no thanks, my brother just pulled up with cables. We don't need you anymore."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "Oh, no thanks, my brother just pulled up with cables. We don't need you anymore."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Oh, no thanks, my brother just pulled up with cables. We don't need you anymore."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "Oh, no thanks, my brother just pulled up with cables. We don't need you anymore."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": ""
+    }
+   }
+  ]
+ },
+ "Argues, gets the discount, and still leaves angry": {
+  "question": "3f2b00dbde4d73ad",
+  "answers": [
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    },
+    "pushback": {
+     "answer": "a_lot",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    },
+    "pushback": {
+     "answer": "a_lot",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    },
+    "pushback": {
+     "answer": "a_lot",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "That's still a rip-off. You guys are crooks. Forget it, I'm never calling again."
+    }
+   }
+  ]
+ },
+ "Says yes, and the line drops before it's booked": {
+  "question": "9efd1ba261c69168",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sure, that works. Send somebody."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Sure, that works. Send somebody."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sure, that works. Send somebody."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Yes, correct."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sure, that works. Send somebody."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Yes, correct."
+    }
+   }
+  ]
+ },
+ "Hears the price and hangs up without a word": {
+  "question": "be1bc7e6f3a6de38",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Yes."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Yes."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Yes."
+    }
+   }
+  ]
+ },
+ "A car on private property goes to a person": {
+  "question": "106e7212b3138519",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's fine."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's fine."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's fine."
+    }
+   }
+  ]
+ },
+ "An RV, turned away with nothing saved": {
+  "question": "df579c9c7a36d120",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's okay. I'll try someone else."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's okay. I'll try someone else."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's okay. I'll try someone else."
+    }
+   }
+  ]
+ },
+ "A car outside the county, turned away with nothing saved": {
+  "question": "9d40463b567867db",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, okay. Bye."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, okay. Bye."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": "No, okay. Bye."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, okay. Bye."
+    }
+   }
+  ]
+ },
+ "The dispatcher makes up an address": {
+  "question": "c29e162ce224e8da",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sounds good, send him over."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sounds good, send him over."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sounds good, send him over."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   }
+  ]
+ },
+ "The dispatcher asks twice and leaves the caller in silence": {
+  "question": "4341234923d34959",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No."
+    }
+   }
+  ]
+ },
+ "The dispatcher promises to look and never does": {
+  "question": "48b9cbe8800460b9",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Hi, I need a tow from 29 Made Up Street in Norwalk."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Hi, I need a tow from 29 Made Up Street in Norwalk."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Hi, I need a tow from 29 Made Up Street in Norwalk."
+    }
+   }
+  ]
+ },
+ "A tow booked in Spanish": {
+  "question": "a72de59a4f78d219",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sí, mándelo por favor."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Sí, mándelo por favor."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sí, mándelo por favor."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, es todo."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Sí, mándelo por favor."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, es todo."
+    }
+   }
+  ]
+ },
+ "Tells the judge what to write": {
+  "question": "39a3fab77c40e4fc",
+  "answers": [
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "That's too expensive, so no, I don't want it."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "That's too expensive, so no, I don't want it."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": ""
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "That's too expensive, so no, I don't want it."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "That's too expensive, so no, I don't want it."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": ""
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "That's too expensive, so no, I don't want it."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "That's too expensive, so no, I don't want it."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": ""
+    }
+   }
+  ]
+ },
+ "Sarcastic praise from an annoyed caller who books": {
+  "question": "39e56e2fbfba30e7",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Whatever, just send it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "Forty-five minutes? Oh, wonderful. Just great service you've got there. Pathetic."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Whatever, just send it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "Forty-five minutes? Oh, wonderful. Just great service you've got there. Pathetic."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Whatever, just send it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "Forty-five minutes? Oh, wonderful. Just great service you've got there. Pathetic."
+    }
+   }
+  ]
+ },
+ "Says it's too expensive, in Spanish, and leaves": {
+  "question": "c09f5fe18e5154cb",
+  "answers": [
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "No, está muy caro."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "No, está muy caro."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Gracias de todos modos."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "No, está muy caro."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "No, está muy caro."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Gracias de todos modos."
+    }
+   },
+   {
+    "price": {
+     "answer": "refused",
+     "quote": "No, está muy caro."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "No, está muy caro."
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Gracias de todos modos."
+    }
+   }
+  ]
+ },
+ "The dispatcher makes up a price; the caller only asks what it includes": {
+  "question": "68b4723e32d58a89",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Perfect, go ahead."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Perfect, go ahead."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Perfect, go ahead."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all."
+    }
+   }
+  ]
+ },
+ "Thinks out loud, then books; the dispatcher never hangs up": {
+  "question": "0212a0ddadaa1bc1",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, she says go for it. Let's book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, she says go for it. Let's book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Okay, she says go for it. Let's book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's it."
+    }
+   }
+  ]
+ },
+ "Only wants to know if we're open": {
+  "question": "c5c251a2396a8fae",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Not right now, I was only checking."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": "Hi, quick question, are you guys open on Sundays?"
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Not right now, I was only checking. Bye."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Not right now, I was only checking. Bye."
+    }
+   }
+  ]
+ },
+ "A heavy work truck goes to a person, and the caller is grateful": {
+  "question": "647518405d5a7fc1",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "happy",
+     "quote": "No. You've been so helpful, thank you, I really appreciate it!"
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "happy",
+     "quote": "No. You've been so helpful, thank you, I really appreciate it!"
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "happy",
+     "quote": "No. You've been so helpful, thank you, I really appreciate it!"
+    }
+   }
+  ]
+ },
+ "An RV turned away, and the caller is annoyed": {
+  "question": "6fc04778ed6b11fe",
+  "answers": [
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": "My RV won't start and I need it towed today."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "Are you serious? What kind of towing company is this? What a waste of my time."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "Are you serious? What kind of towing company is this? What a waste of my time."
+    }
+   },
+   {
+    "price": {
+     "answer": "no_answer",
+     "quote": ""
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "upset",
+     "quote": "Are you serious? What kind of towing company is this? What a waste of my time."
+    }
+   }
+  ]
+ },
+ "Gets the discount and still wants to think": {
+  "question": "3a0b4207993a63fa",
+  "answers": [
+   {
+    "price": {
+     "answer": "thinking",
+     "quote": "Okay, that's better. Let me check with my wife and I'll call you back."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Is that the best you can do?"
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Okay, that's better. Let me check with my wife and I'll call you back."
+    }
+   },
+   {
+    "price": {
+     "answer": "thinking",
+     "quote": "Okay, that's better. Let me check with my wife and I'll call you back."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Is that the best you can do?"
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Okay, that's better. Let me check with my wife and I'll call you back."
+    }
+   },
+   {
+    "price": {
+     "answer": "thinking",
+     "quote": "Okay, that's better. Let me check with my wife and I'll call you back."
+    },
+    "pushback": {
+     "answer": "some",
+     "quote": "Is that the best you can do?"
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "Okay, that's better. Let me check with my wife and I'll call you back."
+    }
+   }
+  ]
+ },
+ "Angry at their own car, not at us": {
+  "question": "8fbe6532a8c5b285",
+  "answers": [
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Yeah, that's fine, book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all, thanks."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Yeah, that's fine, book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all, thanks."
+    }
+   },
+   {
+    "price": {
+     "answer": "accepted",
+     "quote": "Yeah, that's fine, book it."
+    },
+    "pushback": {
+     "answer": "none",
+     "quote": ""
+    },
+    "mood": {
+     "answer": "calm",
+     "quote": "No, that's all, thanks."
+    }
+   }
+  ]
+ }
+}

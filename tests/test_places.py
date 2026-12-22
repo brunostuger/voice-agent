@@ -34,8 +34,10 @@ def ask(role: str, query: str, **fields: object) -> tuple[FindPlaceAnswer, list[
 
 def test_no_answer_from_google_is_kept_in_the_repo() -> None:
     # Google allows keeping map points for 30 days at most, and a file in git stays forever.
-    # A saved answer would be a JSON file; the made-up ones are in made_up_google.py.
-    assert not list(Path(__file__).parent.rglob("*.json"))
+    # A saved answer would be a JSON file; the made-up ones are in made_up_google.py. The one
+    # JSON file here is what the AI judge said about made-up calls.
+    saved = {file.name for file in Path(__file__).parent.rglob("*.json")}
+    assert saved == {"judge_answers.json"}
 
 
 # ---------------------------------------------------------------- places that are found

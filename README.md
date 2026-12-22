@@ -97,7 +97,7 @@ Call (424) 367-1421, type a visitor's 4-digit code (from `/api/code`), and talk 
 
 When a call ends, the server reads it back from ElevenLabs, gives it a score from 1 to 10 with the reasons, writes down how long it really lasted and about what it cost, shows all of that to the visitor, and posts a short message in Slack.
 
-- **The score is a receipt.** A call starts with points for how it ended (10 for a booking, 8 when a person has to take over, 6 for a price the caller didn't take), and each problem takes points off. The reasons are listed with their points, and they always add up to the score (it never goes below 1).
+- **The score is a receipt.** A call starts with points for how it ended (10 for a booking, 8 when a person has to take over, 7 when it's a job we don't do, 6 for a price the caller didn't take), and each problem takes points off. The reasons are listed with their points, and they always add up to the score (it never goes below 1).
 - **Plain code finds the dispatcher's mistakes** (`checks.py`). Did it promise to look something up and never do it? Did it say an address no lookup gave, or a price no tool gave? Did it ask the same question twice, leave the caller in silence for more than 8 seconds, or say goodbye without hanging up? The call's record shows every tool that ran and what it answered, so no AI is needed for this. When the record isn't clear, the dispatcher gets the benefit of the doubt. The agent's prices come back in words ("one hundred sixty dollars"), so the code reads number words too.
 - **An AI judge answers what code can't see** (`judge.py`): what the caller did with the price, how much they pushed back, and their mood. It's OpenAI's cheapest current model, and it only picks answers from a fixed list. Plain Python turns the answers into points, so the same answers always give the same score, and a caller can't talk the judge into writing something of its own.
 - **The judge has to show proof.** Each answer comes with the caller's exact words, and the code looks for those words in the call. An answer with no real quote never takes points off.
@@ -106,6 +106,21 @@ When a call ends, the server reads it back from ElevenLabs, gives it a score fro
 - **A call that never connected is given back.** Calls are counted before anyone knows whether they connect. If ElevenLabs says one never did, the server deletes it after 20 minutes, when its pass can't start a call anymore, so it stops counting against the visitor.
 - **A changed call gets no score.** A browser call's opening values pass through the visitor's browser, so a visitor could change them. The server keeps a fingerprint (SHA-256) of the values it gave and compares it with what ElevenLabs recorded.
 - **Little leaves the server.** Numbers with 5 digits or more, like phone numbers, are hidden before OpenAI reads the call when they're said in one go, whether they come as digits or as English or Spanish words, and OpenAI is asked not to store the call. The Slack message has no names, no phone numbers and nothing anyone said: only how the call ended, the cities, the price, the score with its reasons, the length and the cost.
+
+### Is the judge right?
+
+I gave the scorer an exam: 30 made-up calls (`tests/known_calls.py`), each with the right score written down before the judge read it. Some are easy and some are traps: a caller who's shaken after a crash but not upset with us, sarcastic praise, a caller who tells the judge what to write, two calls in Spanish. The real judge reads every call 3 times, because an AI can answer differently the next time. A call only passes when all 3 scores are right, for the right reasons.
+
+| | Calls right all 3 times |
+|---|---|
+| 20 practice calls, first run | 18 of 20 |
+| 20 practice calls, after the fixes | 20 of 20 |
+| 10 final calls, kept aside until the first fix was in | 10 of 10, from the first time it read them |
+| All 30, by the same AI with my rules taken out of its instructions | 24 of 30 |
+
+- **What it caught.** Both misses in the first run were in my code, and the AI had every answer right. A job we turn down, like an RV or a car outside the county, counted as a call that ended before there was a price. In the next run the judge slipped on one practice call, in 1 of its 3 reads, so I made that line of its instructions clearer.
+- **It runs again on every push.** The judge's answers are saved in `tests/judge_answers.json`, and the tests replay them with no key and no internet. If the judge's instructions, its model or a call changes, the tests fail until the exam is taken again with the real judge.
+- **What it doesn't prove.** 30 calls is a small exam, and I made them up so that each has one clear right answer. Real callers can be harder to read.
 
 ## What's kept, and for how long
 
@@ -158,7 +173,7 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app and runs the two jobs on a timer: the sweep for calls that still need a review, and the daily clean-up. |
 | `web/` | The demo page: HTML, CSS and JavaScript with no build step, the list of suggested places, the security headers, the fonts, the map's two pins and the copied browser libraries. |
 | `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the job card's map, the review after each call (the code checks, the AI judge, the score and the Slack message), the nightly clean-up, the signature check and the database. |
-| `tests/` | The automatic tests, with a fake Google that only knows made-up places. They run without the internet. `tests/web/` tests the demo page's logic with Node. |
+| `tests/` | The automatic tests, with a fake Google that only knows made-up places. They run without the internet. The judge's exam is here too: 30 made-up calls with their right scores. `tests/web/` tests the demo page's logic with Node. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
@@ -181,11 +196,12 @@ uv run pytest            # run the tests
 node --test tests/web/   # run the demo page's tests
 uv run mypy              # check the types
 uv run quote.py tow --miles 12   # print a price
+uv run --env-file .env tests/judge_exam.py   # give the real AI judge its exam (about a cent)
 uv run pywrangler d1 migrations apply brunostuger-demo-db --local   # make the local database
 uv run pywrangler dev    # run the Worker and the page locally at http://localhost:8787
 ```
 
-The tests and `quote.py` need no keys. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys. The robot check's key only works on demo.brunostuger.com, so locally the page shows its "robot check didn't finish" message instead of opening a visit.
+The tests and `quote.py` need no keys, and the exam needs only the OpenAI one. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys. The robot check's key only works on demo.brunostuger.com, so locally the page shows its "robot check didn't finish" message instead of opening a visit.
 
 ## Credits
 
