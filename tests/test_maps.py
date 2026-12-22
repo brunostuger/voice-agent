@@ -9,7 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from saved_google import ANSWERS, NO_MAP, SavedGoogle, pack_line
+from made_up_google import NO_MAP, FakeGoogle, pack_line
 from towdemo import quotes
 from towdemo.google import (
     MOST_LINE_POINTS,
@@ -28,10 +28,10 @@ from towdemo.models import MAX_STOPS, GetQuoteRequest, PriceBreakdown
 LONGEST_ADDRESS = 16_384
 """The most characters Google allows in the web address of a map."""
 
-DODGER_STADIUM = Point(34.0612, -118.24)
-SANTA_MONICA_PIER = Point(34.0101, -118.4962)
+STADIUM = Point(34.0612, -118.22)
+PIER = Point(34.0234, -118.5012)
 ON_THE_WAY = Point(34.0512, -118.3812)
-LINE = [(34.06, -118.22), (34.04, -118.3), (34.01, -118.49)]
+LINE = [(34.06, -118.22), (34.04, -118.3), (34.02, -118.5)]
 
 
 @pytest.fixture
@@ -43,12 +43,12 @@ def trip(**fields: Any) -> GetQuoteRequest:
     return GetQuoteRequest.model_validate(
         {
             "reason": "Tow",
-            "pickup_address": "Dodger Stadium",
-            "pickup_lat": DODGER_STADIUM.lat,
-            "pickup_lng": DODGER_STADIUM.lng,
-            "dropoff_address": "Santa Monica Pier",
-            "dropoff_lat": SANTA_MONICA_PIER.lat,
-            "dropoff_lng": SANTA_MONICA_PIER.lng,
+            "pickup_address": "Bluebird Stadium",
+            "pickup_lat": STADIUM.lat,
+            "pickup_lng": STADIUM.lng,
+            "dropoff_address": "Pelican Pier",
+            "dropoff_lat": PIER.lat,
+            "dropoff_lng": PIER.lng,
             **fields,
         }
     )
@@ -87,13 +87,6 @@ def test_any_line_packed_googles_way_is_unpacked_to_the_same_points(
     ]
 
 
-def test_no_route_line_from_google_is_kept_in_the_repo() -> None:
-    # Google allows keeping one for 30 days at most, and a file in git stays forever.
-    saved = list(ANSWERS.glob("route--*.json"))
-    assert saved
-    assert not [path.name for path in saved if "polyline" in path.read_text().lower()]
-
-
 @pytest.mark.parametrize("broken", ["_p~iF", "_p~iF~ps|", "_p~iF ps|U", "é", "~~~~~~~~~~~~~~N?"])
 def test_text_that_isnt_a_line_is_refused(broken: str) -> None:
     with pytest.raises(ValueError):
@@ -124,14 +117,14 @@ def test_a_thinned_line_keeps_its_ends_and_its_order(count: int, most: int) -> N
 
 def test_a_tow_shows_the_route_from_the_pickup_to_the_drop_off() -> None:
     drawn = the_map(trip(), plan())
-    assert drawn.points == (DODGER_STADIUM, SANTA_MONICA_PIER)
+    assert drawn.points == (STADIUM, PIER)
     assert drawn.line == tuple(Point(lat, lng) for lat, lng in LINE)
 
 
 def test_stops_are_on_the_map_in_order() -> None:
-    stop = {"address": "Pico and Western", "lat": ON_THE_WAY.lat, "lng": ON_THE_WAY.lng}
+    stop = {"address": "Poppy and Weston", "lat": ON_THE_WAY.lat, "lng": ON_THE_WAY.lng}
     drawn = the_map(trip(stops=[stop]), plan())
-    assert drawn.points == (DODGER_STADIUM, ON_THE_WAY, SANTA_MONICA_PIER)
+    assert drawn.points == (STADIUM, ON_THE_WAY, PIER)
 
 
 def test_a_crash_insurance_pays_for_is_drawn_to_our_yard() -> None:
@@ -147,7 +140,7 @@ def test_a_crash_insurance_pays_for_is_drawn_to_our_yard() -> None:
 
 def test_roadside_help_shows_only_where_the_car_is() -> None:
     drawn = the_map(trip(reason="Jump Start"), plan(route=[]))
-    assert drawn == JobMap((DODGER_STADIUM,), ())
+    assert drawn == JobMap((STADIUM,), ())
 
 
 def test_nothing_is_drawn_when_it_isnt_sure() -> None:
@@ -163,31 +156,31 @@ def test_another_trip_gets_another_version() -> None:
     drawn = the_map(trip(), plan())
     assert drawn.version == the_map(trip(), plan()).version
     assert drawn.version != replace(drawn, line=drawn.line[:2]).version
-    assert drawn.version != replace(drawn, points=(DODGER_STADIUM, ON_THE_WAY)).version
+    assert drawn.version != replace(drawn, points=(STADIUM, ON_THE_WAY)).version
 
 
 # ---------------------------------------------------------------- what Google is asked
 
 
 def test_a_tow_asks_for_the_car_the_flag_the_stops_and_the_line() -> None:
-    drawn = JobMap((DODGER_STADIUM, ON_THE_WAY, SANTA_MONICA_PIER), (DODGER_STADIUM, ON_THE_WAY))
+    drawn = JobMap((STADIUM, ON_THE_WAY, PIER), (STADIUM, ON_THE_WAY))
     asked = picture_request(drawn)
     assert [value for name, value in asked if name == "markers"] == [
-        f"scale:2|icon:{CAR_ICON}|34.06120,-118.22120",
+        f"scale:2|icon:{CAR_ICON}|34.06120,-118.22000",
         "size:mid|color:0x1a73e8|label:1|34.05120,-118.38120",
-        f"scale:2|icon:{FLAG_ICON}|34.01010,-118.49620",
+        f"scale:2|icon:{FLAG_ICON}|34.02340,-118.50120",
     ]
     settings = dict(asked)
-    assert settings["path"] == ("weight:5|color:0x1a73e8ff|34.06120,-118.22120|34.05120,-118.38120")
+    assert settings["path"] == ("weight:5|color:0x1a73e8ff|34.06120,-118.22000|34.05120,-118.38120")
     # Google fits the map around the pins and the line.
     assert "center" not in settings and "zoom" not in settings
 
 
 def test_roadside_help_asks_for_one_car_close_up() -> None:
-    asked = picture_request(JobMap((DODGER_STADIUM,), ()))
+    asked = picture_request(JobMap((STADIUM,), ()))
     settings = dict(asked)
-    assert settings["markers"] == f"scale:2|icon:{CAR_ICON}|34.06120,-118.22120"
-    assert (settings["center"], settings["zoom"]) == ("34.06120,-118.22120", "15")
+    assert settings["markers"] == f"scale:2|icon:{CAR_ICON}|34.06120,-118.22000"
+    assert (settings["center"], settings["zoom"]) == ("34.06120,-118.22000", "15")
     assert "path" not in settings
 
 
@@ -210,7 +203,7 @@ class CountEverything:
 
 @pytest.mark.anyio
 async def test_a_map_is_counted_and_asked_for_with_the_key() -> None:
-    fake, meter = SavedGoogle(), CountEverything()
+    fake, meter = FakeGoogle(), CountEverything()
     picture = await GoogleMaps(fake, "test-key", meter).draw_map([("size", "480x300")])
     assert picture.kind == "image/png"
     assert meter.spent == ["static_map"]
@@ -219,7 +212,7 @@ async def test_a_map_is_counted_and_asked_for_with_the_key() -> None:
 
 @pytest.mark.anyio
 async def test_a_map_nobody_counts_is_never_asked_for() -> None:
-    fake = SavedGoogle()
+    fake = FakeGoogle()
     with pytest.raises(NotCountedError):
         await GoogleMaps(fake, "test-key").draw_map([])
     assert fake.maps == []
@@ -235,7 +228,7 @@ async def test_a_map_nobody_counts_is_never_asked_for() -> None:
     ],
 )
 async def test_a_map_with_an_error_on_it_is_refused(answer: Picture) -> None:
-    fake = SavedGoogle()
+    fake = FakeGoogle()
     fake.picture = answer
     with pytest.raises(GoogleRefusedError):
         await GoogleMaps(fake, "test-key", CountEverything()).draw_map([])
@@ -244,6 +237,6 @@ async def test_a_map_with_an_error_on_it_is_refused(answer: Picture) -> None:
 @pytest.mark.anyio
 async def test_a_refusal_and_a_failure_are_told_apart() -> None:
     with pytest.raises(GoogleRefusedError):
-        await GoogleMaps(SavedGoogle(status=403), "test-key", CountEverything()).draw_map([])
+        await GoogleMaps(FakeGoogle(status=403), "test-key", CountEverything()).draw_map([])
     with pytest.raises(HttpError):
-        await GoogleMaps(SavedGoogle(status=500), "test-key", CountEverything()).draw_map([])
+        await GoogleMaps(FakeGoogle(status=500), "test-key", CountEverything()).draw_map([])

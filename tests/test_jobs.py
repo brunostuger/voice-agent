@@ -49,10 +49,10 @@ def booking(**fields: Any) -> SaveDetailsRequest:
         "reason": "Tow",
         "contact_name": "Pat Example",
         "contact_phone": "(310) 555-0147",
-        "pickup_address": "Dodger Stadium",
+        "pickup_address": "Bluebird Stadium",
         "pickup_lat": 34.0612345,
         "pickup_lng": -118.2212345,
-        "dropoff_address": "Santa Monica Pier",
+        "dropoff_address": "Pelican Pier",
         "dropoff_lat": 34.0234567,
         "dropoff_lng": -118.5012345,
         "vehicle_year": "2015",
@@ -486,7 +486,7 @@ async def test_a_job_that_keeps_changing_gets_the_try_again_answer() -> None:
 
 # ---------------------------------------------------------------- the trip that was priced
 
-DODGER_TO_PIER: dict[str, Any] = {
+STADIUM_TO_PIER: dict[str, Any] = {
     "reason": "Tow",
     "pickup_lat": 34.0612345,
     "pickup_lng": -118.2212345,
@@ -496,7 +496,7 @@ DODGER_TO_PIER: dict[str, Any] = {
 
 
 async def test_a_yes_for_the_trip_that_was_priced_is_booked(database: D1Database) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     answer = await save(database, booking(dropoff_lat=34.0234))  # a few meters off: same place
     assert answer.status == "booked"
 
@@ -504,15 +504,15 @@ async def test_a_yes_for_the_trip_that_was_priced_is_booked(database: D1Database
 async def test_a_yes_for_another_drop_off_than_the_priced_one_is_not_booked(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
-    rose_bowl = {"dropoff_address": "Rose Bowl", "dropoff_lat": 34.1613, "dropoff_lng": -118.1676}
-    answer = await save(database, booking(**rose_bowl))
+    await priced(database, **STADIUM_TO_PIER)
+    tulip_bowl = {"dropoff_address": "Tulip Bowl", "dropoff_lat": 34.19, "dropoff_lng": -118.15}
+    answer = await save(database, booking(**tulip_bowl))
     assert not answer.ok and answer.saved
     assert answer.need == "requote"
     assert ALL_SET not in answer.message_for_agent
     [row] = rows(fake)
     assert row["status"] == "callback"
-    assert row["price_cents"] is None  # the $160 was for the pier, not the Rose Bowl
+    assert row["price_cents"] is None  # the $160 was for the pier, not the Tulip Bowl
 
 
 async def test_a_yes_for_another_roadside_service_than_the_priced_one_is_not_booked(
@@ -524,60 +524,60 @@ async def test_a_yes_for_another_roadside_service_than_the_priced_one_is_not_boo
 
 
 async def test_a_crash_tow_priced_as_a_tow_is_the_same_service(database: D1Database) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     answer = await save(database, booking(reason="Accident"))
     assert answer.status == "booked"
 
 
 async def test_after_a_new_price_for_the_new_trip_the_yes_books_it(database: D1Database) -> None:
-    await priced(database, **DODGER_TO_PIER)
-    rose_bowl: dict[str, Any] = {"dropoff_lat": 34.1613, "dropoff_lng": -118.1676}
-    await save(database, booking(**rose_bowl))
-    await priced(database, cents=13500, **{**DODGER_TO_PIER, **rose_bowl})
-    answer = await save(database, booking(**rose_bowl))
+    await priced(database, **STADIUM_TO_PIER)
+    tulip_bowl: dict[str, Any] = {"dropoff_lat": 34.19, "dropoff_lng": -118.15}
+    await save(database, booking(**tulip_bowl))
+    await priced(database, cents=13500, **{**STADIUM_TO_PIER, **tulip_bowl})
+    answer = await save(database, booking(**tulip_bowl))
     assert answer.status == "booked"
 
 
 async def test_an_unknown_address_keeps_the_places_map_point(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking(caller_intent="other"))
     answer = await save(database, booking(pickup_address="unknown", pickup_lat=None))
     assert answer.status == "booked"
     details = saved_details(fake)
-    assert details["pickup_address"] == "Dodger Stadium"
+    assert details["pickup_address"] == "Bluebird Stadium"
     assert details["pickup_lat"] == 34.0612345
 
 
 async def test_a_place_without_a_map_point_is_compared_by_its_address(
     database: D1Database,
 ) -> None:
-    await priced(database, **DODGER_TO_PIER, dropoff_address="Santa Monica Pier")
+    await priced(database, **STADIUM_TO_PIER, dropoff_address="Pelican Pier")
     no_points = {"dropoff_lat": None, "dropoff_lng": None}
-    answer = await save(database, booking(**no_points, dropoff_address="Rose Bowl"))
+    answer = await save(database, booking(**no_points, dropoff_address="Tulip Bowl"))
     assert answer.need == "requote"
     assert "latitude and longitude" in answer.message_for_agent
-    answer = await save(database, booking(**no_points, dropoff_address="santa monica pier."))
+    answer = await save(database, booking(**no_points, dropoff_address="pelican pier."))
     assert answer.status == "booked"
 
 
 async def test_a_new_address_drops_the_old_places_map_point(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    # The pier was saved with its point, then the price was redone for the Rose Bowl.
+    # The pier was saved with its point, then the price was redone for the Tulip Bowl.
     await save(database, booking(caller_intent="quote"))
-    rose_bowl = {"dropoff_address": "Rose Bowl", "dropoff_lat": 34.1613, "dropoff_lng": -118.1676}
-    await priced(database, **{**DODGER_TO_PIER, **rose_bowl})
-    # The yes names the Rose Bowl but sends no point: the pier's point must not stay.
-    answer = await save(database, booking(dropoff_address="Rose Bowl", dropoff_lat=None))
+    tulip_bowl = {"dropoff_address": "Tulip Bowl", "dropoff_lat": 34.19, "dropoff_lng": -118.15}
+    await priced(database, **{**STADIUM_TO_PIER, **tulip_bowl})
+    # The yes names the Tulip Bowl but sends no point: the pier's point must not stay.
+    answer = await save(database, booking(dropoff_address="Tulip Bowl", dropoff_lat=None))
     assert answer.status == "booked"
     assert "dropoff_lat" not in saved_details(fake)
 
 
 async def test_a_stop_added_after_the_price_is_not_booked(database: D1Database) -> None:
-    await priced(database, **DODGER_TO_PIER)
-    stop = {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812}
+    await priced(database, **STADIUM_TO_PIER)
+    stop = {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812}
     answer = await save(database, booking(stops=[stop]))
     assert answer.need == "requote"
 
@@ -585,19 +585,19 @@ async def test_a_stop_added_after_the_price_is_not_booked(database: D1Database) 
 async def test_the_booked_job_keeps_a_copy_of_what_was_priced(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
     [row] = rows(fake)
-    assert json.loads(row["priced_trip"]) == DODGER_TO_PIER
+    assert json.loads(row["priced_trip"]) == STADIUM_TO_PIER
     assert row["breakdown"] == breakdown_for(16000)  # how the price was worked out, too
 
 
 async def test_a_new_price_after_the_booking_never_changes_the_booked_breakdown(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
-    await priced(database, cents=22000, **DODGER_TO_PIER)
+    await priced(database, cents=22000, **STADIUM_TO_PIER)
     await save(database, booking(caller_intent="other", special_notes="gate code 1234"))
     [row] = rows(fake)
     assert (row["price_cents"], row["breakdown"]) == (16000, breakdown_for(16000))
@@ -609,34 +609,34 @@ async def test_a_new_price_after_the_booking_never_changes_the_booked_breakdown(
 async def test_a_change_after_the_booking_never_changes_the_booked_trip(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
     change = SaveDetailsRequest.model_validate(
         {
             "conversation_id": CALL,
             "change_asked": True,
-            "special_notes": "wants the Rose Bowl",
-            "dropoff_address": "Rose Bowl",
-            "dropoff_lat": 34.1613,
-            "dropoff_lng": -118.1676,
+            "special_notes": "wants the Tulip Bowl",
+            "dropoff_address": "Tulip Bowl",
+            "dropoff_lat": 34.19,
+            "dropoff_lng": -118.15,
         }
     )
     answer = await save(database, change)
     assert "office will call you right back" in answer.message_for_agent
     [row] = rows(fake)
     details = saved_details(fake)
-    assert details["dropoff_address"] == "Santa Monica Pier"
+    assert details["dropoff_address"] == "Pelican Pier"
     assert details["change_asked"] is True
-    assert details["special_notes"] == "keys with the caller; wants the Rose Bowl"
+    assert details["special_notes"] == "keys with the caller; wants the Tulip Bowl"
     assert row["price_cents"] == 16000
 
 
 async def test_a_new_price_after_the_booking_never_changes_the_booked_price(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
-    await priced(database, cents=99000, **DODGER_TO_PIER)  # get_quote asked again later
+    await priced(database, cents=99000, **STADIUM_TO_PIER)  # get_quote asked again later
     await save(database, SaveDetailsRequest(conversation_id=CALL, special_notes="gate 12"))
     assert rows(fake)[0]["price_cents"] == 16000
 
@@ -644,14 +644,14 @@ async def test_a_new_price_after_the_booking_never_changes_the_booked_price(
 async def test_another_trip_saved_as_the_booked_job_changes_nothing(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
     # A second job (a jump start somewhere else), sent without job 2.
     answer = await save(
         database,
         booking(
             reason="Jump Start",
-            pickup_address="Griffith Observatory",
+            pickup_address="Owl Hill Observatory",
             pickup_lat=34.1434567,
             pickup_lng=-118.2812345,
             dropoff_address=None,
@@ -736,11 +736,11 @@ async def test_full_notes_keep_the_newest_words(fake: SqliteD1, database: D1Data
 async def test_another_address_spelling_alone_is_not_another_job(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
     a_while_later(fake)
     resent = booking(
-        pickup_address="Dodger Stadium, 500 Home Run Ave",
+        pickup_address="Bluebird Stadium, 500 Home Run Ave",
         pickup_lat=None,
         dropoff_lat=None,
         special_notes="gate 12",
@@ -753,7 +753,7 @@ async def test_another_address_spelling_alone_is_not_another_job(
 async def test_another_car_on_the_booked_trip_is_another_job(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking())
     answer = await save(database, booking(vehicle_make="Toyota", vehicle_model="Camry"))
     assert answer.need == "job2"
@@ -765,8 +765,8 @@ async def test_another_car_on_the_booked_trip_is_another_job(
 
 
 async def test_a_stop_can_be_taken_off_again(fake: SqliteD1, database: D1Database) -> None:
-    await priced(database, **DODGER_TO_PIER)
-    stop = {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812}
+    await priced(database, **STADIUM_TO_PIER)
+    stop = {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812}
     answer = await save(database, booking(stops=[stop]))
     assert answer.need == "requote"
     # The caller drops the stop; the price for the trip without it still stands.
@@ -776,15 +776,15 @@ async def test_a_stop_can_be_taken_off_again(fake: SqliteD1, database: D1Databas
 
 
 async def test_no_stops_said_as_none_also_takes_it_off(database: D1Database) -> None:
-    await priced(database, **DODGER_TO_PIER)
-    stop = {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812}
+    await priced(database, **STADIUM_TO_PIER)
+    stop = {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812}
     await save(database, booking(stops=[stop]))
     answer = await save(database, booking(stops="none"))
     assert answer.status == "booked"
 
 
 async def test_stops_never_matter_for_roadside_help(database: D1Database) -> None:
-    stop = {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812}
+    stop = {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812}
     await save(database, booking(caller_intent="other", stops=[stop]))
     await priced(database, reason="Jump Start", pickup_lat=34.0612345, pickup_lng=-118.2212345)
     answer = await save(database, booking(reason="Jump Start", dropoff_address=None))
@@ -837,7 +837,7 @@ async def test_the_booking_saved_again_with_one_more_detail_still_gets_the_close
     assert ALL_SET in answer.message_for_agent
     details = saved_details(fake)
     assert details["vehicle_spot"] == "Parking lot"  # doesn't change the trip: added
-    assert details["dropoff_address"] == "Santa Monica Pier"  # the trip is frozen
+    assert details["dropoff_address"] == "Pelican Pier"  # the trip is frozen
     assert rows(fake)[0]["saves"] == 2
 
 
@@ -923,7 +923,7 @@ async def test_a_change_after_the_booking_goes_to_the_office(database: D1Databas
     answer = await save(
         database,
         SaveDetailsRequest(
-            conversation_id=CALL, change_asked=True, special_notes="drop it at the Rose Bowl"
+            conversation_id=CALL, change_asked=True, special_notes="drop it at the Tulip Bowl"
         ),
     )
     assert answer.status == "booked"
@@ -990,13 +990,13 @@ async def test_details_with_no_price_get_the_talk_soon_goodbye(database: D1Datab
 async def test_a_kept_price_is_dropped_when_the_trip_changes(
     fake: SqliteD1, database: D1Database
 ) -> None:
-    await priced(database, **DODGER_TO_PIER)
+    await priced(database, **STADIUM_TO_PIER)
     await save(database, booking(caller_intent="quote"))
     assert rows(fake)[0]["price_cents"] == 16000
-    rose_bowl = {"dropoff_address": "Rose Bowl", "dropoff_lat": 34.1613, "dropoff_lng": -118.1676}
-    await save(database, booking(caller_intent="other", **rose_bowl))
+    tulip_bowl = {"dropoff_address": "Tulip Bowl", "dropoff_lat": 34.19, "dropoff_lng": -118.15}
+    await save(database, booking(caller_intent="other", **tulip_bowl))
     [row] = rows(fake)
-    assert row["status"] == "callback"  # the $160 was for the pier, not the Rose Bowl
+    assert row["status"] == "callback"  # the $160 was for the pier, not the Tulip Bowl
     assert row["price_cents"] is None
     assert row["priced_trip"] is None
     assert row["breakdown"] is None
@@ -1141,7 +1141,7 @@ async def test_map_points_outside_the_area_are_left_out(
             dropoff_lat=40.71,  # New York: not in California
             dropoff_lng=-74.0,
             stops=[
-                {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812},
+                {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812},
                 {"address": "Somewhere", "lat": 0, "lng": 0},
             ],
         ),
@@ -1149,9 +1149,9 @@ async def test_map_points_outside_the_area_are_left_out(
     details = saved_details(fake)
     assert "pickup_lat" not in details and "pickup_lng" not in details
     assert "dropoff_lat" not in details and "dropoff_lng" not in details
-    assert details["pickup_address"] == "Dodger Stadium"
+    assert details["pickup_address"] == "Bluebird Stadium"
     assert details["stops"] == [
-        {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812},
+        {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812},
         {"address": "Somewhere"},
     ]
 
@@ -1218,10 +1218,10 @@ def test_stops_that_are_neither_a_list_nor_none_count_as_not_said() -> None:
 
 def test_stops_that_are_not_objects_are_left_out() -> None:
     request = SaveDetailsRequest.model_validate(
-        {"stops": ["the gas station", {"address": "Pico and Western", "lat": 34.05, "lng": -118.3}]}
+        {"stops": ["the gas station", {"address": "Poppy and Weston", "lat": 34.05, "lng": -118.3}]}
     )
     assert request.stops is not None
-    assert [stop.address for stop in request.stops] == ["Pico and Western"]
+    assert [stop.address for stop in request.stops] == ["Poppy and Weston"]
 
 
 def test_nothing_is_required() -> None:

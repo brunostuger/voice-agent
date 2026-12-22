@@ -27,12 +27,12 @@ def priced(**fields: Any) -> str:
     """A trip as get_quote saves it."""
     trip = {
         "reason": "Tow",
-        "pickup_address": "Dodger Stadium",
+        "pickup_address": "Bluebird Stadium",
         "pickup_lat": 34.0612,
         "pickup_lng": -118.22,
-        "dropoff_address": "Santa Monica Pier",
-        "dropoff_lat": 34.0101,
-        "dropoff_lng": -118.4962,
+        "dropoff_address": "Pelican Pier",
+        "dropoff_lat": 34.0234,
+        "dropoff_lng": -118.5012,
         "vehicle_year": "2015",
         "vehicle_make": "Honda",
         "vehicle_model": "Civic",
@@ -67,16 +67,16 @@ def plan(*lines: tuple[str, int], meters: int = 0, billed: int = 0, at: str | No
     ).model_dump_json()
 
 
-DODGER_TO_PIER = plan(
+STADIUM_TO_PIER = plan(
     ("Tow, first 5 miles included", 95_00),
     ("13 more miles at $5 a mile", 65_00),
     meters=28_500,
     billed=18,
 )
-"""The $160 tow's breakdown: 28,500 meters is 17.8 miles, billed as 18."""
+"""The $160 tow's breakdown: 28,500 meters shows as 17.8 miles, billed as 18."""
 
 
-STOP = {"address": "Pico and Western", "lat": 34.0512, "lng": -118.3812}
+STOP = {"address": "Poppy and Weston", "lat": 34.0512, "lng": -118.3812}
 
 
 def facts(card: JobCard) -> list[tuple[str, str]]:
@@ -87,8 +87,8 @@ def test_a_booked_tow_shows_what_get_quote_priced() -> None:
     card = job_card(row(details=json.dumps({"pickup_address": "somewhere the agent said"})))
     assert card.status == "booked"
     assert card.service == "Tow"
-    assert card.pickup == "Dodger Stadium"
-    assert card.dropoff == "Santa Monica Pier"
+    assert card.pickup == "Bluebird Stadium"
+    assert card.dropoff == "Pelican Pier"
     assert card.vehicle == "2015 Honda Civic, gray"
     assert (card.price_cents, card.discount_cents, card.you_pay_cents) == (160_00, None, 160_00)
     assert card.insurance_pays is False
@@ -97,13 +97,11 @@ def test_a_booked_tow_shows_what_get_quote_priced() -> None:
 def with_route(breakdown: str) -> str:
     """The same breakdown, with a route line."""
     found = PriceBreakdown.model_validate_json(breakdown)
-    return found.model_copy(
-        update={"route": [(34.06, -118.22), (34.01, -118.49)]}
-    ).model_dump_json()
+    return found.model_copy(update={"route": [(34.06, -118.22), (34.02, -118.5)]}).model_dump_json()
 
 
 def test_a_priced_tow_says_where_its_map_is() -> None:
-    card = job_card(row(breakdown=with_route(DODGER_TO_PIER)))
+    card = job_card(row(breakdown=with_route(STADIUM_TO_PIER)))
     assert card.map is not None
     assert card.map.has_route is True
     address, _, query = card.map.url.partition("?")
@@ -111,7 +109,7 @@ def test_a_priced_tow_says_where_its_map_is() -> None:
     asked = dict(parse_qsl(query))
     assert (asked["call"], asked["job"]) == (CALL, "1")
     # A new price for another trip is another address, so the browser gets the new map.
-    elsewhere = row(breakdown=with_route(DODGER_TO_PIER), priced_trip=priced(dropoff_lat=34.02))
+    elsewhere = row(breakdown=with_route(STADIUM_TO_PIER), priced_trip=priced(dropoff_lat=34.05))
     other = job_card(elsewhere).map
     assert other is not None and other.url != card.map.url
 
@@ -127,13 +125,13 @@ def test_roadside_help_has_a_map_without_a_route() -> None:
 
 
 def test_a_tow_without_its_route_line_or_a_price_has_no_map() -> None:
-    assert job_card(row(breakdown=DODGER_TO_PIER)).map is None  # priced before maps
+    assert job_card(row(breakdown=STADIUM_TO_PIER)).map is None  # priced before maps
     assert job_card(row()).map is None
     assert job_card(row(status="callback", price_cents=None, priced_trip=None)).map is None
 
 
 def test_a_map_is_found_only_for_a_job_on_the_board() -> None:
-    rows = [row(breakdown=with_route(DODGER_TO_PIER)), row(job=None, conversation_id="conv_other")]
+    rows = [row(breakdown=with_route(STADIUM_TO_PIER)), row(job=None, conversation_id="conv_other")]
     assert find_map(rows, CALL, 1) is not None
     assert find_map(rows, CALL, 2) is None
     assert find_map(rows, "conv_other", 1) is None
@@ -172,7 +170,7 @@ def test_roadside_help_has_no_drop_off() -> None:
 def test_a_call_back_without_a_price_shows_what_the_agent_saved() -> None:
     saved = {
         "reason": "Tow",
-        "pickup_address": "Sunset and Vine",
+        "pickup_address": "Marigold and Fern",
         "vehicle_make": "Ford",
         "vehicle_model": "F-150",
         "vehicle_color": "unknown",
@@ -181,7 +179,7 @@ def test_a_call_back_without_a_price_shows_what_the_agent_saved() -> None:
         row(status="callback", details=json.dumps(saved), price_cents=None, priced_trip=None)
     )
     assert card.status == "callback"
-    assert (card.service, card.pickup, card.dropoff) == ("Tow", "Sunset and Vine", None)
+    assert (card.service, card.pickup, card.dropoff) == ("Tow", "Marigold and Fern", None)
     assert card.vehicle == "Ford F-150"
     assert (card.price_cents, card.you_pay_cents, card.discount_cents) == (None, None, None)
 
@@ -323,12 +321,12 @@ def test_the_board_reads_only_this_visitors_recent_calls() -> None:
 
 
 def test_a_booked_tow_shows_its_miles_and_how_the_price_was_worked_out() -> None:
-    card = job_card(row(breakdown=DODGER_TO_PIER, priced_trip=priced(stops=[STOP])))
+    card = job_card(row(breakdown=STADIUM_TO_PIER, priced_trip=priced(stops=[STOP])))
     assert (card.trip_miles, card.billed_miles) == (17.8, 18)
-    assert card.stops == ["Pico and Western"]  # the miles include the stop
+    assert card.stops == ["Poppy and Weston"]  # the miles include the stop
     # A stop with no name stays, so the numbers match the map's pins.
     unnamed = job_card(row(priced_trip=priced(stops=[{**STOP, "address": "unknown"}, STOP])))
-    assert unnamed.stops == ["A stop on the way", "Pico and Western"]
+    assert unnamed.stops == ["A stop on the way", "Poppy and Weston"]
     assert [(line.label, line.cents) for line in card.price_lines or []] == [
         ("Tow, first 5 miles included", 95_00),
         ("13 more miles at $5 a mile", 65_00),
@@ -336,11 +334,11 @@ def test_a_booked_tow_shows_its_miles_and_how_the_price_was_worked_out() -> None
 
 
 def test_a_breakdown_that_doesnt_add_up_to_the_price_never_shows() -> None:
-    wrong = job_card(row(breakdown=DODGER_TO_PIER, price_cents=170_00))
+    wrong = job_card(row(breakdown=STADIUM_TO_PIER, price_cents=170_00))
     assert (wrong.price_lines, wrong.trip_miles, wrong.billed_miles) == (None, None, None)
     assert job_card(row(breakdown="{not json")).price_lines is None
     assert job_card(row(breakdown=None)).price_lines is None  # a price from before breakdowns
-    assert job_card(row(breakdown=DODGER_TO_PIER, price_cents=None)).price_lines is None
+    assert job_card(row(breakdown=STADIUM_TO_PIER, price_cents=None)).price_lines is None
 
 
 def test_the_miles_are_rounded_up_and_billed_miles_show_only_when_they_cost_more() -> None:
@@ -400,7 +398,7 @@ def test_the_card_says_what_the_dispatcher_wrote_down() -> None:
         "special_notes": "gate code 1234",
     }
     trip = priced(vehicle_issue="not_starting", goes_into_neutral="yes", drivable="no")
-    card = job_card(row(details=json.dumps(details), priced_trip=trip, breakdown=DODGER_TO_PIER))
+    card = job_card(row(details=json.dumps(details), priced_trip=trip, breakdown=STADIUM_TO_PIER))
     assert facts(card) == [
         ("What's wrong", "Won't start"),
         ("In their words", "The battery light came on"),
@@ -484,7 +482,7 @@ def test_a_long_number_in_free_text_keeps_only_its_last_4_digits() -> None:
         "310\u2011555\u20110222",
     ):
         assert hide_numbers(f"cell {written}") == "cell [number ending in 0222]"
-    kept = "2 keys, gate 1234, 500 Home Run Ave, 90012"
+    kept = "2 keys, gate 1234, 500 Home Run Ave, 90000"
     assert hide_numbers(kept) == kept  # short numbers stay
     card = job_card(row(details=json.dumps({"special_notes": "wife: 310.555.0222"})))
     assert facts(card) == [("Notes for the driver", "wife: [number ending in 0222]")]
@@ -500,8 +498,8 @@ def test_a_booked_job_gets_the_text_message_the_customer_would_get() -> None:
     assert card.text_message.to_last4 == "0147"
     assert card.text_message.text.splitlines() == [
         "BSV Towing: Hi Pat, your tow is booked.",
-        "Pickup: Dodger Stadium",
-        "Drop-off: Santa Monica Pier",
+        "Pickup: Bluebird Stadium",
+        "Drop-off: Pelican Pier",
         "Vehicle: 2015 Honda Civic, gray",
         "Total: $144, with your $16 discount",
         "Your driver will be there in about 30 to 45 minutes and calls you on the way.",
@@ -532,7 +530,7 @@ def test_the_text_says_when_insurance_pays_and_when_a_later_driver_comes() -> No
 
 
 def test_nobody_with_the_car_means_the_payment_link_first() -> None:
-    card = job_card(row(details=json.dumps({"unattended": "yes"}), breakdown=DODGER_TO_PIER))
+    card = job_card(row(details=json.dumps({"unattended": "yes"}), breakdown=STADIUM_TO_PIER))
     assert card.text_message is not None
     assert card.text_message.text.splitlines()[-1] == (
         "Our team will call you with the payment link. The driver heads out as soon as it's paid."
@@ -658,10 +656,10 @@ def test_the_board_reads_each_jobs_breakdown() -> None:
     sqlite.connection.execute(
         "INSERT INTO jobs (conversation_id, job, status, details, price_cents, breakdown)"
         " VALUES (?, 1, 'booked', '{}', 16000, ?)",
-        (CALL, DODGER_TO_PIER),
+        (CALL, STADIUM_TO_PIER),
     )
     [found] = asyncio.run(D1Database(sqlite).visitor_calls("me", 24, 10))
-    assert found.breakdown == DODGER_TO_PIER
+    assert found.breakdown == STADIUM_TO_PIER
     assert board([found])[0].jobs[0].trip_miles == 17.8
 
 

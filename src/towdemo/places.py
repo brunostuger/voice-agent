@@ -458,7 +458,7 @@ def classify(query: str, places: list[Place]) -> Lookup:
     if "route" in top.types and not top.street_number and not _is_business(top):
         return Lookup("street", (top,))
     if not number and _is_street_name(query) and not _shares_words(query, top.name):
-        # "Sunset Boulevard" brings back a CVS on Sunset: the caller named a street, not the CVS.
+        # "Marigold Boulevard" brings back a pharmacy on it: the caller named the street, not that.
         return Lookup("street", (top,), street_said=query.partition(",")[0].strip())
     if kind == "business" and not _shares_words(query, f"{top.name} {top.address}", half=True):
         # Google always offers something, even for a name it doesn't know.

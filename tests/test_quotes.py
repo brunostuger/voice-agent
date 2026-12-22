@@ -1,6 +1,6 @@
 """Tests for get_quote and apply_discount.
 
-The drives are real Google Routes answers replayed from google_answers/, and the
+The drives come from a made-up Google (made_up_google.py), and the
 database is SQLite in memory running the app's real SQL (sqlite_d1.py).
 """
 
@@ -12,11 +12,12 @@ from typing import Any
 
 import pytest
 
-from saved_google import SavedGoogle, saved_google
+import made_up_google
+from made_up_google import FakeGoogle, fake_google
 from sqlite_d1 import SqliteD1
 from towdemo.budget import LOS_ANGELES
 from towdemo.database import D1Database
-from towdemo.google import MOST_LINE_POINTS, GoogleMaps, JsonObject, Params, Picture
+from towdemo.google import MOST_LINE_POINTS, GoogleMaps, JsonObject, Params, Picture, Point
 from towdemo.models import (
     ApplyDiscountAnswer,
     ApplyDiscountRequest,
@@ -35,12 +36,16 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-# The same places as google_answers/record.py.
-DODGER_STADIUM = {"address": "Dodger Stadium", "lat": 34.0612345, "lng": -118.2212345}
-SANTA_MONICA_PIER = {"address": "Santa Monica Pier", "lat": 34.0234567, "lng": -118.5012345}
-GRIFFITH = {"address": "Griffith Observatory", "lat": 34.1434567, "lng": -118.2812345}
-HOLLYWOOD_BLVD = {"address": "4200 Marigold Boulevard", "lat": 34.1134567, "lng": -118.3612345}
-PASADENA = {"address": "Pasadena", "lat": 34.17, "lng": -118.12}
+def place(address: str, point: Point) -> dict[str, Any]:
+    return {"address": address, "lat": point.lat, "lng": point.lng}
+
+
+# The made-up places the made-up Google knows the drives between.
+STADIUM = place("Bluebird Stadium", made_up_google.STADIUM)
+PIER = place("Pelican Pier", made_up_google.PIER)
+OBSERVATORY = place("Owl Hill Observatory", made_up_google.OBSERVATORY)
+MARIGOLD_BLVD = place("4200 Marigold Boulevard", made_up_google.MARIGOLD_BLVD)
+PASADENA = place("Pasadena", made_up_google.PASADENA)
 
 NO_WAITING = Timing(
     price_seconds=0,
@@ -53,18 +58,18 @@ WEDNESDAY_10_AM = datetime(2026, 12, 2, 10, 0, tzinfo=LOS_ANGELES)
 WEDNESDAY_10_PM = datetime(2026, 12, 2, 22, 0, tzinfo=LOS_ANGELES)
 
 
-def tow(pickup: dict[str, Any] = DODGER_STADIUM, **fields: Any) -> GetQuoteRequest:
-    """A complete tow request: a 2015 gray Honda Civic that won't start, from Dodger
-    Stadium to Santa Monica Pier. Any field can be changed or removed (set to None)."""
+def tow(pickup: dict[str, Any] = STADIUM, **fields: Any) -> GetQuoteRequest:
+    """A complete tow request: a 2015 gray Honda Civic that won't start, from Bluebird
+    Stadium to Pelican Pier. Any field can be changed or removed (set to None)."""
     body: dict[str, Any] = {
         "conversation_id": "conv_test",
         "reason": "Tow",
         "pickup_address": pickup["address"],
         "pickup_lat": pickup["lat"],
         "pickup_lng": pickup["lng"],
-        "dropoff_address": SANTA_MONICA_PIER["address"],
-        "dropoff_lat": SANTA_MONICA_PIER["lat"],
-        "dropoff_lng": SANTA_MONICA_PIER["lng"],
+        "dropoff_address": PIER["address"],
+        "dropoff_lat": PIER["lat"],
+        "dropoff_lng": PIER["lng"],
         "vehicle_year": "2015",
         "vehicle_make": "Honda",
         "vehicle_model": "Civic",
@@ -76,7 +81,7 @@ def tow(pickup: dict[str, Any] = DODGER_STADIUM, **fields: Any) -> GetQuoteReque
     return GetQuoteRequest.model_validate({k: v for k, v in body.items() if v is not None})
 
 
-LOOKED_UP = [DODGER_STADIUM, SANTA_MONICA_PIER, GRIFFITH, HOLLYWOOD_BLVD, PASADENA]
+LOOKED_UP = [STADIUM, PIER, OBSERVATORY, MARIGOLD_BLVD, PASADENA]
 """The places find_place already gave the agent earlier in the test call (all in the county)."""
 
 
@@ -84,7 +89,7 @@ class Desk:
     """One test's Google, database and clock, with shortcuts for both tools."""
 
     def __init__(self, now: datetime = WEDNESDAY_10_AM, **google_options: float | int) -> None:
-        self.google, self.fake = saved_google(**google_options)
+        self.google, self.fake = fake_google(**google_options)
         self.sqlite = SqliteD1()
         self.sqlite.connection.executemany(
             "INSERT INTO found_places (conversation_id, lat, lng, in_area) VALUES (?, ?, ?, 1)",
@@ -107,7 +112,7 @@ class Desk:
 async def test_a_full_tow_gets_its_price_line() -> None:
     desk = Desk()
     answer = await desk.quote(tow())
-    # 28,500 meters is 17.8 miles, billed as 18: $95 for the first 5, then 13 at $5.
+    # 28,500 meters is 17.7 miles, billed as 18: $95 for the first 5, then 13 at $5.
     assert answer.ok
     assert answer.price == 160
     assert answer.price_cents == 160_00
@@ -149,11 +154,11 @@ async def test_a_tows_price_is_saved_with_the_line_of_its_route() -> None:
     assert (await desk.quote(tow())).ok
     route = saved_breakdown(desk).route
     assert len(route) == MOST_LINE_POINTS  # Google's line has more points: it was thinned out
-    for found, place in ((route[0], DODGER_STADIUM), (route[-1], SANTA_MONICA_PIER)):
+    for found, place in ((route[0], STADIUM), (route[-1], PIER)):
         assert found == pytest.approx((place["lat"], place["lng"]), abs=0.00001)
 
 
-class OddLine(SavedGoogle):
+class OddLine(FakeGoogle):
     """A Google that measures the drive but sends a route line that doesn't read."""
 
     def __init__(self, polyline: object) -> None:
@@ -201,7 +206,7 @@ async def test_a_what_if_price_saves_no_breakdown_over_the_real_one() -> None:
 
 async def test_the_route_goes_through_the_stops() -> None:
     desk = Desk()
-    answer = await desk.quote(tow(GRIFFITH, stops=[HOLLYWOOD_BLVD]))
+    answer = await desk.quote(tow(OBSERVATORY, stops=[MARIGOLD_BLVD]))
     # 48,000 meters: 30 miles, so $95 + 25 x $5.
     assert answer.price == 220
     assert answer.stops == ["4200 Marigold Boulevard"]
@@ -276,9 +281,9 @@ async def test_with_only_a_pickup_it_asks_only_the_first_question() -> None:
     # A list made the agent work down it and ask again for things the caller already said.
     request = GetQuoteRequest(
         reason="Tow",
-        pickup_address="Dodger Stadium",
-        pickup_lat=34.0612345,
-        pickup_lng=-118.2212345,
+        pickup_address="Bluebird Stadium",
+        pickup_lat=STADIUM["lat"],
+        pickup_lng=STADIUM["lng"],
     )
     answer = await Desk().quote(request)
     assert not answer.ok
@@ -483,7 +488,7 @@ async def test_a_pickup_said_but_not_looked_up_goes_to_find_place() -> None:
 
 
 async def test_a_place_that_did_not_come_from_find_place_is_refused() -> None:
-    san_diego = {"address": "Balboa Park", "lat": 32.7341, "lng": -117.1446}
+    san_diego = {"address": "Balboa Park", "lat": 32.73, "lng": -117.15}
     answer = await Desk().quote(tow(san_diego))
     assert answer.need == "pickup"
     assert "didn't come from find_place" in answer.message_for_agent
@@ -628,7 +633,7 @@ async def test_a_what_if_price_changes_nothing_about_the_job() -> None:
     desk = Desk()
     await desk.quote(
         tow(
-            GRIFFITH,
+            OBSERVATORY,
             dropoff_address="Pasadena",
             dropoff_lat=PASADENA["lat"],
             dropoff_lng=PASADENA["lng"],
@@ -638,9 +643,9 @@ async def test_a_what_if_price_changes_nothing_about_the_job() -> None:
         {
             "conversation_id": "conv_test",
             "reason": "Tow",
-            "pickup_address": GRIFFITH["address"],
-            "pickup_lat": GRIFFITH["lat"],
-            "pickup_lng": GRIFFITH["lng"],
+            "pickup_address": OBSERVATORY["address"],
+            "pickup_lat": OBSERVATORY["lat"],
+            "pickup_lng": OBSERVATORY["lng"],
             "vehicle_make": "Ford",
             "vehicle_model": "Transit",
             "what_if": True,
@@ -1006,7 +1011,7 @@ async def test_every_heavy_truck_goes_to_a_person(said: str) -> None:
 
 
 async def test_only_five_stops_are_kept() -> None:
-    request = tow(stops=[HOLLYWOOD_BLVD] * 8)
+    request = tow(stops=[MARIGOLD_BLVD] * 8)
     assert request.stops is not None and len(request.stops) == 5
 
 
@@ -1018,7 +1023,7 @@ async def test_a_what_if_with_a_new_pickup_asks_for_its_lookup() -> None:
             "conversation_id": "conv_test",
             "reason": "Tow",
             "what_if": True,
-            "pickup_address": "Griffith Observatory",
+            "pickup_address": "Owl Hill Observatory",
             "pickup_lat": "",
             "pickup_lng": "",
         }
@@ -1117,7 +1122,7 @@ async def test_no_change_said_any_way_never_blocks_a_price(nothing: str) -> None
 
 
 async def test_a_broken_character_never_crashes_the_price() -> None:
-    request = tow(pickup_address="Dodger Stadium \ud83d", vehicle_color="gray \ud83d")
+    request = tow(pickup_address="Bluebird Stadium \ud83d", vehicle_color="gray \ud83d")
     answer = await Desk().quote(request)
     assert answer.ok
     assert answer.model_dump_json()  # the answer can be sent back to the agent

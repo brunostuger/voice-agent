@@ -33,7 +33,7 @@ PER_DAY: dict[Api, int] = {
 }
 """The most requests all calls together may send each day. Google's own quotas are 100
 Text Searches, 200 Geocodings, 200 routes and 200 maps a day, so ours stops first, as long as
-nothing else uses the same Google key that day (see tests/google_answers/record.py)."""
+nothing else uses the same Google key that day."""
 
 WHOLE_DAY = "all calls"
 """The name the day's total is counted under. A real call id always starts with "conv_"."""

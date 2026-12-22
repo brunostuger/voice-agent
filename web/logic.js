@@ -107,7 +107,7 @@ function who(name, last4) {
   return name || "";
 }
 
-/** A tow's driving distance, "17.8 miles", or "" when there is none (roadside help). */
+/** A tow's driving distance, "12.4 miles", or "" when there is none (roadside help). */
 function miles(value) {
   return Number.isFinite(value) && value > 0 ? `${value.toFixed(1)} miles` : "";
 }

@@ -105,12 +105,12 @@ def test_prices_years_and_house_numbers_stay(text: str) -> None:
 @pytest.mark.parametrize(
     ("text", "numbers"),
     [
-        ("two eight zero zero East Observatory Road", {2800}),
-        ("It's 2-8-0-0, on Observatory", {2800}),
-        ("dos ocho cero cero", {2800}),
+        ("one seven zero zero East Starlight Road", {1700}),
+        ("It's 1-7-0-0, on Starlight", {1700}),
+        ("uno siete cero cero", {1700}),
         ("oh one four seven", {147}),
         ("1700 East Starlight Road", set()),
-        ("twenty eight hundred", set()),
+        ("forty two hundred", set()),
         ("My car won't start", set()),
     ],
 )

@@ -94,7 +94,7 @@ def street_line(place: Place) -> str:
 def say_place(place: Place) -> str:
     """The words the dispatcher uses to read a place back.
 
-    A business or landmark: 'Griffith Observatory on 1700 East Starlight Road in Los Angeles'.
+    A business or landmark: 'Owl Hill Observatory on 1700 East Starlight Road in Los Angeles'.
     An address: '4200 Marigold Boulevard in Los Angeles'. A corner: 'Sunset Boulevard
     and Vine Street in Los Angeles'. A city: 'Burbank'.
     """
@@ -106,7 +106,7 @@ def say_place(place: Place) -> str:
         name_is_the_address = not name or _same_words(spell_out(name), line) or name[:1].isdigit()
         name_is_the_street = bool(name) and _same_words(spell_out(place.street), name)
         if name_is_the_street:
-            core = name  # "Santa Monica Pier", never "Santa Monica Pier on 30 Santa Monica Pier"
+            core = name  # "Pelican Pier", never "Pelican Pier on 30 Pelican Pier"
         elif line and not name_is_the_address:
             core = f"{name} on {line}"
         else:

@@ -8,7 +8,7 @@
 
 Every request goes through `GoogleHttp`, a tiny interface. On Cloudflare it's the
 Worker's own fetch (workers_fetch.py); in the tests it's a fake that answers with
-saved Google responses, so the tests need no internet and no key.
+made-up places, so the tests need no internet and no key.
 
 Every request also has its own deadline (`REQUEST_SECONDS`). A slow answer
 raises TimeoutError instead of keeping the caller waiting.

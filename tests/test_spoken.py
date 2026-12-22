@@ -31,16 +31,16 @@ def test_distances_are_said_in_words_never_decimals(miles: float, words: str) ->
 
 def test_a_place_named_after_its_street_is_said_once() -> None:
     pier = Place(
-        name="Santa Monica Pier",
+        name="Pelican Pier",
         address="30 Pelican Pier, Santa Monica, CA 90000",
         lat=34.0,
         lng=-118.5,
         types=("tourist_attraction",),
-        street_number="200",
-        street="Santa Monica Pier",
+        street_number="30",
+        street="Pelican Pier",
         city="Santa Monica",
     )
-    assert say_place(pier) == "Santa Monica Pier in Santa Monica"
+    assert say_place(pier) == "Pelican Pier in Santa Monica"
 
 
 def test_miles_between_two_known_points() -> None:

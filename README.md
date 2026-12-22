@@ -146,7 +146,7 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 
 - **Python 3.14** on Cloudflare Python Workers, with FastAPI and Pydantic.
 - **The logic is plain Python** in `src/towdemo/`, so it runs and gets tested on any computer. `src/entry.py` is the thin layer that connects it to Cloudflare.
-- **Secrets, the database, Google, the web clients and the rate limiters come in from outside** (`get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`, `get_review_http`, `get_session_limit`, `get_board_limit` and `get_after_answering` in `app.py`), so the tests swap them for fakes and run without the internet. The Google tests replay real Google answers saved in `tests/google_answers/`.
+- **Secrets, the database, Google, the web clients and the rate limiters come in from outside** (`get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`, `get_review_http`, `get_session_limit`, `get_board_limit` and `get_after_answering` in `app.py`), so the tests swap them for fakes and run without the internet. The fake Google (`tests/made_up_google.py`) answers in the same shape as the real one, but every place, map point and distance in it is made up: Google allows keeping its map points for 30 days at most, and a public repo keeps things forever.
 - **The demo page is plain files** in `web/` (no build step), served by Cloudflare before the Python code runs.
 - **Checks on every push:** ruff (style), mypy in strict mode (types), pytest (tests), and Node's test runner for the page's logic. The badge above shows the latest result.
 - **Limits:** each request gets at most 1 second of computing time.
@@ -158,7 +158,7 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app and runs the two jobs on a timer: the sweep for calls that still need a review, and the daily clean-up. |
 | `web/` | The demo page: HTML, CSS and JavaScript with no build step, the list of suggested places, the security headers, the fonts, the map's two pins and the copied browser libraries. |
 | `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the job card's map, the review after each call (the code checks, the AI judge, the score and the Slack message), the nightly clean-up, the signature check and the database. |
-| `tests/` | The automatic tests, with Google's real answers saved for replay. They run without the internet. `tests/web/` tests the demo page's logic with Node. |
+| `tests/` | The automatic tests, with a fake Google that only knows made-up places. They run without the internet. `tests/web/` tests the demo page's logic with Node. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |

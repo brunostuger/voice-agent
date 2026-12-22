@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from made_up_calls import BOOKED_CALL, elevenlabs_call
-from saved_google import NO_MAP, SavedGoogle, saved_google
+from made_up_google import NO_MAP, FakeGoogle, fake_google
 from sqlite_d1 import SqliteD1
 from test_after_call import FakeWeb
 from test_calls import FakeElevenLabs
@@ -85,7 +85,7 @@ def client() -> Iterator[TestClient]:
     database = D1Database(SqliteD1())
     app.dependency_overrides[get_env] = lambda: FakeEnv()
     app.dependency_overrides[get_database] = lambda: database
-    app.dependency_overrides[get_google] = lambda: saved_google()[0]
+    app.dependency_overrides[get_google] = lambda: fake_google()[0]
     app.dependency_overrides[get_review_http] = FakeWeb
     app.dependency_overrides[get_after_answering] = lambda: lambda work: work.close()
     yield TestClient(app)
@@ -306,8 +306,8 @@ def test_a_whole_call_goes_from_a_lookup_to_a_price_with_google_counted(
         "/agent/find-place",
         json={
             "role": "pickup",
-            "query": "Dodger Stadium",
-            "dropoff_query": "Santa Monica Pier",
+            "query": "Bluebird Stadium",
+            "dropoff_query": "Pelican Pier",
             "conversation_id": call,
         },
         headers=headers,
@@ -710,14 +710,18 @@ def test_the_board_shows_the_visitors_own_call_and_its_job(visits: Visits) -> No
     connection.execute(
         "INSERT INTO jobs (conversation_id, job, status, details, price_cents, discount_cents)"
         " VALUES (?, 1, 'booked', ?, 16000, 1600)",
-        (call, json.dumps({"reason": "Tow", "pickup_address": "Dodger Stadium"})),
+        (call, json.dumps({"reason": "Tow", "pickup_address": "Bluebird Stadium"})),
     )
     answer = board(visits).json()
     assert (answer["your_calls_left"], answer["demo_calls_left"]) == (1, 19)
     assert [found["conversation_id"] for found in answer["calls"]] == [call]
     assert (answer["calls"][0]["way"], answer["calls"][0]["code"]) == ("browser", None)
     (job,) = answer["calls"][0]["jobs"]
-    assert (job["service"], job["pickup"], job["you_pay_cents"]) == ("Tow", "Dodger Stadium", 14400)
+    assert (job["service"], job["pickup"], job["you_pay_cents"]) == (
+        "Tow",
+        "Bluebird Stadium",
+        14400,
+    )
 
     # Another visitor never sees it, even from the same internet address.
     visits.client.cookies.clear()
@@ -736,8 +740,8 @@ def test_the_board_has_its_own_looser_rate_limit(visits: Visits) -> None:
 
 
 @pytest.fixture
-def google(visits: Visits) -> SavedGoogle:
-    fake = SavedGoogle()
+def google(visits: Visits) -> FakeGoogle:
+    fake = FakeGoogle()
     app.dependency_overrides[get_google] = lambda: GoogleMaps(fake, "test-key")
     return fake
 
@@ -748,18 +752,18 @@ def booked_tow(visits: Visits) -> str:
     call = start_call(visits).json()["conversation_id"]
     trip = {
         "reason": "Tow",
-        "pickup_address": "Dodger Stadium",
+        "pickup_address": "Bluebird Stadium",
         "pickup_lat": 34.0612,
         "pickup_lng": -118.22,
-        "dropoff_address": "Santa Monica Pier",
-        "dropoff_lat": 34.0101,
-        "dropoff_lng": -118.4962,
+        "dropoff_address": "Pelican Pier",
+        "dropoff_lat": 34.0234,
+        "dropoff_lng": -118.5012,
     }
     plan = PriceBreakdown(
         meters=28_500,
         billed_miles=18,
         lines=[PriceLine(label="Tow", cents=160_00)],
-        route=[(34.06, -118.22), (34.01, -118.49)],
+        route=[(34.06, -118.22), (34.02, -118.5)],
     )
     visits.database._binding.connection.execute(
         "INSERT INTO jobs (conversation_id, job, status, details, price_cents, priced_trip,"
@@ -773,7 +777,7 @@ def ask_map(visits: Visits, url: str) -> Response:
     return visits.client.get(url, headers=VISITOR_ADDRESS)
 
 
-def test_a_visitor_sees_the_map_of_their_own_job(visits: Visits, google: SavedGoogle) -> None:
+def test_a_visitor_sees_the_map_of_their_own_job(visits: Visits, google: FakeGoogle) -> None:
     response = ask_map(visits, booked_tow(visits))
     assert response.status_code == 200
     assert response.content == NO_MAP.content
@@ -787,7 +791,7 @@ def test_a_visitor_sees_the_map_of_their_own_job(visits: Visits, google: SavedGo
     assert [line["used"] for line in used] == [1, 1]  # the day's count and the call's
 
 
-def test_nobody_else_sees_the_map(visits: Visits, google: SavedGoogle) -> None:
+def test_nobody_else_sees_the_map(visits: Visits, google: FakeGoogle) -> None:
     url = booked_tow(visits)
     visits.client.cookies.clear()
     assert ask_map(visits, url).status_code == 401
@@ -796,7 +800,7 @@ def test_nobody_else_sees_the_map(visits: Visits, google: SavedGoogle) -> None:
     assert google.maps == []
 
 
-def test_a_job_that_isnt_there_has_no_map(visits: Visits, google: SavedGoogle) -> None:
+def test_a_job_that_isnt_there_has_no_map(visits: Visits, google: FakeGoogle) -> None:
     url = booked_tow(visits)
     missing = ask_map(visits, url.replace("job=1", "job=2"))
     assert (missing.status_code, missing.headers["cache-control"]) == (404, "no-store")
@@ -805,7 +809,7 @@ def test_a_job_that_isnt_there_has_no_map(visits: Visits, google: SavedGoogle) -
     assert google.maps == []
 
 
-def test_one_call_cant_use_up_the_days_maps(visits: Visits, google: SavedGoogle) -> None:
+def test_one_call_cant_use_up_the_days_maps(visits: Visits, google: FakeGoogle) -> None:
     url = booked_tow(visits)
     most = budget.PER_CALL["static_map"]
     answers = [ask_map(visits, url).status_code for _ in range(most + 1)]
@@ -815,7 +819,7 @@ def test_one_call_cant_use_up_the_days_maps(visits: Visits, google: SavedGoogle)
 
 @pytest.mark.parametrize("problem", ["refused", "failing", "error on the map", "dropped"])
 def test_a_map_that_fails_says_so_and_isnt_kept(
-    visits: Visits, google: SavedGoogle, problem: str, monkeypatch: pytest.MonkeyPatch
+    visits: Visits, google: FakeGoogle, problem: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def dropped(url: str, params: object) -> Picture:
         raise RuntimeError("Network connection lost")
@@ -833,7 +837,7 @@ def test_a_map_that_fails_says_so_and_isnt_kept(
     assert response.json() == {"detail": "The map isn't loading"}
 
 
-def test_the_map_has_the_boards_rate_limit(visits: Visits, google: SavedGoogle) -> None:
+def test_the_map_has_the_boards_rate_limit(visits: Visits, google: FakeGoogle) -> None:
     url = booked_tow(visits)
     visits.board_limit.limit = 2
     assert [ask_map(visits, url).status_code for _ in range(3)] == [200, 200, 429]

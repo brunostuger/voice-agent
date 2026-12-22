@@ -30,7 +30,7 @@ PLAN = PriceBreakdown(
     meters=28_500,
     billed_miles=18,
     lines=[PriceLine(label="Tow", cents=160_00)],
-    route=[(34.06, -118.22), (34.01, -118.49)],
+    route=[(34.06, -118.22), (34.02, -118.5)],
 ).model_dump_json()
 
 
