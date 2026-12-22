@@ -34,10 +34,11 @@ def ask(role: str, query: str, **fields: object) -> tuple[FindPlaceAnswer, list[
 
 def test_no_answer_from_google_is_kept_in_the_repo() -> None:
     # Google allows keeping map points for 30 days at most, and a file in git stays forever.
-    # A saved answer would be a JSON file; the made-up ones are in made_up_google.py. The one
-    # JSON file here is what the AI judge said about made-up calls.
+    # A saved answer would be a JSON file; the made-up ones are in made_up_google.py. The two
+    # JSON files here are what the AI judge said about made-up calls, and the numbers measured
+    # in the ten test calls (never their words, which hold Google's addresses).
     saved = {file.name for file in Path(__file__).parent.rglob("*.json")}
-    assert saved == {"judge_answers.json"}
+    assert saved == {"judge_answers.json", "robot_results.json"}
 
 
 # ---------------------------------------------------------------- places that are found
@@ -249,19 +250,18 @@ def test_pickup_and_drop_off_said_together_are_looked_up_together() -> None:
     assert "Are both of those correct?" in answer.message_for_agent
 
 
-QUESTION_WORDS = ("year", "make and model", "color", "neutral", "what's wrong")
-
-
-def test_a_confirmed_place_never_lists_the_questions_to_ask_next() -> None:
-    # A list here made the agent ask again for things the caller had already said.
+def test_after_a_confirmed_place_the_agent_goes_back_to_what_the_caller_said() -> None:
+    # The first version was a list of questions, and the agent worked down it, even for things
+    # the caller had said. The second only said "never ask it again", and it still asked. These
+    # words were chosen by replaying real calls (see "Ten test calls" in the main README).
     both, _ = ask("pickup", "Bluebird Stadium", dropoff_query="Pelican Pier")
     one, _ = ask("dropoff", "Pelican Pier", **NEAR_OBSERVATORY)
     nearest, _ = ask("dropoff", "auto repair shop", nearest=True, **NEAR_OBSERVATORY)
     pickup, _ = ask("pickup", "Owl Hill Observatory")
     for answer in (both, one, nearest, pickup):
-        assert "go on to the next detail you don't have yet" in answer.message_for_agent
-        assert "never ask it again" in answer.message_for_agent
-        assert not any(word in answer.message_for_agent for word in QUESTION_WORDS)
+        assert "read the caller's own words about this job again" in answer.message_for_agent
+        assert "Ask only the first thing they never said" in answer.message_for_agent
+        assert "use get_quote right away when nothing is missing" in answer.message_for_agent
 
 
 def test_after_a_crash_pickup_the_insurance_question_comes_before_the_drop_off() -> None:

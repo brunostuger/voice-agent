@@ -63,7 +63,7 @@ def test_a_mistake_takes_points_and_hides_long_numbers() -> None:
     found = score("booked", [Mistake("asked_twice", "is it 310 555 0147")], judged(), False)
     assert found.points == 9
     [reason] = [reason for reason in found.reasons if reason.points == -1]
-    assert reason.text == "Asked the same question twice"
+    assert reason.text == "Asked for something the caller had already said"
     assert reason.quote == "is it [long number]"
 
 

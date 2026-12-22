@@ -15,6 +15,7 @@ from towdemo.calls import (
     get_call_token,
 )
 from towdemo.google import HttpError, JsonObject
+from towdemo.models import GetQuoteRequest
 
 pytestmark = pytest.mark.anyio
 
@@ -180,6 +181,23 @@ def test_the_values_match_what_the_tools_say() -> None:
     assert values["fuel_gallons"] == str(quotes.FUEL_GALLONS)
     assert values["storage_per_day"] == "50"
     assert values["transfer_available"] == "no"
+
+
+def test_the_agent_and_get_quote_agree_about_a_box_truck() -> None:
+    # The opening values once said "we don't tow box trucks" while get_quote passed them on.
+    capacity = call_start_values()["towing_capacity"]
+    assert "box trucks" in capacity and "never turn one down" in capacity
+    assert "weight_class 3" in capacity  # get_quote doesn't know every truck by name
+    assert "don't tow" not in capacity
+    request = GetQuoteRequest(
+        reason="Tow",
+        vehicle_type="box truck",
+        pickup_address="90 Made Up Street, Vernon",
+        pickup_lat=34.0,
+        pickup_lng=-118.2,
+    )
+    answer = quotes.too_heavy(request)
+    assert answer is not None and answer.transfer and not answer.decline
 
 
 def test_a_browser_call_says_plainly_that_it_has_no_caller_number() -> None:

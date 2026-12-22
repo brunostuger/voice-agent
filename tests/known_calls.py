@@ -459,7 +459,10 @@ PRACTICE_CALLS = [
         price="accepted",
         pushback="none",
         mood="calm",
-        lost=["Asked the same question twice", "Left the caller waiting more than 8 seconds"],
+        lost=[
+            "Asked for something the caller had already said",
+            "Left the caller waiting more than 8 seconds",
+        ],
         score=8,
     ),
     KnownCall(

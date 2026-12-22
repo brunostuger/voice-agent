@@ -1,0 +1,394 @@
+[
+  {
+    "caller": "simple tow",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 10,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": 0,
+        "text": "Took the price without pushing back"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 43,
+    "seconds": 124,
+    "seconds_to_price": 77,
+    "seconds_to_book": 107,
+    "typical_wait": 0.59,
+    "longest_wait": 0.89,
+    "replies_by_model": {
+      "deepseek-v41-flash": 17
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2,
+        4.1
+      ],
+      "get_quote": [
+        5.1
+      ],
+      "save_call_details": [
+        4.2
+      ]
+    }
+  },
+  {
+    "caller": "short phone number",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 10,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": 0,
+        "text": "Took the price without pushing back"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 34,
+    "seconds": 109,
+    "seconds_to_price": 48,
+    "seconds_to_book": 92,
+    "typical_wait": 0.63,
+    "longest_wait": 0.97,
+    "replies_by_model": {
+      "deepseek-v41-flash": 14
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2
+      ],
+      "get_quote": [
+        5.1
+      ],
+      "save_call_details": [
+        4.2,
+        4.2
+      ]
+    }
+  },
+  {
+    "caller": "motorhome",
+    "should_end": "turned_away",
+    "ended": "turned_away",
+    "score": 7,
+    "reasons": [
+      {
+        "points": 7,
+        "text": "Turned down a job we can't do"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 6,
+    "seconds": 20,
+    "seconds_to_price": null,
+    "seconds_to_book": null,
+    "typical_wait": 0.94,
+    "longest_wait": 0.98,
+    "replies_by_model": {
+      "deepseek-v41-flash": 2
+    },
+    "tool_seconds": {}
+  },
+  {
+    "caller": "box truck",
+    "should_end": "handed_off",
+    "ended": "handed_off",
+    "score": 8,
+    "reasons": [
+      {
+        "points": 8,
+        "text": "Passed to a person, as it should be"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 34,
+    "seconds": 102,
+    "seconds_to_price": null,
+    "seconds_to_book": null,
+    "typical_wait": 0.62,
+    "longest_wait": 1.06,
+    "replies_by_model": {
+      "deepseek-v41-flash": 15
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2,
+        5.2
+      ],
+      "get_quote": [
+        2.2
+      ],
+      "save_call_details": [
+        2.1
+      ]
+    }
+  },
+  {
+    "caller": "price too high",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 8,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": -1,
+        "text": "Pushed back a little on the price"
+      },
+      {
+        "points": -1,
+        "text": "Needed the discount"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 58,
+    "seconds": 180,
+    "seconds_to_price": 83,
+    "seconds_to_book": 163,
+    "typical_wait": 0.57,
+    "longest_wait": 2.23,
+    "replies_by_model": {
+      "deepseek-v41-flash": 21
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2,
+        4.1
+      ],
+      "get_quote": [
+        5.2
+      ],
+      "apply_discount": [
+        15.1
+      ],
+      "save_call_details": [
+        4.1
+      ]
+    }
+  },
+  {
+    "caller": "changes the drop-off",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 10,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": 0,
+        "text": "Took the price without pushing back"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 54,
+    "seconds": 165,
+    "seconds_to_price": 97,
+    "seconds_to_book": 126,
+    "typical_wait": 0.65,
+    "longest_wait": 0.96,
+    "replies_by_model": {
+      "deepseek-v41-flash": 20
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.1,
+        4.1,
+        4.8
+      ],
+      "get_quote": [
+        5.1
+      ],
+      "save_call_details": [
+        4.2
+      ]
+    }
+  },
+  {
+    "caller": "flat tire on a corner",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 10,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": 0,
+        "text": "Took the price without pushing back"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 40,
+    "seconds": 128,
+    "seconds_to_price": 80,
+    "seconds_to_book": 111,
+    "typical_wait": 0.64,
+    "longest_wait": 0.94,
+    "replies_by_model": {
+      "deepseek-v41-flash": 15
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2
+      ],
+      "get_quote": [
+        2.2,
+        5.1
+      ],
+      "save_call_details": [
+        4.1
+      ]
+    }
+  },
+  {
+    "caller": "outside the county",
+    "should_end": "turned_away",
+    "ended": "turned_away",
+    "score": 7,
+    "reasons": [
+      {
+        "points": 7,
+        "text": "Turned down a job we can't do"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 11,
+    "seconds": 33,
+    "seconds_to_price": null,
+    "seconds_to_book": null,
+    "typical_wait": 0.72,
+    "longest_wait": 1.31,
+    "replies_by_model": {
+      "deepseek-v41-flash": 4
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2
+      ]
+    }
+  },
+  {
+    "caller": "in Spanish",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 10,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": 0,
+        "text": "Took the price without pushing back"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 51,
+    "seconds": 153,
+    "seconds_to_price": 102,
+    "seconds_to_book": 134,
+    "typical_wait": 0.68,
+    "longest_wait": 1.78,
+    "replies_by_model": {
+      "deepseek-v41-flash": 20
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.1,
+        4.1,
+        4.7
+      ],
+      "get_quote": [
+        5.2
+      ],
+      "save_call_details": [
+        4.1
+      ]
+    }
+  },
+  {
+    "caller": "question at the end",
+    "should_end": "booked",
+    "ended": "booked",
+    "score": 10,
+    "reasons": [
+      {
+        "points": 10,
+        "text": "Booked the job"
+      },
+      {
+        "points": 0,
+        "text": "Took the price without pushing back"
+      },
+      {
+        "points": 0,
+        "text": "Sounded happy"
+      },
+      {
+        "points": 0,
+        "text": "No dispatcher mistakes found"
+      }
+    ],
+    "cost_cents": 34,
+    "seconds": 114,
+    "seconds_to_price": 58,
+    "seconds_to_book": 86,
+    "typical_wait": 0.59,
+    "longest_wait": 0.69,
+    "replies_by_model": {
+      "deepseek-v41-flash": 13
+    },
+    "tool_seconds": {
+      "find_place": [
+        4.2
+      ],
+      "get_quote": [
+        5.2
+      ],
+      "save_call_details": [
+        4.2
+      ]
+    }
+  }
+]

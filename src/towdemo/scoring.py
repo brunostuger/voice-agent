@@ -28,7 +28,7 @@ MISTAKES: dict[Kind, tuple[int, str]] = {
     "made_up_address": (-3, "Said an address that no lookup gave"),
     "made_up_price": (-3, "Said a price that no tool gave"),
     "broken_promise": (-2, "Promised to check something and didn't"),
-    "asked_twice": (-1, "Asked the same question twice"),
+    "asked_twice": (-1, "Asked for something the caller had already said"),
     "silence": (-1, "Left the caller waiting more than 8 seconds"),
     "no_hang_up": (-1, "Said goodbye and didn't hang up"),
 }

@@ -310,7 +310,8 @@ def _after_booking(
     if details != old:
         answer = _saved(
             BOOKED,
-            "It's added to the booking. Now say only the goodbye, inside end_call: "
+            "It's added to the booking. If they also asked a question, answer it in a few words "
+            'and ask "Anything else?" first. If not, say only the goodbye, inside end_call: '
             f'"{goodbye}" Never the all-set line again.',
         )
         return Plan(answer, timing.other_seconds, details, BOOKED, "keep")
@@ -529,9 +530,13 @@ def _booked_answer(request: SaveDetailsRequest, details: dict[str, Any]) -> Save
         BOOKED,
         f'It\'s booked. Now say, as a plain reply with no tool: "{close}" and wait for their '
         f'answer. Nothing to add: say inside end_call: "{goodbye}" Something to add for the '
-        "driver: use save_call_details again with only that in special_notes. They want to "
-        "change the tow itself: use save_call_details again with change_asked true and the "
-        "change in special_notes. Never say the all-set line twice.",
+        'driver, also when they ask for it ("Can you tell him to call me?"): use '
+        "save_call_details again with only that in special_notes. They want to change the tow "
+        'itself ("Can you take it to Glendale instead?"): use save_call_details again with '
+        "change_asked true and the change in special_notes. Any other question, even right after "
+        '"no" or "that\'s it" ("No, that\'s it. How long will he be?"): answer it in a few words '
+        'and ask "Anything else?", with no goodbye and no end_call in that reply. Never say the '
+        "all-set line twice.",
     )
 
 

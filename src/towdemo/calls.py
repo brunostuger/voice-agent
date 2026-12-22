@@ -159,10 +159,15 @@ SPECIAL_VEHICLES = (
 )
 
 TOWING_CAPACITY = (
-    "We tow light-duty vehicles, up to weight class 3: cars, SUVs and small pickups, "
-    "full-size pickups and vans, heavier pickups like one-tons. We don't tow medium or "
-    "heavy-duty trucks, like box trucks, buses or semis. Motorcycles too. Heavy-duty: no."
+    "Our regular tow trucks take cars, SUVs, vans, motorcycles and regular pickups. Heavier "
+    "work trucks, like box trucks, buses and semis: yes, with a bigger tow truck, and a PERSON "
+    "(our heavy-duty dispatcher) calls back with that price. So never turn one down: take the "
+    "pickup, the drop-off and the vehicle like for any tow, then use get_quote with "
+    "weight_class 3, which tells you what to say."
 )
+"""What the agent answers about size. It has to agree with get_quote, which passes a heavier
+truck to a person (too_heavy in quotes.py). Big pickups aren't in it: get_quote asks about
+those itself, and prices the regular ones."""
 
 
 def values_fingerprint(values: dict[str, Any]) -> str:

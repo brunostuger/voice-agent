@@ -98,7 +98,7 @@ Call (424) 367-1421, type a visitor's 4-digit code (from `/api/code`), and talk 
 When a call ends, the server reads it back from ElevenLabs, gives it a score from 1 to 10 with the reasons, writes down how long it really lasted and about what it cost, shows all of that to the visitor, and posts a short message in Slack.
 
 - **The score is a receipt.** A call starts with points for how it ended (10 for a booking, 8 when a person has to take over, 7 when it's a job we don't do, 6 for a price the caller didn't take, 4 when it ended before a price), and each problem takes points off (every number is in `scoring.py`). The reasons are listed with their points, and they always add up to the score (it never goes below 1).
-- **Plain code finds the dispatcher's mistakes** (`checks.py`). Did it promise to look something up and never do it? Did it say an address no lookup gave, or a price no tool gave? Did it ask the same question twice, leave the caller in silence for more than 8 seconds, or say goodbye without hanging up? The call's record shows every tool that ran and what it answered, so no AI is needed for this. When the record isn't clear, the dispatcher gets the benefit of the doubt. The agent's prices come back in words ("one hundred sixty dollars"), so the code reads number words too.
+- **Plain code finds the dispatcher's mistakes** (`checks.py`). Did it promise to look something up and never do it? Did it say an address no lookup gave, or a price no tool gave? Did it ask for something the caller had already said, leave the caller in silence for more than 8 seconds, or say goodbye without hanging up? The call's record shows every tool that ran and what it answered, so no AI is needed for this. When the record isn't clear, the dispatcher gets the benefit of the doubt. The agent's prices come back in words ("one hundred sixty dollars"), so the code reads number words too.
 - **An AI judge answers what code can't see** (`judge.py`): what the caller did with the price, how much they pushed back, and their mood. It's OpenAI's cheapest current model, and it only picks answers from a fixed list. Plain Python turns the answers into points, so the same answers always give the same score, and a caller can't talk the judge into writing something of its own.
 - **The judge has to show proof.** Each answer comes with the caller's exact words, and the code looks for those words in the call. An answer with no real quote never takes points off.
 - **Each call is scored once and posted once.** ElevenLabs can send the same report twice. Before anything paid runs, the server claims the call in the database with one SQL statement, and only one claim can win. A test sends the same report several times at the same moment and checks that the judge and Slack each hear about it once.
@@ -121,6 +121,38 @@ I gave the scorer an exam: 30 made-up calls (`tests/known_calls.py`), each with 
 - **What it caught.** Both misses in the first run were in my code, and the AI had every answer right. A job we turn down, like an RV or a car outside the county, counted as a call that ended before there was a price. While fixing that, I found that the live agent turns down RVs in its own words, without asking a tool, so I reworded the RV practice call to match (its right score stayed the same). In the next run the judge slipped on one practice call, in 1 of its 3 reads, so I made that line of its instructions clearer.
 - **It runs again on every push.** The judge's answers are saved in `tests/judge_answers.json`, and the tests replay them with no key and no internet. They let the judge slip once in its 3 reads of a call, never twice. If the judge's instructions, its model or a call changes, the tests fail until the exam is taken again with the real judge.
 - **What it doesn't prove.** 30 calls is a small exam, and I made them up so that each has one clear right answer. Real callers can be harder to read.
+
+## Ten test calls
+
+A robot caller tries the real dispatcher over the internet. An AI plays the caller, the Mac's own voice says the words, and the sound goes to the agent in real time, so it has to listen like it does on the phone (`tests/robot_caller.py`). The ten callers are made up (`tests/robot_callers.py`), and each one checks something else: a phone number with no area code, a motorhome, a price that's too high, a drop-off that changes, a caller who only speaks Spanish. I made these ten calls on December 22, 2026, before the fixes below.
+
+| Caller | How it ended | Time to book | Cost | Score |
+|---|---|---|---|---|
+| Simple tow | Booked | 107 s | $0.43 | 10 |
+| Short phone number | Booked | 92 s | $0.34 | 10 |
+| Motorhome | Turned down |  | $0.06 | 7 |
+| Box truck | Passed to a person |  | $0.34 | 8 |
+| Price too high | Booked | 163 s | $0.58 | 8 |
+| Changes the drop-off | Booked | 126 s | $0.54 | 10 |
+| Flat tire on a corner | Booked | 111 s | $0.40 | 10 |
+| Outside the county | Turned down |  | $0.11 | 7 |
+| In Spanish | Booked | 134 s | $0.51 | 10 |
+| Question at the end | Booked | 86 s | $0.34 | 10 |
+
+- **It ended right in all 10 calls.** The 7 bookings took 86 to 163 seconds (the middle one 111) and cost about 45 cents each. After each thing a caller said, the dispatcher usually started talking in about 0.6 seconds, and never took longer than 2.2. A lookup adds 4 to 5 seconds, after it says something like "one sec, I'll pull that up", and the discount hold takes 15 on purpose. Its backup AI model was never needed.
+- **What failed.** Two callers were asked for something they had already said. One opened with "my white 2021 Tesla won't turn on" and was still asked for the year, the make, the color and what happened. The score missed it and gave that call a 10.
+- **How I found out how often.** One call can go well by luck. So I took real calls up to the moment before the mistake, and asked the live agent for its next line 20 times, with ElevenLabs' testing tool.
+
+| The moment | Went wrong before | After the fix |
+|---|---|---|
+| The caller described the car, its color and the problem in the first sentence | 9 of 26 | 0 of 36 |
+| The caller said "it died, but it goes into neutral" | 22 of 40 | 0 of 36 |
+| After the booking: "That's it. How long will the driver take?" | 15 of 29 | 0 of 29 |
+
+- **The fix is in what the tools tell the agent.** Its script already said "never ask again" three times. Now, right after a place is confirmed, the lookup's answer sends it back to the caller's own words, with an example. Each row is two versions of the moment in different words, so a fix that only works for my example would show. Some replays never finished, and those aren't counted. I also replayed moments where it should still ask, like a caller who only said "it won't start", and it never skipped a question it needed.
+- **The score sees it now.** `checks.py` takes a point off when the dispatcher asks for the car, its color or neutral after the caller said it in one of the most common English ways. What it can't read for sure, it doesn't judge.
+- **What's left.** It still asked 2 of 17 Tesla owners whether the car goes into neutral, which its script says never to ask about an electric car.
+- **What it doesn't prove.** A computer voice in a quiet room is easier to understand than a person next to a freeway.
 
 ## What's kept, and for how long
 
@@ -173,7 +205,7 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app and runs the two jobs on a timer: the sweep for calls that still need a review, and the daily clean-up. |
 | `web/` | The demo page: HTML, CSS and JavaScript with no build step, the list of suggested places, the security headers, the fonts, the map's two pins and the copied browser libraries. |
 | `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the job card's map, the review after each call (the code checks, the AI judge, the score and the Slack message), the nightly clean-up, the signature check and the database. |
-| `tests/` | The automatic tests, with a fake Google that only knows made-up places. They run without the internet. The judge's exam is here too: 30 made-up calls with their right scores. `tests/web/` tests the demo page's logic with Node. |
+| `tests/` | The automatic tests, with a fake Google that only knows made-up places. They run without the internet. The judge's exam is here too (30 made-up calls with their right scores), and so is the robot caller that makes real test calls. `tests/web/` tests the demo page's logic with Node. |
 | `migrations/` | The SQL that makes the database tables, one numbered file per change. |
 | `quote.py` | A command that prints a price, for anyone who downloads the code. No accounts needed. |
 | `.github/workflows/` | The checks GitHub runs on every push: style, types and tests. |
@@ -197,6 +229,7 @@ node --test tests/web/   # run the demo page's tests
 uv run mypy              # check the types
 uv run quote.py tow --miles 12   # print a price
 uv run --env-file .env tests/judge_exam.py   # give the real AI judge its exam (about a cent)
+uv run --env-file .env tests/robot_caller.py "simple tow"   # one real test call (a Mac, about 45 cents)
 uv run pywrangler d1 migrations apply brunostuger-demo-db --local   # make the local database
 uv run pywrangler dev    # run the Worker and the page locally at http://localhost:8787
 ```

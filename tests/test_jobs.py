@@ -115,6 +115,8 @@ async def test_a_yes_with_a_price_is_booked_and_gets_the_close(
     assert ALL_SET in answer.message_for_agent
     assert SEE_YOU in answer.message_for_agent
     assert "Never say the all-set line twice" in answer.message_for_agent
+    # "That's it. How long will he be?" once got a goodbye instead of an answer.
+    assert "Any other question, even right after" in answer.message_for_agent
     [row] = rows(fake)
     assert row["status"] == "booked"
     assert row["saves"] == 1

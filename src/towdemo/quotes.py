@@ -512,11 +512,19 @@ def vehicle_size_question(request: GetQuoteRequest) -> GetQuoteAnswer | None:
 
 def too_heavy(request: GetQuoteRequest) -> GetQuoteAnswer | None:
     """A truck too heavy for our tow trucks goes to a person, before any other question.
-    That counts for pulling one out (Winch Out) too."""
+    That counts for pulling one out (Winch Out) too. The words catch the usual ones, and
+    weight class 3 any truck the agent was told is a heavier one."""
+    if request.vehicle_type.strip().lower() == "motorcycle":
+        return None  # a BMW F 650 is a motorcycle, a Ford F-650 a heavy truck
+    if request.reason == "Accident":
+        # The caller's words about a crash often name the other car ("a food truck hit me").
+        request = request.model_copy(update={"vehicle_said": ""})
     words = _vehicle_words(request)
-    if words & VOLKSWAGEN:
-        words = words - {"bus"}
-    if request.reason in (*TOW_SERVICES, "Winch Out") and words & HEAVY_WORDS:
+    for name, not_heavy in LOOKALIKES:
+        if words & name:
+            words = words - not_heavy
+    heavy = bool(words & HEAVY_WORDS) or (request.weight_class or 0) >= 3
+    if request.reason in (*TOW_SERVICES, "Winch Out") and heavy:
         return _heavy_truck_answer()
     return None
 
@@ -599,11 +607,17 @@ HEAVY_WORDS = {
     "f450", "f550", "f650", "f750", "npr", "nqr", "nrr", "hino", "freightliner", "kenworth",
     "peterbilt", "mack", "semi", "semitruck", "18wheeler", "bigrig", "tractor", "boxtruck", "e450",
     "bus", "schoolbus", "shuttlebus", "uhaul", "movingtruck", "dumptruck", "ram4500", "ram5500",
-    "4500hd", "5500hd", "6500hd",
+    "4500", "5500", "6500", "4500hd", "5500hd", "6500hd", "garbagetruck", "cementtruck",
+    "foodtruck", "deliverytruck", "firetruck", "international", "navistar", "fuso",
 }  # fmt: skip
 """Trucks too heavy for our tow trucks: a person takes these, like a heavier work truck."""
-VOLKSWAGEN = {"vw", "volkswagen"}
-"""A VW bus is a van, not a heavy bus."""
+LOOKALIKES = (
+    ({"vw", "volkswagen"}, {"bus"}),
+    ({"mercedes", "mercedesbenz", "benz"}, {"e450"}),
+    ({"scout", "travelall"}, {"international"}),
+)
+"""Ordinary cars that share a word with a heavy truck: a VW bus is a van, a Mercedes E450 a
+sedan (Ford's E-450 is a truck), and an International Scout an old SUV."""
 
 
 def _vehicle_words(request: GetQuoteRequest) -> set[str]:

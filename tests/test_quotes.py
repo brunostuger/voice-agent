@@ -25,7 +25,7 @@ from towdemo.models import (
     GetQuoteRequest,
     PriceBreakdown,
 )
-from towdemo.quotes import Timing, _details, apply_discount, get_quote, say_when
+from towdemo.quotes import Timing, _details, apply_discount, get_quote, say_when, too_heavy
 
 # Lets pytest run the async tests, with anyio (it comes with FastAPI).
 pytestmark = pytest.mark.anyio
@@ -1003,11 +1003,25 @@ def test_counts_with_a_fraction_count_as_not_known() -> None:
         "Ford F 450",
         "Blue Bird school bus",
         "Ford E-350 shuttle bus",
+        "a garbage truck",
+        "Chevrolet 4500",
+        "International 4300",
     ],
 )
 async def test_every_heavy_truck_goes_to_a_person(said: str) -> None:
     answer = await Desk().quote(tow(vehicle_make="", vehicle_model="", vehicle_said=said))
     assert answer.transfer is True
+
+
+@pytest.mark.parametrize("reason", ["Tow", "Winch Out"])
+async def test_a_heavy_truck_with_an_unknown_name_goes_to_a_person(reason: str) -> None:
+    truck: dict[str, Any] = {
+        "vehicle_make": "Sterling",
+        "vehicle_model": "Acterra",
+        "weight_class": 3,
+    }
+    answer = await Desk().quote(tow(reason=reason, **truck))
+    assert answer.transfer is True and answer.price is None
 
 
 async def test_only_five_stops_are_kept() -> None:
@@ -1081,6 +1095,21 @@ async def test_a_vw_bus_or_a_car_with_a_box_is_not_a_heavy_truck() -> None:
     assert element.transfer is None
 
 
+@pytest.mark.parametrize(
+    "car",
+    [
+        {"vehicle_make": "Mercedes-Benz", "vehicle_model": "E450"},
+        {"vehicle_make": "Mercedes", "vehicle_model": "E 450"},
+        {"vehicle_make": "International", "vehicle_model": "Scout"},
+        {"vehicle_make": "BMW", "vehicle_model": "F 650 GS", "vehicle_type": "motorcycle"},
+    ],
+)
+async def test_a_car_that_shares_a_name_with_a_truck_gets_a_price(car: dict[str, Any]) -> None:
+    assert too_heavy(tow(**car)) is None
+    truck = too_heavy(tow(vehicle_make="Ford", vehicle_model="E-450"))
+    assert truck is not None and truck.transfer is True
+
+
 async def test_pulling_out_a_heavy_truck_also_goes_to_a_person() -> None:
     answer = await Desk().quote(
         tow(reason="Winch Out", vehicle_make="Freightliner", vehicle_model="Cascadia")
@@ -1131,6 +1160,11 @@ async def test_a_broken_character_never_crashes_the_price() -> None:
 async def test_a_crash_description_never_makes_a_car_a_heavy_truck() -> None:
     answer = await Desk().quote(tow(reason="Accident", vehicle_said="a bus rear-ended it"))
     assert answer.transfer is None
+    # The same before the caller has said what they drive
+    unknown = tow(
+        reason="Accident", vehicle_make="", vehicle_model="", vehicle_said="a food truck hit me"
+    )
+    assert too_heavy(unknown) is None
 
 
 @pytest.mark.parametrize("model", ["U-Haul", "5500HD", "dump truck", "moving truck"])

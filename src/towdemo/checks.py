@@ -7,7 +7,8 @@ agent gets the benefit of the doubt:
 - It promised to look something up or save it, and never did.
 - It said a house number that no lookup gave and the caller never said.
 - It said a price that no tool gave and the caller never said.
-- It asked the same question again, word for word, after the caller answered it.
+- It asked the same question again, word for word, after the caller answered it, or it asked
+  about the car, its color or neutral when the caller had already said it.
 - It left the caller waiting in silence for more than 8 seconds.
 - It said goodbye and didn't hang up.
 
@@ -78,6 +79,51 @@ NO_ANSWER = re.compile(
 )
 """Something a caller says that doesn't answer the question: "sorry, I didn't catch that",
 "hold on" or only "um". Asking again after it is fair."""
+MAKES = (
+    "acura|audi|bmw|buick|cadillac|chevrolet|chevy|chrysler|dodge|fiat|ford|gmc|honda|hyundai"
+    "|infiniti|jaguar|jeep|kia|lexus|lincoln|mazda|mercedes|mini cooper|mitsubishi|nissan|pontiac"
+    "|porsche|ram|rivian|saturn|scion|subaru|tesla|toyota|volkswagen|volvo|vw"
+)
+COLORS = "black|white|silver|gr[ae]y|red|blue|green|gold|beige|brown|maroon|tan|orange|yellow"
+THEIR_CAR = (
+    r"\b(?:my|(?:it's|it is|my (?:car|truck|van|suv) is|i have|i've got|i got|i'm driving) an?)"
+)
+THE_CAR = r"(?:it|(?:the|your) (?:car|vehicle|truck|suv|van))"
+SAID_BEFORE = (
+    # "my gray 2015 Honda Civic": the year, the make, and a model with a capital or a number
+    (
+        re.compile(rf"(?i:{THEIR_CAR}(?: \w+){{0,2}} (?:19|20)\d\d (?:{MAKES})) [A-Z0-9]"),
+        re.compile(r"\byear,? make,? and model\b", re.IGNORECASE),
+    ),
+    (
+        re.compile(
+            rf"{THEIR_CAR}(?: \w+)? (?:{COLORS}) (?:(?:19|20)\d\d )?(?:{MAKES})\b", re.IGNORECASE
+        ),
+        re.compile(rf"\bwhat color(?:'s| is) {THE_CAR}\b", re.IGNORECASE),
+    ),
+    # Only at the start of a thought, so "I can't tell whether it goes into neutral" isn't one
+    (
+        re.compile(
+            r"(?:^|[,.;] |\b(?:and|but|yes|yeah|yep) )"
+            r"(?:it(?:'s| is| goes| does go| won't go| doesn't go)|i(?:'ve)? (?:already )?put it)"
+            r" (?:in|into) neutral\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\bdoes it go (?:in|into) neutral\b", re.IGNORECASE),
+    ),
+)
+"""What a caller may say before being asked, and the question it already answers: "my gray 2015
+Honda Civic" answers "what's the year, make and model?" and "what color is it?". These are the
+most common English ways to say it. What they don't catch isn't judged."""
+CHANGED = re.compile(
+    r"\b(?:actually|instead|another|other|different|sorry|wrong|what if|also|too|two|second|both"
+    r"|hit|hold on|hang on|wait|and (?:an?|my)|rear.ended|crashed|ran into|as well|dealer\w*"
+    r"|is fine)\b|\bno,|'s (?:car|truck|van|suv)\b",
+    re.IGNORECASE,
+)
+"""Words that say something changed or that there's a second car, so asking again is fair."""
+UNSURE = re.compile(r"\b(?:maybe|not sure|don't know|can't tell|or (?:park|not))\b", re.IGNORECASE)
+"""A caller who isn't sure hasn't answered."""
 LONGEST_OKAY = 3
 """A caller's answer with more words than this ("okay, thank you") says something new."""
 SHORTEST_QUESTION = 4
@@ -101,7 +147,7 @@ def find_mistakes(record: CallRecord) -> list[Mistake]:
         broken_promise,
         made_up_address,
         made_up_price,
-        asked_twice,
+        asked_again,
         long_silence,
         no_hang_up,
     )
@@ -161,6 +207,11 @@ def made_up_price(record: CallRecord) -> Mistake | None:
     return None
 
 
+def asked_again(record: CallRecord) -> Mistake | None:
+    """The agent asked for something it had already been told, in either of two ways."""
+    return asked_twice(record) or already_told(record)
+
+
 def asked_twice(record: CallRecord) -> Mistake | None:
     """The agent asked a question it already had an answer to, word for word. Not counted:
     a caller who didn't really answer (see NO_ANSWER) or asked it to wait, one of two
@@ -188,6 +239,29 @@ def asked_twice(record: CallRecord) -> Mistake | None:
                 return Mistake("asked_twice", min(again))
             asked = asked | questions
             how_many += event.text.count("?")
+    return None
+
+
+def already_told(record: CallRecord) -> Mistake | None:
+    """The agent asked for the car, its color or neutral after the caller had said it on their
+    own. It starts fresh when the caller changes something, and after a price or a booking,
+    because a question after that is about another car or another job."""
+    told: list[re.Pattern[str]] = []  # the questions the caller's words have answered so far
+    for event in record.events:
+        if isinstance(event, ToolUse):
+            if event.name in ("get_quote", "save_call_details"):
+                told = []
+        elif event.by_caller:
+            if CHANGED.search(event.text):
+                told = []
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+", event.text):
+                if not NO_ANSWER.search(sentence) and not UNSURE.search(sentence):
+                    told += [question for said, question in SAID_BEFORE if said.search(sentence)]
+        else:
+            for asked in _questions(event.text):
+                if any(question.search(asked) for question in told):
+                    return Mistake("asked_twice", _plain(asked))
     return None
 
 

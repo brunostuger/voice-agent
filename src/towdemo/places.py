@@ -527,12 +527,19 @@ async def _wait_until(moment: float) -> None:
 
 # ---------------------------------------------------------------- the dispatcher's next words
 
-# No list of questions here: given a list, the agent worked down it and asked again for
-# things the caller had already said. Its script says what to ask and in what order.
+# These words are tested on the live agent (see "Ten test calls" in the main README). Only
+# telling it "never ask again" wasn't enough: it still asked callers for a car they had
+# described in their first sentence. Sending it back to their words, with an example, was.
 NEXT_DETAIL = (
-    "go on to the next detail you don't have yet. Anything the caller already said, "
-    "anywhere in the call (their first sentence too), is answered: never ask it again. "
-    "When nothing is missing, use get_quote."
+    "read the caller's own words about this job again, from their first sentence on, and skip "
+    "everything they already said: the car (year, make and model), its color, what's wrong, "
+    "neutral. Ask only the first thing they never said, and use get_quote right away when "
+    'nothing is missing. Example for a tow: "My blue 2016 Jetta died" gives the car, the color '
+    "and what's wrong, so only neutral is left (your steps say who never gets that question, "
+    "like an electric car, a flat tire, a crash or any service that isn't a tow). Listen for "
+    "neutral when they say what's wrong: if they say it rolls, or that it is or goes in "
+    "neutral, that's answered too: never ask it, and with nothing else missing your next reply "
+    "is get_quote."
 )
 
 NEXT_STEP = {

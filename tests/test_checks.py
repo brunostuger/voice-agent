@@ -168,6 +168,69 @@ def test_asking_again_is_fine_when_there_was_no_answer_or_its_a_second_job(
     assert mistakes(COLOR, *between, COLOR) == []
 
 
+@pytest.mark.parametrize(
+    ("said", "asked"),
+    [
+        ("My white 2021 Tesla Model 3 won't start.", "What's the year, make and model of it?"),
+        ("My white 2021 Tesla Model 3 won't start.", "Got it. And what color is it?"),
+        ("I have a gray Honda with a flat.", "Okay, and what color is it?"),
+        ("Can you help me? My white 2021 Tesla Model 3 died.", "And what color is the car?"),
+        ("My car is a gray 2015 Honda Civic.", "What's the year, make and model of it?"),
+        ("I've got a dark gray 2015 Honda Civic here.", "What's the year, make and model?"),
+        ("It died, but it goes into neutral.", "Okay. Does it go into neutral, do you know?"),
+    ],
+)
+def test_asking_for_what_the_caller_already_said_is_a_mistake(said: str, asked: str) -> None:
+    found_in = mistakes(caller(said), agent("Where is it?"), caller("At home."), agent(asked))
+    assert [kind for kind, _ in found_in] == ["asked_twice"]
+
+
+@pytest.mark.parametrize(
+    ("said", "asked"),
+    [
+        ("It's at 2015 Ford Avenue.", "And what color is it?"),
+        ("My 2015 Honda won't start.", "And what color is it?"),
+        ("I have a gray Honda.", "What's the year, make and model of it?"),
+        ("It's a red building.", "And what color is it?"),
+        ("What do you mean, into neutral?", "The letter N. Does it go into neutral?"),
+        ("I'm not sure it goes into neutral.", "Can you try if it goes into neutral?"),
+        ("Why do you need to know if it goes into neutral", "Does it go into neutral, though?"),
+        ("A red Ford is blocking my driveway.", "And what color is it?"),
+        ("My white Tesla hit a gray 2015 Honda.", "What's the year, make and model of yours?"),
+        ("I'm at 2015 Ford Avenue.", "What's the year, make and model of the vehicle?"),
+        ("It's a red Ford. Sorry, not red.", "Okay, so what color is it?"),
+        ("I can't tell whether it goes into neutral.", "Okay, does it go into neutral?"),
+        ("I don't remember how to put it in neutral.", "Okay, does it go into neutral?"),
+        ("It's a black 2020 BMW that hit me.", "Okay, and what color is your car?"),
+        ("My red 2015 Honda Civic and a truck.", "And the year, make and model of the truck?"),
+        ("My 2015 Honda won't start.", "What's the year, make and model of it?"),
+        ("My gray Honda died.", "Just to confirm, the color is gray?"),
+        ("My gray Honda is at a big store.", "What color is the building?"),
+        ("It's a red mini mall on Vermont.", "Okay, and what color is it?"),
+        ("It's a blue Ford dealership.", "Okay, and what color is it?"),
+        ("It's a black 2020 BMW X5 that rear-ended me.", "Okay, and what color is it?"),
+        ("My gray Honda is fine. It's my truck that died.", "Okay, and what color is it?"),
+        ("It's in neutral or park, I can't tell.", "Okay, does it go into neutral?"),
+        ("I don't know, it's in neutral maybe.", "Okay, does it go into neutral?"),
+    ],
+)
+def test_asking_for_what_is_still_missing_is_fine(said: str, asked: str) -> None:
+    assert mistakes(caller(said), agent(asked)) == []
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        [tool("save_call_details"), caller("And one more tow.")],
+        [tool("get_quote"), caller("How much would it be for my truck?")],
+        [caller("Actually, tow my wife's car.")],
+        [caller("Oh no, hold on, I'm driving my husband's truck today.")],
+    ],
+)
+def test_another_car_needs_its_own_questions(then: list[Turns]) -> None:
+    assert mistakes(caller("My red 2015 Honda died."), *then, COLOR) == []
+
+
 def test_a_real_answer_after_an_um_counts_as_the_answer() -> None:
     assert mistakes(COLOR, caller("Um."), caller("Red."), COLOR)[0][0] == "asked_twice"
 
