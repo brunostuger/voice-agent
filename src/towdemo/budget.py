@@ -23,7 +23,7 @@ from towdemo.google import Api, BudgetSpentError
 LOS_ANGELES = ZoneInfo("America/Los_Angeles")
 
 PER_CALL: dict[Api, int] = {"text_search": 10, "geocode": 20, "routes": 10, "static_map": 10}
-"""The most requests one call may send to each service."""
+"""The most requests one call may send to each service in a day."""
 
 PER_DAY: dict[Api, int] = {
     "text_search": 90,

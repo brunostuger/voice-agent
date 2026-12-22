@@ -360,21 +360,21 @@ function TextMessage({ message }) {
  */
 function JobMap({ map, open }) {
   const [failed, setFailed] = useState(false);
-  // Asked for only once "Job details" opens, because each new map counts in the day's budget.
-  const [wanted, setWanted] = useState(open);
+  // The picture's address, set only while "Job details" is open: each new map counts in the
+  // day's budget, so a map nobody is looking at is never asked for.
+  const [asked, setAsked] = useState("");
   useEffect(() => {
     if (!open) return;
-    setWanted(true);
+    setAsked(map.url);
     setFailed(false); // a map that failed gets a new try now that somebody is looking
-  }, [open]);
-  useEffect(() => setFailed(false), [map.url]);
+  }, [open, map.url]);
   return html`
     <section class="map">
       <h5>${map.title}</h5>
       ${failed
         ? html`<p class="map-problem">The map isn't loading right now.</p>`
-        : wanted &&
-          html`<img src=${map.url} alt=${map.alt} width="480" height="300" onError=${() => setFailed(true)} />
+        : asked &&
+          html`<img src=${asked} alt=${map.alt} width="480" height="300" onError=${() => setFailed(true)} />
             <p class="map-key">${map.key}</p>`}
     </section>
   `;

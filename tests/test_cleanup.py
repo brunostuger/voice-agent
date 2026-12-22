@@ -96,7 +96,7 @@ def test_cloudflares_daily_call_reaches_the_database(monkeypatch: pytest.MonkeyP
     asgi = SimpleNamespace(entrypoint=lambda app: Entrypoint)
     monkeypatch.setitem(sys.modules, "workers", SimpleNamespace(asgi=asgi))
     entry = importlib.import_module("entry")
-    monkeypatch.setitem(sys.modules, "entry", entry)
+    del sys.modules["entry"]  # it has the stand-in inside, so no other test may get it
     sqlite = SqliteD1()
     save(sqlite, "conv_old", 40)
     worker = entry.Default(None, SimpleNamespace(DB=sqlite))
