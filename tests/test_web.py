@@ -161,7 +161,9 @@ def test_every_file_the_page_loads_is_in_the_folder() -> None:
 def test_the_pins_google_fetches_are_in_the_folder() -> None:
     for icon in (maps.CAR_ICON, maps.FLAG_ICON):
         assert icon.startswith(f"{phone.PUBLIC_ORIGIN}/")
-        data = (WEB / icon.removeprefix(f"{phone.PUBLIC_ORIGIN}/")).read_bytes()
+        path, _, version = icon.removeprefix(f"{phone.PUBLIC_ORIGIN}/").partition("?")
+        assert re.fullmatch(r"v=\d+", version)  # see maps.py: Google remembers old pictures
+        data = (WEB / path).read_bytes()
         assert data.startswith(b"\x89PNG")
         # The width and height, from the PNG's first bytes: Google takes 4,096 pixels at most.
         width, height = (int.from_bytes(data[start : start + 4]) for start in (16, 20))

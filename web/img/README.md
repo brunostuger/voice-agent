@@ -1,6 +1,6 @@
 # img
 
-The two pins on the job card's map. Google fetches them from this site when it draws a map (see `src/towdemo/maps.py`), so they have to be public.
+The two pins on the job card's map. Google fetches them from this site when it draws a map (see `src/towdemo/maps.py`), so they have to be public. Google remembers a pin's picture: after changing one, raise its `v` number in `maps.py`.
 
 | File | What it is |
 |---|---|

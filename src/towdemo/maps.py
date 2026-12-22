@@ -18,8 +18,10 @@ from towdemo.models import GetQuoteRequest, PriceBreakdown
 from towdemo.quotes import is_tow, route_points
 
 ICONS = "https://demo.brunostuger.com/img"
-CAR_ICON = f"{ICONS}/map-car.png"
-FLAG_ICON = f"{ICONS}/map-flag.png"
+CAR_ICON = f"{ICONS}/map-car.png?v=1"
+FLAG_ICON = f"{ICONS}/map-flag.png?v=1"
+"""Google remembers what it got from each address, even "nothing there". So after changing
+a pin's picture, raise its number, and Google fetches the new one."""
 
 SIZE = "480x300"
 """The map's size. `scale` 2 doubles its pixels, so it stays sharp on phone screens."""
