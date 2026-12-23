@@ -370,6 +370,11 @@ class Database(Protocol):
         """The call as our server started it, or None if it isn't one of ours."""
         ...
 
+    async def add_unlisted_call(self, conversation_id: str, day: str, month: str) -> None:
+        """Writes down a call that wasn't started through start_call, so it counts too. It's
+        nobody's: no visitor sees it on their board."""
+        ...
+
     async def forget_call(self, conversation_id: str, minutes: int) -> bool:
         """Deletes a call that never connected, so it no longer counts against anyone. Only
         if it was started more than `minutes` minutes ago, never asked Google anything and has
@@ -839,6 +844,15 @@ class D1Database:
         row = rows[0]
         return StartedCall(
             row["way"], row["values_key"], int(row["minutes_ago"]), bool(row["reviewed"])
+        )
+
+    async def add_unlisted_call(self, conversation_id: str, day: str, month: str) -> None:
+        await self._run(
+            "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, way, day, month)"
+            " VALUES (?, 'not listed', '', 'browser', ?, ?) ON CONFLICT DO NOTHING",
+            conversation_id,
+            day,
+            month,
         )
 
     async def forget_call(self, conversation_id: str, minutes: int) -> bool:

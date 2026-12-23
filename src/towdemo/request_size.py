@@ -2,8 +2,8 @@
 
 Cloudflare lets a request of up to 100 MB through, and its Python adapter puts all of it in
 memory before the app runs. A Worker has 128 MB of memory for everyone it's serving at that
-moment, so a few giant requests from a stranger could push a real caller out. So
-src/entry.py reads the body through `pieces_up_to`, which stops at `LONGEST_REQUEST`.
+moment, so a stranger's giant requests would use up what real callers need. So src/entry.py
+reads the body through `pieces_up_to`, which stops at `LONGEST_REQUEST`.
 
 The routes have their own, smaller limits (see `max_body_size` in app.py). Those only run
 once the whole request is in memory, so they can't do this job.

@@ -186,10 +186,39 @@ async def test_the_same_report_twice_is_scored_and_posted_once(desk: Desk) -> No
     assert len(desk.messages) == 1
 
 
-async def test_a_call_that_isnt_ours_is_left_alone(desk: Desk) -> None:
-    desk.over(*BOOKED_CALL)
+async def test_a_call_that_wasnt_on_our_list_counts_too(desk: Desk) -> None:
+    """Every finished call with the demo's agent costs money, however it began."""
+    desk.over(*BOOKED_CALL, seconds=130)
+    await asyncio.gather(desk.review(), desk.review())
+    [call] = desk.sql("SELECT * FROM demo_calls")
+    assert (call["conversation_id"], call["minutes"], call["visitor_id"]) == (CALL, 3, "not listed")
+    counts = await desk.database.count_calls("2026-12-21", "2026-12", "", "", "", 5)
+    assert (counts.today, counts.month_minutes) == (1, 3)
+    assert desk.saved()["score"] is not None and len(desk.messages) == 1
+
+
+async def test_a_call_given_back_that_starts_later_counts_again(desk: Desk) -> None:
+    await desk.start(minutes_ago=21)
+    desk.over(status="initiated", seconds=0, dollars=0)
+    await desk.sweep()
+    assert desk.sql("SELECT * FROM demo_calls") == []
+    desk.over(*BOOKED_CALL, seconds=300, dollars=1.0)
     await desk.review()
-    assert desk.web.asked == [] and desk.messages == []
+    assert [row["minutes"] for row in desk.sql("SELECT * FROM demo_calls")] == [5]
+
+
+@pytest.mark.parametrize(
+    "changes", [{"agent_id": "agent_of_someone_else"}, {"status": "in-progress"}]
+)
+async def test_an_unlisted_call_of_another_agent_or_still_on_is_not_written_down(
+    desk: Desk, changes: dict[str, str]
+) -> None:
+    desk.over(*BOOKED_CALL, **changes)
+    await desk.review()
+    assert desk.sql("SELECT * FROM demo_calls") == [] and desk.messages == []
+
+
+async def test_a_call_taken_by_another_agent_isnt_reviewed(desk: Desk) -> None:
     await desk.start()
     desk.over(*BOOKED_CALL, agent_id="agent_of_someone_else")
     await desk.review()

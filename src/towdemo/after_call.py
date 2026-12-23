@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
+from towdemo import budget
 from towdemo.board import NO_PRICE, SERVICE_WORDS, job_card
 from towdemo.call_record import (
     CallRecord,
@@ -34,7 +35,7 @@ from towdemo.call_record import (
     was_changed,
 )
 from towdemo.checks import find_mistakes
-from towdemo.database import BoardRow, Database, FinishedReview
+from towdemo.database import BoardRow, Database, FinishedReview, StartedCall
 from towdemo.jobs import BOOKED, QUOTE
 from towdemo.judge import JudgeError, JudgeHttp, Judgment, ask_judge
 from towdemo.models import SCORE_REASONS, JobCard, ScoreReason
@@ -125,13 +126,15 @@ async def _review(
     database: Database, http: ReviewHttp, setup: ReviewSetup, conversation_id: str
 ) -> None:
     started = await database.started_call(conversation_id)
-    if started is None or started.reviewed:
+    if started and started.reviewed:
         logger.info("Nothing to review for %s", conversation_id)
         return
     record = await read_call(http, setup.elevenlabs_key, conversation_id)
     if record is None or record.never_connected:
-        if started.minutes_ago >= GIVE_BACK_MINUTES and await database.forget_call(
-            conversation_id, GIVE_BACK_MINUTES
+        if (
+            started
+            and started.minutes_ago >= GIVE_BACK_MINUTES
+            and await database.forget_call(conversation_id, GIVE_BACK_MINUTES)
         ):
             logger.info("Gave back %s: it never connected", conversation_id)
         return
@@ -140,6 +143,13 @@ async def _review(
         return
     if not record.is_over:
         return  # still talking, or ElevenLabs is still writing it up: the sweep comes back
+    if started is None:
+        # A call our server didn't start (from ElevenLabs' own dashboard, say) or already gave
+        # back. It cost money like any other, so it counts in the day's and month's limits.
+        logger.warning("%s wasn't on our list, so it's written down now", conversation_id)
+        day = budget.los_angeles_day()
+        await database.add_unlisted_call(conversation_id, day, day[:7])
+        started = StartedCall("browser", None, 0, False)
 
     minutes = max(1, math.ceil(record.seconds / 60))
     await database.save_minutes(conversation_id, minutes_to_count(minutes, record.dollars))
