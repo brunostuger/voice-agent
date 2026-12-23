@@ -5,8 +5,7 @@ Cloudflare runs it once a day (the "crons" setting in wrangler.jsonc, through sr
 
 - After 2 days, the jobs, prices and looked-up places go, with the route lines and the
   customer's name in them. The live board only shows the last day's calls, so nobody needs
-  them anymore, and Google's rules only let its map points be kept for longer than the
-  service itself needs, never its names, addresses or miles.
+  them anymore, and Google's rules limit how long its map data may be kept.
 - After 27 days, everything else goes: the scores, phone codes, visitors and counters.
 - The calls themselves turn into plain counts (the day, browser or phone, the minutes) with
   nothing left about who called or when that day, because the month's minutes are counted

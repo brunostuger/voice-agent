@@ -73,7 +73,7 @@ Three things outside the server's reach: Twilio keeps its own log of phone calls
 
 On December 22, 2026, before linking this demo from my site, I had the whole repo reviewed with [Cloudflare's security-audit skill](https://github.com/cloudflare/security-audit-skill), run by Claude Code. 22 AI helpers took part: 4 mapped the code, 9 hunted for weak spots, 3 looked for corners the others had skipped, and 6 tried to prove the findings wrong.
 
-They read the code and never attacked the live site, so the review can miss what only shows up when someone really tries. It makes the demo safer. It doesn't make it certified.
+They read the code and never attacked the live site, so the review can miss what only shows up when someone really tries. A review like this isn't a certificate.
 
 **It found no way to see another visitor's calls or to get a key.** It did find 12 weak spots. One turned out to be harmless, one is a risk I accept (someone keeping both lines busy, see above), and these 10 are fixed:
 

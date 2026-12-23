@@ -1,6 +1,6 @@
 # tests
 
-The automatic tests. Run them with `uv run pytest` (and the demo page's with `node --test tests/web/`). They use made-up secrets, an in-memory database and a fake Google that only knows made-up places, so they finish in about five seconds with no internet and no accounts.
+The automatic tests. Run them with `uv run pytest` (and the demo page's with `node --test tests/web/`). They use made-up secrets, an in-memory database and a fake Google that only knows made-up places, so they finish in about 15 seconds with no internet and no accounts.
 
 | File or folder | What it tests or holds |
 |---|---|

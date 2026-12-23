@@ -206,8 +206,8 @@ def test_a_real_sized_report_fits(client: TestClient) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        *("/agent/find-place", "/agent/quote", "/agent/discount", "/agent/save-details"),
-        *("/agent/hold", "/api/session", "/api/token", "/api/code"),
+        *("/agent/find-place", "/agent/discount", "/agent/save-details", "/agent/hold"),
+        *("/api/session", "/api/token", "/api/code"),
     ],
 )
 def test_a_huge_request_is_turned_away_before_anyone_asks_who_sent_it(
@@ -216,6 +216,18 @@ def test_a_huge_request_is_turned_away_before_anyone_asks_who_sent_it(
     huge = b'{"query": "' + b"x" * LONGEST_BODY + b'"}'
     response = client.post(path, content=huge, headers={"content-type": "application/json"})
     assert response.status_code == 413
+
+
+def test_a_price_late_in_a_long_call_still_fits(client: TestClient) -> None:
+    """ElevenLabs sends get_quote the whole conversation so far, and that keeps growing."""
+    headers = {"x-tool-secret": TOOL_SECRET}
+    asked = {"reason": "Tow", "pickup_address": "", "pickup_lat": "", "pickup_lng": ""}
+    long_call = asked | {"said_so_far": "x" * 300_000}
+    response = client.post("/agent/quote", json=long_call, headers=headers)
+    assert response.status_code == 200
+    assert response.json() == client.post("/agent/quote", json=asked, headers=headers).json()
+    huge = asked | {"said_so_far": "x" * LONGEST_REQUEST}
+    assert client.post("/agent/quote", json=huge, headers=headers).status_code == 413
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/docs/oauth2-redirect", "/openapi.json"])

@@ -74,7 +74,8 @@ logger = logging.getLogger(__name__)
 
 LONGEST_BODY = 65_536
 """The biggest request most routes take, in bytes. The page's and the agent's requests are a
-few thousand at most. Anything bigger gets a 413 before anything else in it is looked at."""
+few thousand at most. Anything bigger gets a 413 before anything else in it is looked at.
+/agent/quote takes more: ElevenLabs sends the whole conversation so far with it."""
 
 # FastAPI's own docs pages are off: they run scripts from another site on this address, and
 # nobody needs them here (README.md lists the routes).
@@ -281,6 +282,7 @@ async def agent_find_place(
 
 @app.post(
     "/agent/quote",
+    max_body_size=LONGEST_REQUEST,
     dependencies=[Depends(check_tool_secret)],
     response_model_exclude_none=True,
 )

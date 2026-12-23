@@ -107,7 +107,7 @@ When a call ends, the server reads it back from ElevenLabs, gives it a score fro
 - **Each call is scored once and posted once.** ElevenLabs can send the same report twice. Before anything paid runs, the server claims the call in the database with one SQL statement, and only one claim can win. A test sends the same report several times at the same moment and checks that the judge and Slack each hear about it once.
 - **Missed calls are picked up.** ElevenLabs gets its answer first, and the review runs after it. Every 5 minutes a sweep looks for calls with no finished review, in case a report never came or a review stopped halfway. If OpenAI doesn't answer on the third try either, the call is scored on the facts alone. The Slack message is sent once and never tried again, so a slow answer from Slack can't post it twice.
 - **A call that never connected is given back.** Calls are counted before anyone knows whether they connect. If ElevenLabs says one never did, the server deletes it after 20 minutes, when its pass can't start a call anymore, so it stops counting against the visitor.
-- **Every finished call counts.** If a call with the demo's agent isn't on the server's list (one started from ElevenLabs' own dashboard, or one already given back), it's written down when its report arrives, so the day's and the month's limits always match the bill.
+- **Every finished call counts.** If a call with the demo's agent isn't on the server's list (one started from ElevenLabs' own dashboard, or one already given back), it's written down when ElevenLabs' report about it arrives, so it counts in the day's and the month's limits too.
 - **A changed call gets no score.** A browser call's opening values pass through the visitor's browser, so a visitor could change them. The server keeps a fingerprint (SHA-256) of the values it gave and compares it with what ElevenLabs recorded. The Slack message says so, with the length and the cost, so I hear about it.
 - **Little leaves the server.** Numbers with 5 digits or more, like phone numbers, are hidden before OpenAI reads the call when they're said in one go, whether they come as digits or as English or Spanish words, and OpenAI is asked not to store the call. The Slack message has no names, no phone numbers and nothing anyone said: only how the call ended, the cities, the price, the score with its reasons, the length and the cost.
 
@@ -160,7 +160,7 @@ A robot caller tries the real dispatcher over the internet. An AI plays the call
 
 ## What's kept, and for how long
 
-A demo shouldn't hold on to people's details, and Google's rules only let its map points be kept, for at most 30 days, not its names, addresses or miles. So a clean-up runs every night (`cleanup.py`, started by a Cloudflare cron trigger):
+A demo shouldn't hold on to people's details, and Google's rules limit how long its map data may be kept. So a clean-up runs every night (`cleanup.py`, started by a Cloudflare cron trigger):
 
 - **After 2 days,** the jobs, prices and looked-up places are deleted, with the route lines and the customer's name in them. The page only shows the last day's calls, so nobody needs them anymore.
 - **After 27 days,** the scores with their quotes, phone codes, visitors and counters are deleted. It's 27 and not 30 because the clean-up runs once a day and some rows only know their day: even if one night fails, the next one still comes before the 30 days are up.
@@ -169,7 +169,7 @@ A demo shouldn't hold on to people's details, and Google's rules only let its ma
 - **A test counts the tables.** Adding a table without telling the clean-up about it fails the tests.
 - **ElevenLabs** deletes the recordings and transcripts after 30 days too. That's a setting on the agent.
 - **What the clean-up doesn't reach:** the short Slack message about each call stays in Slack (it never has names, phone numbers or anything someone said), Twilio keeps its own log of phone calls, and Cloudflare can restore the database to any minute of the last 30 days, so a deleted row leaves that backup 30 days later.
-- **Cloudflare's log of every request is off,** because it would keep each visitor's internet address for up to 7 days. Only the lines the code writes itself are logged, and none of them holds an address or a phone number.
+- **Cloudflare's log of every request is off,** because it would keep each visitor's internet address for up to 7 days. Only the lines the code writes itself are logged, and none of them holds an internet address or a phone number.
 
 ## How the tools stay safe
 

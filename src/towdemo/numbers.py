@@ -79,6 +79,9 @@ _GOES_ON = re.compile(rf"[\s-]+(?:(?:and|y)\s+)?{_PIECE}", re.IGNORECASE)
 """The rest of the same number, right after a word like "hundred": "one hundred sixty"."""
 LONG = 5
 """A number with this many digits is hidden. Prices, years and most house numbers are shorter."""
+LONG_WITH_QUESTIONS = 7
+"""The same for a number with a "?" or a "!" inside: "310? 555? 0147" is a phone number, and
+"165? 145 and I'll take it" is two prices the judge needs to see."""
 
 
 def hide_long_numbers(text: str) -> str:
@@ -87,7 +90,9 @@ def hide_long_numbers(text: str) -> str:
     who gives it in three separate turns says three short ones."""
 
     def hide(found: re.Match[str]) -> str:
-        return "[long number]" if _how_many_digits(found.group()) >= LONG else found.group()
+        row = found.group()
+        long = LONG_WITH_QUESTIONS if re.search("[?!]", row) else LONG
+        return "[long number]" if _how_many_digits(row) >= long else row
 
     return PIECES_IN_A_ROW.sub(hide, text)
 
@@ -152,11 +157,12 @@ def hide_in_fields(fields: dict[str, Any]) -> dict[str, Any]:
 def spelled_out(text: str) -> set[int]:
     """The numbers given digit by digit: "two eight zero zero" and "2-8-0-0" are 2800."""
     found: set[int] = set()
-    for row in PIECES_IN_A_ROW.finditer(text):
-        pieces = re.findall(_PIECE, row.group().lower())
-        digits = [piece if piece.isdigit() else DIGITS.get(piece, "??") for piece in pieces]
-        if all(len(digit) == 1 for digit in digits):
-            found.add(int("".join(digits)))
+    for sentence in re.split("[?!¿¡]", text):  # "Is it 5? 1-7-0-0" is two numbers
+        for row in PIECES_IN_A_ROW.finditer(sentence):
+            pieces = re.findall(_PIECE, row.group().lower())
+            digits = [piece if piece.isdigit() else DIGITS.get(piece, "??") for piece in pieces]
+            if all(len(digit) == 1 for digit in digits):
+                found.add(int("".join(digits)))
     return found
 
 

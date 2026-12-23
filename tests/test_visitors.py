@@ -497,6 +497,11 @@ async def test_two_working_codes_never_share_digits(monkeypatch: pytest.MonkeyPa
     assert (first.code, second.code) == ("1234", "5678")
 
 
+def test_a_code_never_outlives_its_digits_rest() -> None:
+    # The database only looks for the same digits among the codes of the last hour (add_code).
+    assert visitors.CODE_MINUTES < 60
+
+
 @pytest.mark.parametrize("how", ["used", "ran out"])
 async def test_a_codes_digits_rest_for_an_hour(monkeypatch: pytest.MonkeyPatch, how: str) -> None:
     """Someone who types an old code late must never start another visitor's call."""

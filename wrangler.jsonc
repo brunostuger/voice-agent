@@ -53,10 +53,11 @@
   "preview_urls": false,
 
   // Keep the lines our code logs, for up to 7 days, so we can see what went wrong. Cloudflare's
-  // own log of every request stays off, because it would keep each visitor's internet address.
+  // own log and trace of every request stay off: the log would keep each visitor's internet address.
   "observability": {
     "enabled": true,
-    "logs": { "enabled": true, "invocation_logs": false }
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
   }
 
   // Secrets (set with `wrangler secret put`, never written here; .env.example lists them):

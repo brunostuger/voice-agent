@@ -191,6 +191,7 @@ def test_cloudflare_keeps_no_visitors_address_in_its_logs() -> None:
     text = (ROOT / "wrangler.jsonc").read_text()
     settings = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
     assert settings["observability"]["logs"] == {"enabled": True, "invocation_logs": False}
+    assert settings["observability"]["traces"] == {"enabled": False}
 
 
 def test_no_file_in_the_folder_could_hide_a_server_route() -> None:

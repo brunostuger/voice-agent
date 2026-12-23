@@ -109,6 +109,8 @@ def test_a_phone_number_said_in_one_go_is_hidden(number: str) -> None:
         "It's twelve hundred, or one thousand two hundred fifty dollars.",
         "Son ciento sesenta y cinco dólares, o mil doscientos.",
         "It's a 2015 F150, and someone hit it.",
+        "165? 145 and I'll take it.",
+        "One sixty-five? One forty-five and I'll take it!",
     ],
 )
 def test_prices_years_and_house_numbers_stay(text: str) -> None:
@@ -144,6 +146,8 @@ def test_digits_stuck_to_letters_are_hidden_too(said: str, shown: str) -> None:
         ("It's 1-7-0-0, on Starlight", {1700}),
         ("uno siete cero cero", {1700}),
         ("oh one four seven", {147}),
+        ("Is it 5? 1-7-0-0 East Starlight", {5, 1700}),
+        ("You got that? One seven zero zero! Two?", {1700, 2}),
         ("1700 East Starlight Road", set()),
         ("forty two hundred", set()),
         ("My car won't start", set()),
