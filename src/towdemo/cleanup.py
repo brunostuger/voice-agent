@@ -1,11 +1,13 @@
-"""The daily clean-up: nothing the demo saves about a call stays more than 30 days.
+"""The daily clean-up: nothing the demo saves about a call stays more than 30 days, and what
+came from Google goes after about 2.
 
 Cloudflare runs it once a day (the "crons" setting in wrangler.jsonc, through src/entry.py):
 
-- After a week, the route lines saved for the maps are wiped. The live board only shows the
-  last day's jobs, so nobody needs them anymore.
-- After 27 days, everything else goes: the jobs, prices, places, scores, phone codes and
-  visitors. Google allows keeping map points for at most 30 days.
+- After 2 days, the jobs, prices and looked-up places go, with the route lines and the
+  customer's name in them. The live board only shows the last day's calls, so nobody needs
+  them anymore, and Google's rules only let its map points be kept for longer than the
+  service itself needs, never its names, addresses or miles.
+- After 27 days, everything else goes: the scores, phone codes, visitors and counters.
 - The calls themselves turn into plain counts (the day, browser or phone, the minutes) with
   nothing left about who called or when that day, because the month's minutes are counted
   from them.
@@ -18,12 +20,14 @@ the night's run, another day if that run fails, and one more when its own date i
 import logging
 from collections.abc import Awaitable
 
-from towdemo.database import WHEN_MADE, Database
+from towdemo.database import WHEN_MADE, Database, OldTable
 
 logger = logging.getLogger(__name__)
 
-ROUTE_DAYS = 7
-"""How many days a saved route line is kept."""
+JOB_TABLES: tuple[OldTable, ...] = ("quotes", "jobs", "found_places")
+"""What a call saved about the job, all of it built on Google's answers."""
+JOB_DAYS = 2
+"""How many days those are kept."""
 KEEP_DAYS = 27
 """How many days everything else is kept."""
 
@@ -34,12 +38,10 @@ class CleanUpError(Exception):
 
 async def clean_up(database: Database) -> None:
     """Every step runs, even when one before it fails; the next day tries that one again."""
-    done = [
-        await _step("route lines wiped", database.forget_routes(ROUTE_DAYS)),
-        await _step("calls turned into counts", database.forget_callers(KEEP_DAYS)),
-    ]
+    done = [await _step("calls turned into counts", database.forget_callers(KEEP_DAYS))]
     for table in WHEN_MADE:
-        done.append(await _step(f"{table} deleted", database.delete_old(table, KEEP_DAYS)))
+        days = JOB_DAYS if table in JOB_TABLES else KEEP_DAYS
+        done.append(await _step(f"{table} deleted", database.delete_old(table, days)))
     if not all(done):
         raise CleanUpError
 

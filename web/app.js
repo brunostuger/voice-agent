@@ -266,8 +266,8 @@ function CallPanel(props) {
       <p class="small">
         Talk asks to use your microphone. Calls are recorded and an AI grades them, so use a
         made-up name, and when the dispatcher asks for your number, a made-up one with its area
-        code, like (310) 555-0147. A call ends after 5 minutes. Recordings and job details are
-        deleted after about 30 days.
+        code, like (310) 555-0147. A call ends after 5 minutes. Job details are deleted after
+        about 2 days, and recordings after about 30.
       </p>
     </section>
   `;
