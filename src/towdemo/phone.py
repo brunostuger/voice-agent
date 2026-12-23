@@ -80,8 +80,8 @@ ALL_CALLERS = "all callers"
 ANSWERS_PER_CALLER = 10
 """Calls from one phone number the line answers each day. Hidden numbers count as one."""
 ANSWERS_PER_DAY = 100
-"""Calls the line answers each day, from everyone together: about $1.50 at most, at 1.5 cents
-for a call that never reaches the agent. Like the 300 codes, someone who uses them all up
+"""Calls the line answers each day, from everyone together: about $3 at most, at 3 cents for a
+call that types three wrong codes. Like the 300 codes, someone who uses them all up
 closes the phone line until midnight, and the browser button keeps working."""
 BUSY = '<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="busy"/></Response>'
 """A busy signal. Twilio only charges for calls that are picked up, and this one isn't
@@ -126,9 +126,6 @@ TOO_MANY_TRIES = "That's too many codes from this number today. Please try again
 LINE_RESTING = (
     "The demo line has had too many wrong codes today. Please use the Talk to the "
     f"dispatcher button at {SITE} instead. Goodbye."
-)
-NOT_ANSWERING = (
-    "Sorry, the demo line isn't answering right now. Please try again in a minute. Goodbye."
 )
 CODE_NOT_ANSWERING = (
     f"Sorry, the demo line isn't answering right now. Please get a new code at {SITE} "

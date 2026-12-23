@@ -77,6 +77,12 @@ PIECES_IN_A_ROW = re.compile(rf"{_OPENING}(?:\b{_PIECE}|\d+)(?:{_BETWEEN}{_PIECE
 to letters, like a policy number ("AB1234567")."""
 _GOES_ON = re.compile(rf"[\s-]+(?:(?:and|y)\s+)?{_PIECE}", re.IGNORECASE)
 """The rest of the same number, right after a word like "hundred": "one hundred sixty"."""
+_NEW_HUNDRED = re.compile(
+    rf"[\s-]+(?:{_PIECE}[\s-]+hundred\b|(?:\w{{2,6}}c|quin)ient[oa]s\b)", re.IGNORECASE
+)
+"""Another number that starts right after one: the "twelve hundred" in "six hundred twelve
+hundred"."""
+_SPANISH_WORD = re.compile(rf"\b(?:{_SPANISH}|mil)\b", re.IGNORECASE)
 LONG = 5
 """A number with this many digits is hidden. Prices, years and most house numbers are shorter."""
 LONG_WITH_QUESTIONS = 7
@@ -103,14 +109,20 @@ def _how_many_digits(row: str) -> int:
     "forty" counts as one. "Hundred" adds its zeros only when the number stops there: "six
     hundred" has 3 digits, and "one hundred sixty" doesn't have 5."""
     digits = 0
+    in_spanish = _SPANISH_WORD.search(row)
     for piece in re.finditer(_PIECE, row, re.IGNORECASE):
         word = piece.group().lower()
         if word.isdigit():
             digits += len(word)
             continue
+        if word == "o" and in_spanish:  # "ciento sesenta o ciento cuarenta": it means "or"
+            continue
         zeros = _ROUND.get(word, 2 if "cien" in word or word.startswith("quinien") else 0)
         digits += word not in _ROUND
-        if zeros and not _GOES_ON.match(row, piece.end()):
+        goes_on = _GOES_ON.match(row, piece.end())
+        if goes_on and zeros == 2 and _NEW_HUNDRED.match(row, piece.end()):
+            goes_on = None
+        if not goes_on:
             digits += zeros
     return digits
 
@@ -158,6 +170,7 @@ def hide_in_fields(fields: dict[str, Any]) -> dict[str, Any]:
 def spelled_out(text: str) -> set[int]:
     """The numbers given digit by digit: "two eight zero zero" and "2-8-0-0" are 2800."""
     found: set[int] = set()
+    text = re.sub(r"(?<=[^\W\d_])\d+", "", text)  # the 2 in "Unit B2, 1-7-0-0" isn't part of it
     for sentence in re.split("[?!¿¡]", text):  # "Is it 5? 1-7-0-0" is two numbers
         for row in PIECES_IN_A_ROW.finditer(sentence):
             pieces = re.findall(_PIECE, row.group().lower())

@@ -14,7 +14,7 @@ CREATE TABLE visitors (
 -- The 4-digit codes visitors type on the phone. Each one works once, for 10 minutes.
 CREATE TABLE phone_codes (
     id          INTEGER PRIMARY KEY,
-    code        TEXT NOT NULL,  -- 4 digits; the same digits come back once a code is used or expired
+    code        TEXT NOT NULL,  -- 4 digits; the same digits can come back an hour after the code was made
     visitor_id  TEXT NOT NULL,  -- who asked for it
     address_key TEXT NOT NULL,  -- the scrambled internet address it was asked from
     made_at     TEXT NOT NULL DEFAULT (datetime('now')),
@@ -35,7 +35,7 @@ CREATE TABLE demo_calls (
     way             TEXT NOT NULL,  -- browser or phone
     day             TEXT NOT NULL,  -- the date in Los Angeles, like 2026-12-07
     month           TEXT NOT NULL,  -- the month in Los Angeles, like 2026-12
-    minutes         INTEGER,        -- how long it really lasted, in whole minutes, once known
+    minutes         INTEGER,        -- how many minutes it counts for in the month's limit, once it's over
     started_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

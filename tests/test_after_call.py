@@ -217,15 +217,21 @@ async def test_a_call_given_back_that_starts_later_counts_again(desk: Desk) -> N
     assert [row["minutes"] for row in desk.sql("SELECT * FROM demo_calls")] == [5]
 
 
-@pytest.mark.parametrize(
-    "changes", [{"agent_id": "agent_of_someone_else"}, {"status": "in-progress"}]
-)
-async def test_an_unlisted_call_of_another_agent_or_still_on_is_not_written_down(
-    desk: Desk, changes: dict[str, str]
+@pytest.mark.parametrize("trouble", ["elevenlabs is down", "still being written up"])
+async def test_an_unlisted_call_isnt_lost_when_it_cant_be_read_yet(
+    desk: Desk, trouble: str
 ) -> None:
-    desk.over(*BOOKED_CALL, **changes)
+    if trouble == "still being written up":
+        desk.over(*BOOKED_CALL, status="processing")
+    else:
+        desk.web.calls[CALL] = {"odd": "shape"}
     await desk.review()
-    assert desk.sql("SELECT * FROM demo_calls") == [] and desk.messages == []
+    assert desk.sql("SELECT * FROM call_reviews") == []
+    desk.sql("UPDATE demo_calls SET started_at = datetime('now', '-10 minutes')")
+    desk.over(*BOOKED_CALL, seconds=130)
+    await desk.sweep()
+    assert desk.saved()["score"] is not None
+    assert [row["minutes"] for row in desk.sql("SELECT * FROM demo_calls")] == [3]
 
 
 async def test_a_call_taken_by_another_agent_isnt_reviewed(desk: Desk) -> None:

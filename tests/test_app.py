@@ -1038,8 +1038,9 @@ def test_a_signed_request_for_another_twilio_account_is_turned_away(visits: Visi
     assert response.status_code == 403
 
 
-def test_a_huge_request_is_turned_away(visits: Visits) -> None:
-    assert twilio(visits, "/twilio/voice", {"Extra": "x" * 20_000}).status_code == 413
+@pytest.mark.parametrize("path", ["/twilio/voice", "/twilio/code?try=1"])
+def test_a_huge_request_is_turned_away(visits: Visits, path: str) -> None:
+    assert twilio(visits, path, {"Extra": "x" * 20_000}).status_code == 413
 
 
 def test_a_huge_request_that_doesnt_say_its_size_is_turned_away(visits: Visits) -> None:
@@ -1122,8 +1123,8 @@ def test_a_failing_database_tells_the_caller_to_try_again(visits: Visits) -> Non
     # The code may already be used up, so the caller is told to get a new one.
     assert phone.CODE_NOT_ANSWERING in response.text
     assert "<Hangup/>" in response.text
-    # Before any code, a failure just says to try again.
+    # Before any code, the caller gets a busy signal.
     app.dependency_overrides[get_database] = lambda: CountingFails(visits.database._binding)
     response = twilio(visits, "/twilio/voice")
     assert response.status_code == 200
-    assert phone.NOT_ANSWERING in response.text
+    assert response.text == phone.BUSY  # free, unlike a spoken line

@@ -681,7 +681,7 @@ async def twilio_voice(call: TwilioCall, env: Env, database: Db) -> Response:
         return _twiml(await phone.answer(database, call, secret))
     except Exception:
         logger.exception("Answering phone call %s failed", call.call_sid)
-        return _twiml(phone.hang_up(phone.NOT_ANSWERING))
+        return _twiml(phone.BUSY)  # not a spoken line: this call may not have been counted
 
 
 @app.post("/twilio/code", max_body_size=phone.LONGEST_BODY)

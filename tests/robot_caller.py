@@ -266,7 +266,7 @@ class RobotCall:
 
 def write_down(conversation_id: str, values: dict[str, str]) -> None:
     """Writes the call in the live database the way the server does for a browser call. Without
-    this the server wouldn't know the call, and wouldn't score it."""
+    this the server couldn't tell which opening values the call was given."""
     if not CONVERSATION_ID.fullmatch(conversation_id):
         raise RuntimeError("Not a call id")
     day = los_angeles_day()
