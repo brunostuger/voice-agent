@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" role="img" aria-labelledby="title desc">
+  <!-- How the pieces of the demo connect. Plain SVG text, shown in the main README.
+       The numbers match the six steps under the picture there. -->
+  <title id="title">How the pieces connect</title>
+  <desc id="desc">The visitor's browser and the phone line both carry the caller's voice to the ElevenLabs voice agent. All three talk to one Python server on Cloudflare, which uses a database, Google Maps, OpenAI and Slack.</desc>
+  <style>
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #c9ccd1; font-size: 14px; }
+    .name { fill: #f3f4f6; font-size: 18px; font-weight: 600; }
+    .small { fill: #9aa0a8; font-size: 13px; }
+    .mid { text-anchor: middle; }
+    .box { fill: #16191d; stroke: #323840; stroke-width: 1.5; }
+    .server { fill: #0f1f17; stroke: #45d483; stroke-width: 2; }
+    .chip { fill: #16191d; stroke: #2b5f43; }
+    .line { fill: none; stroke: #7b838d; stroke-width: 1.75; }
+    .voice { fill: none; stroke: #60a5fa; stroke-width: 2.5; }
+    .badge { fill: #45d483; }
+    .number { fill: #04170c; font-size: 13px; font-weight: 700; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7b838d" />
+    </marker>
+    <marker id="voice-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#60a5fa" />
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="878" height="638" rx="16" fill="#0a0b0c" stroke="#23272d" stroke-width="2" />
+
+  <!-- Top row: the two ways to call, with the voice agent between them -->
+  <rect class="box" x="28" y="40" width="224" height="92" rx="12" />
+  <text class="name mid" x="140" y="80">Browser</text>
+  <text class="small mid" x="140" y="104">the demo page, with a mic</text>
+
+  <rect class="box" x="328" y="40" width="224" height="92" rx="12" />
+  <text class="name mid" x="440" y="80">Voice agent</text>
+  <text class="small mid" x="440" y="104">ElevenLabs: listens and talks</text>
+
+  <rect class="box" x="628" y="40" width="224" height="92" rx="12" />
+  <text class="name mid" x="740" y="80">Phone line</text>
+  <text class="small mid" x="740" y="104">Twilio, (424) 367-1421</text>
+
+  <!-- 2: the voice -->
+  <path class="voice" d="M256 96 H324" marker-start="url(#voice-tip)" marker-end="url(#voice-tip)" />
+  <path class="voice" d="M556 96 H624" marker-start="url(#voice-tip)" marker-end="url(#voice-tip)" />
+  <circle class="badge" cx="272" cy="72" r="10" /><text class="number" x="272" y="76.5">2</text>
+  <text x="288" y="77">voice</text>
+  <circle class="badge" cx="572" cy="72" r="10" /><text class="number" x="572" y="76.5">2</text>
+  <text x="588" y="77">voice</text>
+
+  <!-- Browser and server -->
+  <path class="line" d="M64 136 V306" marker-start="url(#tip)" marker-end="url(#tip)" />
+  <circle class="badge" cx="86" cy="172" r="10" /><text class="number" x="86" y="176.5">1</text>
+  <text x="104" y="177">asks for a call</text>
+  <circle class="badge" cx="86" cy="222" r="10" /><text class="number" x="86" y="226.5">5</text>
+  <text x="104" y="227">job card, mid-call</text>
+  <circle class="badge" cx="86" cy="272" r="10" /><text class="number" x="86" y="276.5">6</text>
+  <text x="104" y="277">score, after the call</text>
+
+  <!-- Agent and server -->
+  <path class="line" d="M364 136 V306" marker-start="url(#tip)" marker-end="url(#tip)" />
+  <circle class="badge" cx="386" cy="172" r="10" /><text class="number" x="386" y="176.5">3</text>
+  <text x="404" y="177">“find this place”</text>
+  <text x="404" y="202">“price this tow”</text>
+  <text x="404" y="227">“book it”</text>
+  <circle class="badge" cx="386" cy="272" r="10" /><text class="number" x="386" y="276.5">6</text>
+  <text x="404" y="277">the finished call</text>
+
+  <!-- Phone line and server -->
+  <path class="line" d="M664 136 V306" marker-start="url(#tip)" marker-end="url(#tip)" />
+  <circle class="badge" cx="686" cy="172" r="10" /><text class="number" x="686" y="176.5">1</text>
+  <text x="704" y="177">“is this 4-digit</text>
+  <text x="704" y="199">code good?”</text>
+
+  <!-- The Python server -->
+  <rect class="server" x="28" y="310" width="824" height="124" rx="14" />
+  <text class="name" x="52" y="346">Python server</text>
+  <text class="small" x="180" y="346">FastAPI on Cloudflare Workers. No key ever reaches the browser.</text>
+  <g>
+    <rect class="chip" x="52" y="370" width="142" height="40" rx="20" /><text class="mid" x="123" y="395">call limits</text>
+    <rect class="chip" x="208" y="370" width="142" height="40" rx="20" /><text class="mid" x="279" y="395">place lookup</text>
+    <rect class="chip" x="364" y="370" width="142" height="40" rx="20" /><text class="mid" x="435" y="395">exact prices</text>
+    <rect class="chip" x="520" y="370" width="142" height="40" rx="20" /><text class="mid" x="591" y="395">booked once</text>
+    <rect class="chip" x="676" y="370" width="152" height="40" rx="20" /><text class="mid" x="752" y="395">call score</text>
+  </g>
+
+  <!-- Bottom row: what the server uses -->
+  <path class="line" d="M119 438 V512" marker-start="url(#tip)" marker-end="url(#tip)" />
+  <circle class="badge" cx="141" cy="475" r="10" /><text class="number" x="141" y="479.5">4</text>
+  <path class="line" d="M333 438 V512" marker-start="url(#tip)" marker-end="url(#tip)" />
+  <circle class="badge" cx="355" cy="475" r="10" /><text class="number" x="355" y="479.5">4</text>
+  <path class="line" d="M547 438 V512" marker-start="url(#tip)" marker-end="url(#tip)" />
+  <circle class="badge" cx="569" cy="475" r="10" /><text class="number" x="569" y="479.5">6</text>
+  <path class="line" d="M761 438 V512" marker-end="url(#tip)" />
+  <circle class="badge" cx="783" cy="475" r="10" /><text class="number" x="783" y="479.5">6</text>
+
+  <rect class="box" x="28" y="516" width="182" height="88" rx="12" />
+  <text class="name mid" x="119" y="554">Database</text>
+  <text class="small mid" x="119" y="578">jobs, limits, scores</text>
+
+  <rect class="box" x="242" y="516" width="182" height="88" rx="12" />
+  <text class="name mid" x="333" y="554">Google Maps</text>
+  <text class="small mid" x="333" y="578">places, miles, the map</text>
+
+  <rect class="box" x="456" y="516" width="182" height="88" rx="12" />
+  <text class="name mid" x="547" y="554">OpenAI</text>
+  <text class="small mid" x="547" y="578">the AI judge</text>
+
+  <rect class="box" x="670" y="516" width="182" height="88" rx="12" />
+  <text class="name mid" x="761" y="554">Slack</text>
+  <text class="small mid" x="761" y="578">a short note to me</text>
+</svg>
