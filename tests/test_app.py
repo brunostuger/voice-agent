@@ -35,6 +35,7 @@ from towdemo.app import (
 )
 from towdemo.calls import START_PROCEDURES, call_start_values, values_fingerprint
 from towdemo.database import D1Database
+from towdemo.front import front
 from towdemo.google import GoogleMaps, HttpError, Picture
 from towdemo.models import PriceBreakdown, PriceLine
 from towdemo.request_size import LONGEST_REQUEST
@@ -89,7 +90,7 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_google] = lambda: fake_google()[0]
     app.dependency_overrides[get_review_http] = FakeWeb
     app.dependency_overrides[get_after_answering] = lambda: lambda work: work.close()
-    yield TestClient(app)
+    yield TestClient(front)
     app.dependency_overrides.clear()
 
 
@@ -433,7 +434,7 @@ def visits(monkeypatch: pytest.MonkeyPatch) -> Iterator[Visits]:
     monkeypatch.setattr(budget, "los_angeles_day", lambda now=None: "2026-12-07")
     found = Visits(
         # https, like the live site: browsers only send a Secure cookie over https.
-        TestClient(app, base_url="https://testserver"),
+        TestClient(front, base_url="https://testserver"),
         FakeSiteverify(),
         FakeRateLimit(),
         D1Database(SqliteD1()),
@@ -463,6 +464,8 @@ def test_a_new_visitor_gets_a_ticket_and_the_calls_left(visits: Visits) -> None:
     assert response.headers["cache-control"] == "no-store"
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{visitors.COOKIE}=")
+    # Browsers then refuse this cookie from any other site or subdomain.
+    assert cookie.startswith("__Host-")
     for setting in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2332800"):
         assert setting in cookie
     assert "Domain" not in cookie

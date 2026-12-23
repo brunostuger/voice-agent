@@ -12,9 +12,9 @@ from typing import Any
 from workers import Request, Response, asgi
 
 from towdemo.after_call import setup_from, sweep
-from towdemo.app import app
 from towdemo.cleanup import clean_up
 from towdemo.database import D1Database
+from towdemo.front import front
 from towdemo.request_size import RequestTooBigError, pieces_up_to
 from towdemo.workers_fetch import WorkersHttpClient
 
@@ -38,7 +38,7 @@ class SizedRequest(Request):
 
 
 # mypy can't follow a class that a function makes, so that one check is off here.
-class Default(asgi.entrypoint(app)):  # type: ignore[misc]
+class Default(asgi.entrypoint(front)):  # type: ignore[misc]
     """asgi.entrypoint hands the requests to the app. This adds the size limit and the jobs
     on a timer."""
 

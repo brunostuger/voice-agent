@@ -55,9 +55,10 @@ new visitor, and each visitor may hold a code, so without this one address could
 hundreds of the 10,000 codes and make a mistyped code more likely to start their call.
 Each code starts at most one call, and an address may start 4 calls a day."""
 
-COOKIE = "__Host-visitor"
+COOKIE = "__Host-voice-visitor"
 """The cookie's name. Browsers only accept a "__Host-" cookie from this exact site, sent
-over HTTPS, for the whole site, so another site or subdomain can't set or change it."""
+over HTTPS, for the whole site, so another site or subdomain can't set or change it. "voice"
+is in the name because more demos can live on this site, each with its own cookie."""
 
 MIN_SECRET = 20
 """The shortest secret the server accepts for scrambling addresses and numbers."""

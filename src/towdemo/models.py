@@ -578,7 +578,7 @@ class MapPicture(BaseModel):
     """Where the page finds the map of a job."""
 
     url: str
-    """On our own server (/api/map), never at Google."""
+    """On our own server (/voice/api/map), never at Google."""
     has_route: bool
     """True for a tow (the route, a car and a flag), False for roadside help (only the car)."""
 

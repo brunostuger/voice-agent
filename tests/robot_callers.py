@@ -2,7 +2,7 @@
 
 robot_caller.py plays them on the phone with the real dispatcher. Everyone here is made up,
 and every phone number is a 555-01xx one, which nobody has. The places are well-known public
-ones that the demo page suggests too, plus one outside Los Angeles County.
+ones, plus one outside Los Angeles County.
 """
 
 from dataclasses import dataclass

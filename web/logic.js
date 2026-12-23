@@ -1,7 +1,6 @@
-// The demo page's plain logic: suggested places, the calls-left lines, money, the job
-// cards' words, a call's score, the phone code, the messages for each problem, and when to
-// ask for the board again. Nothing here touches the page or the network, so tests/web/ checks it all
-// with Node.
+// The demo page's plain logic: the calls-left lines, money, the job cards' words, a call's
+// score, the phone code, the messages for each problem, and when to ask for the board again.
+// Nothing here touches the page or the network, so tests/web/ checks it all with Node.
 
 /** Calls each visitor gets a day, and the whole demo (the server's limits, in visitors.py). */
 export const CALLS_PER_VISITOR = 2;
@@ -27,27 +26,6 @@ export const LONGEST_WATCH_MS = MAYBE_ON_MS + AFTER_CALL_MS;
 /** How long after a call's start a score may still come. The server looks for calls that
  * still need one every 5 minutes and tries each at most 3 times. */
 export const LATE_SCORE_MS = 30 * 60_000;
-
-/**
- * Two different places from the same area, picked at random. `random` returns a number
- * from 0 up to (not including) 1, like Math.random. A pair different from `previous` is
- * picked whenever one exists, so pressing the button always changes something.
- */
-export function pickPair(areas, random = Math.random, previous = null) {
-  const pairs = [];
-  for (const { area, places } of areas) {
-    for (const pickup of places) {
-      for (const dropoff of places) {
-        if (pickup !== dropoff) pairs.push({ area, pickup, dropoff });
-      }
-    }
-  }
-  const fresh = pairs.filter(
-    (pair) => !previous || pair.pickup !== previous.pickup || pair.dropoff !== previous.dropoff,
-  );
-  const choices = fresh.length ? fresh : pairs;
-  return choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))];
-}
 
 /** "1 call", "2 calls". */
 function calls(count) {
@@ -126,7 +104,7 @@ function factRows(facts) {
  */
 function jobMap(job, stops) {
   const url = job.map?.url;
-  if (typeof url !== "string" || !url.startsWith("/api/map?")) return null;
+  if (typeof url !== "string" || !url.startsWith("/voice/api/map?")) return null;
   if (job.map.has_route !== true) {
     return { url, title: "Where the car is", alt: `Map of the pickup: ${job.pickup}.`, key: "The car marks the pickup." };
   }

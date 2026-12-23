@@ -11,12 +11,12 @@ another site's widget doesn't count, and the action the page made the token for
 import asyncio
 import logging
 
+from towdemo.address import SITE
 from towdemo.google import HttpClient
 
 logger = logging.getLogger(__name__)
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-OUR_SITE = "demo.brunostuger.com"
 VISIT, CALL = "visit", "call"
 """The robot check's actions: opening the demo page, and starting a call."""
 LONGEST_TOKEN = 2048
@@ -42,7 +42,7 @@ class RobotCheckDownError(Exception):
 
 
 async def passed_robot_check(
-    http: HttpClient, secret: str, token: str, address: str, action: str, site: str = OUR_SITE
+    http: HttpClient, secret: str, token: str, address: str, action: str, site: str = SITE
 ) -> bool:
     """True if Siteverify says the token is good, fresh, unused, from our site, and made
     for this `action` (the page names what each token is for: "visit" or "call"), so a

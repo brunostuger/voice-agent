@@ -647,7 +647,7 @@ class FakeSiteverify:
         if self.answer is not None:
             return self.answer
         made_for = CALL if str(body["response"]).startswith("call") else VISIT
-        return {"success": True, "hostname": "demo.brunostuger.com", "action": made_for}
+        return {"success": True, "hostname": "brunostuger.com", "action": made_for}
 
 
 async def test_a_good_token_from_our_site_passes() -> None:
@@ -669,9 +669,9 @@ async def test_a_token_made_for_another_action_fails() -> None:
         {"success": False, "error-codes": ["timeout-or-duplicate"]},
         {"success": True, "hostname": "example.com", "action": "visit"},
         {"success": True, "action": "visit"},
-        {"success": True, "hostname": "demo.brunostuger.com"},
-        {"success": True, "hostname": "demo.brunostuger.com", "action": "Visit"},
-        {"success": "true", "hostname": "demo.brunostuger.com", "action": "visit"},
+        {"success": True, "hostname": "brunostuger.com"},
+        {"success": True, "hostname": "brunostuger.com", "action": "Visit"},
+        {"success": "true", "hostname": "brunostuger.com", "action": "visit"},
         {},
     ],
 )

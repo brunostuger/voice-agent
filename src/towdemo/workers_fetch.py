@@ -11,11 +11,12 @@ from urllib.parse import urlencode
 
 from workers import fetch
 
+from towdemo.address import PAGE
 from towdemo.google import HttpError, JsonObject, Params, Picture
 
 # Cloudflare's own security screen turns away Python's default user agent,
 # so every request says plainly what it is.
-USER_AGENT = "brunostuger-demo/1.0 (+https://demo.brunostuger.com)"
+USER_AGENT = f"brunostuger-demo/1.0 (+{PAGE})"
 
 
 class WorkersHttpClient:

@@ -22,7 +22,6 @@
 // a score can quote someone's words, so it's only ever shown as plain text (Preact does that for every value below).
 
 import { html, render, useEffect, useRef, useState } from "./vendor/preact-htm.js";
-import { AREAS } from "./places.js";
 import { RobotCheck } from "./robot.js";
 import { BoardWatcher } from "./watcher.js";
 import {
@@ -49,7 +48,6 @@ import {
   noCallsReason,
   phoneCallIds,
   phoneCode,
-  pickPair,
   problemText,
   retryAfter,
   SCORE_COMING,
@@ -59,12 +57,14 @@ import {
   scoreWait,
 } from "./logic.js";
 
-/** Cloudflare Turnstile's site key for demo.brunostuger.com. It's public on purpose:
+/** Cloudflare Turnstile's site key for brunostuger.com. It's public on purpose:
  * it only lets this page show the robot check. The secret half stays on the server. */
 const TURNSTILE_SITE_KEY = "0x4AAAAAAGezaJF2Qg0gmHVY";
 const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const ELEVENLABS_SCRIPT = "/vendor/elevenlabs-client.js";
-const AUDIO_HELPER = "/vendor/rawAudioProcessor.js";
+/** The page's folder on brunostuger.com. The server's addresses start with it too. */
+const FOLDER = "/voice";
+const ELEVENLABS_SCRIPT = `${FOLDER}/vendor/elevenlabs-client.js`;
+const AUDIO_HELPER = `${FOLDER}/vendor/rawAudioProcessor.js`;
 const RECORDED_CALL = "https://brunostuger.com/#work-1";
 
 /** The longest the page waits for the server, and for the robot check. A pass gets longer than
@@ -88,14 +88,14 @@ const CODE_GONE =
 const SAME_CODE = "This code still works, so you got the same one.";
 const NO_CODE = { phase: "none", code: null, expired: false, note: "", said: "" };
 const NO_COOKIE =
-  "Your browser didn't keep the demo's cookie, so it can't count your calls. Allow cookies for demo.brunostuger.com, then reload.";
+  "Your browser didn't keep the demo's cookie, so it can't count your calls. Allow cookies for brunostuger.com, then reload.";
 
 // ---------------------------------------------------------------- the demo's server
 
 /** Asks the demo's server. Never throws: a failed request comes back with status 0. */
 async function ask(method, path, body = undefined, timeoutMs = SERVER_MS) {
   try {
-    const response = await fetch(path, {
+    const response = await fetch(FOLDER + path, {
       method,
       headers: body ? { "content-type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
@@ -161,7 +161,7 @@ function RobotBox({ boxRef }) {
   return html`<div class="robot-box" ref=${boxRef}></div>`;
 }
 
-function HowTo({ pair, onSuggest }) {
+function HowTo() {
   return html`
     <section class="card how" aria-labelledby="how-title">
       <h2 id="how-title">How to try it</h2>
@@ -177,15 +177,9 @@ function HowTo({ pair, onSuggest }) {
         <li>Hear the price and say yes. Your job card shows up below a few seconds later.</li>
         <li>Hang up. About 30 seconds later you see how the call scored, from 1 to 10, and why.</li>
       </ol>
-      <div class="pair">
-        <dl>
-          <div><dt>Broke down at</dt><dd>${pair.pickup}</dd></div>
-          <div><dt>Tow it to</dt><dd>${pair.dropoff}</dd></div>
-        </dl>
-        <button type="button" class="button ghost" onClick=${onSuggest}>Suggest two places</button>
-      </div>
       <p class="say">
-        You could say: "My car won't start at ${pair.pickup}, and I need it towed to ${pair.dropoff}."
+        You could say: "My car won't start at Hollywood and Highland, and I need it towed to the
+        Griffith Observatory."
       </p>
     </section>
   `;
@@ -553,7 +547,6 @@ function Board({ calls, fresh, live, ends }) {
 }
 
 function App() {
-  const [pair, setPair] = useState(() => pickPair(AREAS));
   const [visit, setVisit] = useState({ state: "opening", problem: "" });
   const [left, setLeft] = useState(null);
   const [calls, setCalls] = useState([]);
@@ -1024,7 +1017,7 @@ function App() {
 
   return html`
     <${RobotBox} boxRef=${visitBox} />
-    <${HowTo} pair=${pair} onSuggest=${() => setPair((last) => pickPair(AREAS, Math.random, last))} />
+    <${HowTo} />
     <${CallPanel}
       visit=${visit}
       left=${left}

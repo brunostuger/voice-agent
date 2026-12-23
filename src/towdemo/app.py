@@ -1,7 +1,7 @@
 """The web routes of the demo backend (FastAPI).
 
 The demo page itself (web/) is plain files that Cloudflare serves before the Python code
-runs; every other request goes to `app` (see src/entry.py). Phone calls to the demo number
+runs; every other request goes to `app`, through front.py. Phone calls to the demo number
 come in from Twilio at /twilio/voice and /twilio/code (see phone.py). Secrets, the database,
 Google, the web clients, the rate limits and the work that runs after an answer come in
 through `get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`,

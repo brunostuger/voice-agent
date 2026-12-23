@@ -2,17 +2,17 @@
 
 [![Checks](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/brunostuger/voice-agent/actions/workflows/checks.yml)
 
-**Talk to an AI dispatcher, hear a price and book a tow in about two minutes.** It's a live demo for a made-up towing company in Los Angeles County, and you can call it yourself: [demo.brunostuger.com](https://demo.brunostuger.com).
+**Talk to an AI dispatcher, hear a price and book a tow in about two minutes.** It's a live demo for a made-up towing company in Los Angeles County, and you can call it yourself: [brunostuger.com/voice](https://brunostuger.com/voice).
 
 I'm [Bruno Stuger](https://brunostuger.com). I built it with Python, FastAPI, Cloudflare Workers, ElevenLabs, Twilio, Google Maps and OpenAI.
 
-[![The demo page. On the left, two suggested places and the button to talk to the dispatcher. On the right, after a call: a score of 10 out of 10 with its reasons, and the job card of a booked tow for $135.](docs/demo-page.png)](https://demo.brunostuger.com)
+[![The demo page. On the left, how to try it and the button to talk to the dispatcher. On the right, after a call: a score of 10 out of 10 with its reasons, and the job card of a booked tow for $135.](docs/demo-page.png)](https://brunostuger.com/voice)
 
 *Two parts of the demo page: where you start a call (left), and what you see after one (right). The call in this picture is made up.*
 
 ## Try it
 
-1. Open [demo.brunostuger.com](https://demo.brunostuger.com) and press "Suggest two places", or think of your own two in Los Angeles County.
+1. Open [brunostuger.com/voice](https://brunostuger.com/voice) and think of two places in Los Angeles County: where the car broke down, and where it should go. "Hollywood and Highland" and "the Griffith Observatory" work.
 2. Press "Talk to the dispatcher". Or press "Call from your phone instead" and dial (424) 367-1421 with the 4-digit code you get.
 3. Say what happened to your car and where it should go. English and Spanish both work.
 4. Say yes to the price. Your job card shows up on the page while you're still talking, and the call's score comes after you hang up.
@@ -69,7 +69,7 @@ Every call, every mistake and every fix: [Test results](docs/test-results.md).
 | File or folder | What it is |
 |---|---|
 | `src/entry.py` | Where Cloudflare starts. It hands every request to the app and runs the two jobs on a timer: the sweep for calls that still need a review, and the daily clean-up. |
-| `web/` | The demo page: HTML, CSS and JavaScript with no build step, the list of suggested places, the security headers, the fonts, the map's two pins and the copied browser libraries. |
+| `web/` | The demo page: HTML, CSS and JavaScript with no build step, the security headers, the fonts, the map's two pins and the copied browser libraries. |
 | `src/towdemo/` | The app itself, in plain Python: the web routes, the place lookup with Google, the price list and the price tools, the booking and hold tools, the visitor limits and phone codes, the robot check, starting a browser call, the live board, the job card's map, the review after each call (the code checks, the AI judge, the score and the Slack message), the nightly clean-up, the signature check and the database. |
 | `tests/` | The automatic tests, with a fake Google that only knows made-up places. They run without the internet. The judge's exam is here too (30 made-up calls with their right scores), and so is the robot caller that makes real test calls. `tests/web/` tests the demo page's logic with Node. |
 | `docs/` | The longer explanations, the test results and the two pictures on this page. |
@@ -109,10 +109,10 @@ uv run mypy              # check the types
 uv run --env-file .env tests/judge_exam.py   # give the real AI judge its exam (about a cent)
 uv run --env-file .env tests/robot_caller.py "simple tow"   # one real test call (a Mac, about 45 cents)
 uv run pywrangler d1 migrations apply brunostuger-demo-db --local   # make the local database
-uv run pywrangler dev    # run the Worker and the page locally at http://localhost:8787
+uv run pywrangler dev    # run the Worker and the page locally at http://localhost:8787/voice
 ```
 
-The tests and `quote.py` need no keys, and the exam needs only the OpenAI one. The robot caller only works with my own accounts, because it calls the live agent and writes to the live database. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys. The robot check's key only works on demo.brunostuger.com, so locally the page shows its "robot check didn't finish" message instead of opening a visit.
+The tests and `quote.py` need no keys, and the exam needs only the OpenAI one. The robot caller only works with my own accounts, because it calls the live agent and writes to the live database. To run the Worker locally, copy `.env.example` to `.env` and fill in the keys. The robot check's key only works on brunostuger.com, so locally the page shows its "robot check didn't finish" message instead of opening a visit.
 
 ## Credits
 

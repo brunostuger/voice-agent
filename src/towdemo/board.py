@@ -39,6 +39,7 @@ from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
+from towdemo.address import FOLDER
 from towdemo.database import BoardRow, FinishedReview
 from towdemo.jobs import BOOKED, CALLBACK, COMPANY, is_placeholder
 from towdemo.maps import JobMap, job_map
@@ -221,7 +222,7 @@ def _map_url(row: BoardRow, drawn: JobMap) -> str:
     """The picture's address. `v` changes with the map: the server doesn't read it, but the
     browser then asks for the new picture."""
     query = {"call": row.conversation_id, "job": row.job or 1, "v": drawn.version}
-    return f"/api/map?{urlencode(query)}"
+    return f"{FOLDER}/api/map?{urlencode(query)}"
 
 
 def tenths_of_a_mile(meters: int) -> float:

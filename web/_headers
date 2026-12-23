@@ -1,6 +1,6 @@
 # Security headers for every file of the demo page. Cloudflare reads this file and adds
-# these headers to the page's files only; the Python routes (/api/, /agent/) answer with
-# plain data (JSON) or a picture (/api/map), not pages, so they don't need them.
+# these headers to the page's files only; the Python routes (/voice/api/, /agent/) answer with
+# plain data (JSON) or a picture (/voice/api/map), not pages, so they don't need them.
 #
 # Content-Security-Policy: the browser only runs scripts from this site, Cloudflare's robot
 # check and Cloudflare's visitor counter (Web Analytics, no cookies), only talks to this site,

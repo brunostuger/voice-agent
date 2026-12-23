@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 
-from towdemo import board, maps, phone
+from towdemo import address, board, maps, phone
 from towdemo.app import TOO_MANY_CODES, app
 from towdemo.models import (
     BoardAnswer,
@@ -103,7 +103,7 @@ def test_the_page_reads_only_fields_the_server_sends() -> None:
     # The map comes from our own server, at the address the board gives.
     assert set(MapPicture.model_fields) == {"url", "has_route"} and "map" in JobCard.model_fields
     assert "job.map?.url" in logic and "job.map.has_route" in logic
-    assert '"/api/map?"' in logic and ("GET", "/api/map") in routes()
+    assert f'"{address.FOLDER}/api/map?"' in logic and ("GET", "/api/map") in routes()
     # The page's words for a job with no reason given are the server's, letter for letter.
     assert f'const NO_PRICE = "{board.NO_PRICE}";' in logic
     # Short names the pattern above can't tell from other words: the code and the call's way.
@@ -157,21 +157,32 @@ def test_every_file_the_page_loads_is_in_the_folder() -> None:
     html = read("index.html")
     app_js = read("app.js")
     css = read("style.css")
-    paths = (
-        re.findall(r'(?:href|src)="(/[^"]+)"', html)
-        + re.findall(r'"(/vendor/[^"]+)"', app_js)
-        + re.findall(r'url\("(/fonts/[^"]+)"\)', css)
-        + [f"/{name}" for name in re.findall(r'from "\./([^"]+)"', app_js)]
+    addresses = re.findall(r'(?:href|src)="(/[^"]+)"', html) + re.findall(r'url\("([^"]+)"\)', css)
+    # Cloudflare serves web/ from the page's folder, so every address starts with it.
+    assert all(path.startswith(f"{address.FOLDER}/") for path in addresses), addresses
+    files = (
+        [path.removeprefix(f"{address.FOLDER}/") for path in addresses]
+        + re.findall(r"`\$\{FOLDER\}/([^`]+)`", app_js)
+        + re.findall(r'from "\./([^"]+)"', app_js)
     )
-    assert len(paths) >= 10
-    for path in paths:
-        assert (WEB / path.lstrip("/")).is_file(), path
+    assert len(files) >= 10
+    for name in files:
+        assert (WEB / name).is_file(), name
+    # An address without the folder would ask the portfolio site for the file, and get a 404.
+    for name in ("app.js", "logic.js", "robot.js", "watcher.js"):
+        assert not re.search(r"[\"'`]/(?:vendor|img|fonts)/", read(name)), name
+
+
+def test_cloudflare_starts_with_both_addresses() -> None:
+    # The app alone (without front.py) knows nothing about the page's folder.
+    entry = (ROOT / "src" / "entry.py").read_text()
+    assert "asgi.entrypoint(front)" in entry
 
 
 def test_the_pins_google_fetches_are_in_the_folder() -> None:
     for icon in (maps.CAR_ICON, maps.FLAG_ICON):
-        assert icon.startswith(f"{phone.PUBLIC_ORIGIN}/")
-        path, _, version = icon.removeprefix(f"{phone.PUBLIC_ORIGIN}/").partition("?")
+        assert icon.startswith(f"{address.PAGE}/")
+        path, _, version = icon.removeprefix(f"{address.PAGE}/").partition("?")
         assert re.fullmatch(r"v=\d+", version)  # see maps.py: Google remembers old pictures
         data = (WEB / path).read_bytes()
         assert data.startswith(b"\x89PNG")
@@ -180,10 +191,19 @@ def test_the_pins_google_fetches_are_in_the_folder() -> None:
         assert width * height <= 4_096
 
 
-def test_cloudflare_serves_the_folder() -> None:
+def test_the_page_the_server_and_cloudflare_agree_on_the_address() -> None:
     text = (ROOT / "wrangler.jsonc").read_text()
     settings = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
-    assert settings["assets"] == {"directory": "./web"}
+    assert settings["assets"] == {"directory": "./web", "base_path": address.FOLDER}
+    # Only the page's folder on the portfolio site, never the whole site.
+    assert settings["routes"] == [
+        {"pattern": f"{address.SITE}{address.FOLDER}*", "zone_name": address.SITE},
+        {"pattern": address.BACK_DOOR.removeprefix("https://"), "custom_domain": True},
+    ]
+    app_js = read("app.js")
+    assert f'const FOLDER = "{address.FOLDER}";' in app_js
+    assert "fetch(FOLDER + path," in app_js
+    assert f"Allow cookies for {address.SITE}," in app_js
 
 
 def test_cloudflare_keeps_no_visitors_address_in_its_logs() -> None:
@@ -249,7 +269,7 @@ def test_the_security_headers_are_strict() -> None:
 
 
 def test_the_page_never_puts_text_in_as_html() -> None:
-    for name in ("app.js", "logic.js", "places.js", "robot.js", "watcher.js"):
+    for name in ("app.js", "logic.js", "robot.js", "watcher.js"):
         text = read(name)
         risky_words = (
             "innerHTML",

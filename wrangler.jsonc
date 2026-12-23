@@ -39,14 +39,21 @@
   // At most 1 second of computing per request, so a bug or abuse can't run up the bill.
   "limits": { "cpu_ms": 1000 },
 
-  // The demo page: the plain files in web/ (no build step). Cloudflare serves a request
-  // straight from these files when one matches (/ is web/index.html); every other request
-  // (/api/, /agent/, /twilio/, /after-call, /health) goes to the Python code. web/_headers adds the
-  // page's security headers, and web/.assetsignore keeps the READMEs off the live site.
-  "assets": { "directory": "./web" },
+  // The demo page: the plain files in web/ (no build step), served from the folder /voice.
+  // Cloudflare answers a request straight from these files when one matches (/voice/ is
+  // web/index.html); every other request (/voice/api/, /agent/, /twilio/, /after-call, /health)
+  // goes to the Python code. web/_headers adds the page's security headers, and
+  // web/.assetsignore keeps the READMEs off the live site.
+  "assets": { "directory": "./web", "base_path": "/voice" },
 
-  // The web address.
-  "routes": [{ "pattern": "demo.brunostuger.com", "custom_domain": true }],
+  // The web addresses. Visitors use brunostuger.com/voice: this Worker takes every address that
+  // starts with /voice, and the portfolio site keeps the rest. The * also catches links with
+  // something added at the end (/voice?from=...). Twilio and ElevenLabs use demo.brunostuger.com,
+  // where the page used to be.
+  "routes": [
+    { "pattern": "brunostuger.com/voice*", "zone_name": "brunostuger.com" },
+    { "pattern": "demo.brunostuger.com", "custom_domain": true }
+  ],
 
   // Only the real domain serves it, not a second workers.dev address.
   "workers_dev": false,

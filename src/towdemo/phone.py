@@ -38,6 +38,7 @@ import re
 from dataclasses import dataclass
 
 from towdemo import budget, visitors
+from towdemo.address import BACK_DOOR, SPOKEN
 from towdemo.calls import CONVERSATION_ID, START_PROCEDURES, ElevenLabsHttp, call_start_values
 from towdemo.database import Database
 from towdemo.google import HttpError
@@ -45,7 +46,7 @@ from towdemo.jobs import COMPANY
 
 logger = logging.getLogger(__name__)
 
-PUBLIC_ORIGIN = "https://demo.brunostuger.com"
+PUBLIC_ORIGIN = BACK_DOOR
 """Where Twilio sends its requests. A signature covers the exact web address Twilio
 used, so the check rebuilds it from this, never from the request's own Host header."""
 
@@ -105,16 +106,13 @@ CONVERSATION_PARAMETER = re.compile(
     rf'<Parameter name="conversation_id" value="({CONVERSATION_ID.pattern})"\s*/>'
 )
 
-SITE = "demo dot bruno stuger dot com"
-"""The demo page's address, written so the voice says it clearly."""
-
-WELCOME = f"Thanks for calling the {COMPANY} demo. Please type the 4-digit code from {SITE}."
-NO_CODE = f"We didn't get a code. To try the demo, open {SITE}. Goodbye."
+WELCOME = f"Thanks for calling the {COMPANY} demo. Please type the 4-digit code from {SPOKEN}."
+NO_CODE = f"We didn't get a code. To try the demo, open {SPOKEN}. Goodbye."
 TRY_AGAIN = "That code didn't work. Please type the 4-digit code again."
-WRONG_CODE = f"That code didn't work. Please get a new one at {SITE}. Goodbye."
+WRONG_CODE = f"That code didn't work. Please get a new one at {SPOKEN}. Goodbye."
 HIDDEN = (
     "Your number is hidden, and the demo needs it to count calls. Please call again "
-    f"without hiding your number, or use the Talk to the dispatcher button at {SITE}. Goodbye."
+    f"without hiding your number, or use the Talk to the dispatcher button at {SPOKEN}. Goodbye."
 )
 NUMBER_USED_UP = (
     f"This number has used its {visitors.LIMITS.per_visitor} demo calls for today. "
@@ -125,10 +123,10 @@ NO_CALLS_LEFT = f"That code has no demo calls left today. Thanks for trying {COM
 TOO_MANY_TRIES = "That's too many codes from this number today. Please try again tomorrow. Goodbye."
 LINE_RESTING = (
     "The demo line has had too many wrong codes today. Please use the Talk to the "
-    f"dispatcher button at {SITE} instead. Goodbye."
+    f"dispatcher button at {SPOKEN} instead. Goodbye."
 )
 CODE_NOT_ANSWERING = (
-    f"Sorry, the demo line isn't answering right now. Please get a new code at {SITE} "
+    f"Sorry, the demo line isn't answering right now. Please get a new code at {SPOKEN} "
     "and try again in a minute. Goodbye."
 )
 """Once a code was typed, it may already be used up (it works once), so trying again

@@ -18,7 +18,7 @@ The details behind the [main README](../README.md): every part of the demo, how 
 
 | Route | What it does |
 |---|---|
-| `GET /` | The demo page (the files in `web/`, served by Cloudflare as they are). See "The demo page" below. |
+| `GET /voice/` | The demo page (the files in `web/`, served by Cloudflare as they are). See "The demo page" below. |
 | `GET /health` | Checks that the database (Cloudflare D1) answers. |
 | `POST /after-call` | Receives ElevenLabs' report after each call. It checks the report's signature (HMAC-SHA256 with a shared secret, at most 30 minutes old), answers 200 right away, and then reads the call back and scores it. See "After a call" below. A report without a valid signature gets 401. |
 | `POST /agent/find-place` | The voice agent's place lookup, used mid-call. It turns "Sunset and Vine", "the Costco" or "Dodger Stadium" into a real place with Google, checks that the pickup is in Los Angeles County, and tells the agent exactly how to read it back ("Sunset Boulevard and Vine Street in Los Angeles"). |
@@ -33,11 +33,13 @@ The details behind the [main README](../README.md): every part of the demo, how 
 | `GET /api/board` | For the demo page's live board, asked every 2 seconds: this visitor's calls from the last day and the jobs saved in them: the service, places, vehicle, trip miles, price line by line, what they pay, the customer's name and the last 4 digits of their number, what the dispatcher wrote down, and the text message a booked customer would get. A finished call also has its score, the reasons, its length and about what it cost. Each visitor only ever sees their own. |
 | `GET /api/map` | The map on a job card, as a picture: the route with a car at the pickup, a checkered flag at the drop-off and a numbered pin at each stop. Google draws it, and this server passes it on, so the Google key never reaches the browser. A visitor only gets the maps of their own jobs. |
 
+**Two addresses, one server.** Visitors use brunostuger.com/voice, a folder of my portfolio site, so more demos can sit next to it. There, each address in the table starts with `/voice`: the page asks for `/voice/api/board`. Twilio and ElevenLabs send their requests to demo.brunostuger.com, like a back door for deliveries, with the addresses exactly as in the table. The page used to live there too, so opening demo.brunostuger.com sends you on to the new address. (`address.py` and `front.py`)
+
 Only the agent can use the `/agent/` tools: every request needs the tool secret. The `/api/` routes are for the demo page. The `/twilio/` routes only answer requests Twilio signed.
 
 ## The demo page
 
-Open [demo.brunostuger.com](https://demo.brunostuger.com), pick two places in Los Angeles County (or press "Suggest two places"), press "Talk to the dispatcher" and book a tow. Or press "Call from your phone instead": the page shows the number and a 4-digit code to type. Either way, the job card shows up on the page a few seconds after the agent saves it.
+Open [brunostuger.com/voice](https://brunostuger.com/voice), pick two places in Los Angeles County, press "Talk to the dispatcher" and book a tow. Or press "Call from your phone instead": the page shows the number and a 4-digit code to type. Either way, the job card shows up on the page a few seconds after the agent saves it.
 
 **The job card.** It shows any stops, the trip's miles, the customer's name and the last 4 digits of their number. A booked job shows the text message the customer would get, drawn like a phone message (the demo sends no real texts: texting strangers from a demo needs carrier registration and their consent). A job a person has to finish, like a car on private property, says why, and says plainly that the demo calls nobody back. A job with no price, like an RV (BSV Towing doesn't work on those), says "Not booked" and why, with no promise of a call. "Job details" opens a Google map of the route, how the price was worked out, line by line, like a receipt, and everything the dispatcher wrote down: what's wrong, whether it goes into neutral, where it's parked, the keys and the notes for the driver.
 

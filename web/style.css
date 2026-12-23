@@ -1,10 +1,10 @@
 /* The demo page's look: the same dark style, fonts and green as brunostuger.com.
-   Fonts: IBM Plex Sans (text) and IBM Plex Mono (labels), served from /fonts. */
+   Fonts: IBM Plex Sans (text) and IBM Plex Mono (labels), served from /voice/fonts. */
 
-@font-face { font-family: "Plex Sans"; src: url("/fonts/ibm-plex-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Plex Sans"; src: url("/fonts/ibm-plex-sans-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
-@font-face { font-family: "Plex Mono"; src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Plex Mono"; src: url("/fonts/ibm-plex-mono-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Plex Sans"; src: url("/voice/fonts/ibm-plex-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex Sans"; src: url("/voice/fonts/ibm-plex-sans-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url("/voice/fonts/ibm-plex-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url("/voice/fonts/ibm-plex-mono-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 
 :root {
   --bg: #0a0b0c;
@@ -74,16 +74,6 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .steps { padding-left: 1.25rem; display: grid; gap: .4rem; color: #c9ccd1; }
 .steps strong { color: var(--text); font-weight: 500; }
 
-.pair {
-  margin-top: 1rem; padding: 1rem; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-2);
-  display: grid; gap: .9rem;
-}
-.pair dl { display: grid; gap: .6rem; }
-.pair dt, .facts dt, .prices dt { font: 500 .75rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.pair dd { font-size: 1.125rem; font-weight: 500; }
-@media (min-width: 34rem) {
-  .pair dl { grid-template-columns: 1fr 1fr; }
-}
 .say { margin-top: .9rem; color: var(--muted); font-size: .9375rem; }
 
 /* Buttons */
@@ -152,6 +142,7 @@ h1 { font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; font-weight: 500; l
 .job h4 { font-size: 1.125rem; font-weight: 500; }
 .badge { font: 500 .75rem/1 var(--mono); text-transform: uppercase; letter-spacing: .04em; padding: .35rem .6rem; border-radius: 99px; border: 1px solid var(--line-2); color: #c9ccd1; white-space: nowrap; }
 .booked .badge { background: var(--green); border-color: var(--green); color: var(--green-ink); }
+.facts dt, .prices dt { font: 500 .75rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .facts { display: grid; gap: .5rem; }
 .facts dd { overflow-wrap: anywhere; }
 .prices { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--line); }

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
+from towdemo.address import SPOKEN
 from towdemo.budget import LOS_ANGELES
 from towdemo.google import HttpError, JsonObject
 from towdemo.jobs import COMPANY
@@ -209,7 +210,7 @@ def call_start_values(now: datetime | None = None, caller_number: str = "") -> d
         "fuel_gallons": str(FUEL_GALLONS),
         "last_quote": "none",
         "location_answer": "We have tow trucks all over Los Angeles County.",
-        "location_page_spoken": "demo dot brunostuger dot com",
+        "location_page_spoken": SPOKEN,
         "now_local": f"{local:%A, %B} {local.day}, {local.year}, {hour}:{local:%M %p}",
         "payment_methods": "Card, Cash, Apple Pay, Google Pay",
         "private_property": PRIVATE_PROPERTY,
@@ -222,5 +223,5 @@ def call_start_values(now: datetime | None = None, caller_number: str = "") -> d
         "towing_capacity": TOWING_CAPACITY,
         "transfer_available": "no",
         "transfer_phone": "",
-        "website_spoken": "demo dot brunostuger dot com",
+        "website_spoken": SPOKEN,
     }

@@ -105,7 +105,7 @@ def test_a_priced_tow_says_where_its_map_is() -> None:
     assert card.map is not None
     assert card.map.has_route is True
     address, _, query = card.map.url.partition("?")
-    assert address == "/api/map"
+    assert address == "/voice/api/map"
     asked = dict(parse_qsl(query))
     assert (asked["call"], asked["job"]) == (CALL, "1")
     # A new price for another trip is another address, so the browser gets the new map.

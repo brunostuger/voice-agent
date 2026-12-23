@@ -1,4 +1,4 @@
-// Tests for the demo page's plain logic (web/logic.js) and its list of places (web/places.js).
+// Tests for the demo page's plain logic (web/logic.js).
 // Run them with: node --test tests/web/
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -37,52 +37,10 @@ import {
   phoneCallIds,
   boardNews,
   phoneCode,
-  pickPair,
   problemText,
   recentCalls,
   retryAfter,
 } from "../../web/logic.js";
-import { AREAS } from "../../web/places.js";
-
-test("a suggested pair is two different places from the same area", () => {
-  for (let i = 0; i < 500; i += 1) {
-    const pair = pickPair(AREAS);
-    const area = AREAS.find((item) => item.area === pair.area);
-    assert.ok(area.places.includes(pair.pickup));
-    assert.ok(area.places.includes(pair.dropoff));
-    assert.notEqual(pair.pickup, pair.dropoff);
-  }
-});
-
-test("pressing Suggest always changes the pair", () => {
-  let last = pickPair(AREAS);
-  for (let i = 0; i < 200; i += 1) {
-    const next = pickPair(AREAS, Math.random, last);
-    assert.ok(next.pickup !== last.pickup || next.dropoff !== last.dropoff);
-    last = next;
-  }
-});
-
-test("every pair can come up, from the first to the last", () => {
-  const first = pickPair(AREAS, () => 0);
-  const last = pickPair(AREAS, () => 0.999999999);
-  assert.notDeepEqual(first, last);
-  assert.ok(last.pickup && last.dropoff);
-});
-
-test("the places list has about 40 places, each area at least 2, none repeated", () => {
-  const all = AREAS.flatMap((area) => area.places);
-  assert.ok(all.length >= 35 && all.length <= 50, `${all.length} places`);
-  assert.equal(new Set(all.map((place) => place.toLowerCase())).size, all.length);
-  for (const area of AREAS) assert.ok(area.places.length >= 2, area.area);
-});
-
-test("no suggested place is somewhere a stranger lives, or outside the county", () => {
-  const all = AREAS.flatMap((area) => area.places).join(" | ").toLowerCase();
-  for (const word of ["home", "house", "apartment", "anaheim", "disneyland", "orange county"]) {
-    assert.ok(!all.includes(word), word);
-  }
-});
 
 test("the calls-left lines show what's left, never what's used", () => {
   assert.deepEqual(callsLeftLines({ yours: 1, demo: 18 }), {
@@ -225,7 +183,7 @@ test("the job details show the price line by line, like a receipt", () => {
 });
 
 test("a tow's map says where the route goes and what the pins mean", () => {
-  const url = "/api/map?call=conv_1&job=1&v=abc";
+  const url = "/voice/api/map?call=conv_1&job=1&v=abc";
   const tow = { ...BOOKED_TOW, stops: [], map: { url, has_route: true } };
   assert.deepEqual(jobCard(tow).details.map, {
     url,
@@ -240,9 +198,9 @@ test("a tow's map says where the route goes and what the pins mean", () => {
 });
 
 test("roadside help's map shows only the car", () => {
-  const job = { job: 1, status: "booked", service: "Jump Start", pickup: "Dodger Stadium", map: { url: "/api/map?call=c&job=1", has_route: false } };
+  const job = { job: 1, status: "booked", service: "Jump Start", pickup: "Dodger Stadium", map: { url: "/voice/api/map?call=c&job=1", has_route: false } };
   assert.deepEqual(jobCard(job).details.map, {
-    url: "/api/map?call=c&job=1",
+    url: "/voice/api/map?call=c&job=1",
     title: "Where the car is",
     alt: "Map of the pickup: Dodger Stadium.",
     key: "The car marks the pickup.",
@@ -250,7 +208,7 @@ test("roadside help's map shows only the car", () => {
 });
 
 test("only a picture from our own server is ever a map", () => {
-  for (const map of [null, undefined, {}, { url: 5 }, { url: "https://example.com/api/map?x" }, { url: "//example.com" }]) {
+  for (const map of [null, undefined, {}, { url: 5 }, { url: "https://example.com/api/map?x" }, { url: "//example.com" }, { url: "/api/map?call=c&job=1" }]) {
     assert.equal(jobCard({ ...BOOKED_TOW, map }).details.map, null);
   }
 });

@@ -1,10 +1,10 @@
 """The map on a job card: what to draw, and the request that asks Google to draw it.
 
 Google's Maps Static API draws a map as one picture. The page never talks to Google: it
-asks our own /api/map, and the Google key stays on the server. The map shows exactly what
-was priced: a tow gets the route line get_quote saved with the price, a car at the pickup,
-a checkered flag at the drop-off and a numbered pin at each stop. Roadside help gets one
-car, where the car is.
+asks our own server (/voice/api/map), and the Google key stays there. The map shows exactly
+what was priced: a tow gets the route line get_quote saved with the price, a car at the
+pickup, a checkered flag at the drop-off and a numbered pin at each stop. Roadside help gets
+one car, where the car is.
 
 Google fetches the car and the flag itself from our public site (web/img/), so they only
 show up once they're published.
@@ -13,11 +13,12 @@ show up once they're published.
 import hashlib
 from dataclasses import dataclass
 
+from towdemo.address import PAGE
 from towdemo.google import Params, Point
 from towdemo.models import GetQuoteRequest, PriceBreakdown
 from towdemo.quotes import is_tow, route_points
 
-ICONS = "https://demo.brunostuger.com/img"
+ICONS = f"{PAGE}/img"
 CAR_ICON = f"{ICONS}/map-car.png?v=1"
 FLAG_ICON = f"{ICONS}/map-flag.png?v=1"
 """Google remembers what it got from each address, even "nothing there". So after changing
