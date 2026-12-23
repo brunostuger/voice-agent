@@ -94,6 +94,6 @@ I fixed four more things along the way: Cloudflare's request log no longer keeps
 
 ## Found a problem?
 
-Please tell me in private, through the contact section of [brunostuger.com](https://brunostuger.com/#contact), not in a public issue. Say what you did and what happened, and I'll answer you.
+Please tell me in private, not in a public issue. Open this repo's [Security tab](https://github.com/brunostuger/voice-agent/security) and press "Report a vulnerability": only I can read it. Or write to me through the contact section of [brunostuger.com](https://brunostuger.com/#contact). Say what you did and what happened, and I'll answer you.
 
 If you want to try something, use your own calls and made-up names only, and stop as soon as it works.
