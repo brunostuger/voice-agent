@@ -36,7 +36,7 @@ The agent's voice, script and settings live in my ElevenLabs account. This repo 
 
 On December 22, 2026, a robot caller with a computer voice made ten calls to the real dispatcher.
 
-| | |
+| What I measured | Result |
 |---|---|
 | Ended the right way | 10 of 10: 7 booked, 2 turned down, 1 passed to a person |
 | Time to book | 86 to 163 seconds (the middle one took 111) |
