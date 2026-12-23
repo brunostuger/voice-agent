@@ -253,7 +253,7 @@ def test_pickup_and_drop_off_said_together_are_looked_up_together() -> None:
 def test_after_a_confirmed_place_the_agent_goes_back_to_what_the_caller_said() -> None:
     # The first version was a list of questions, and the agent worked down it, even for things
     # the caller had said. The second only said "never ask it again", and it still asked. These
-    # words were chosen by replaying real calls (see "Ten test calls" in the main README).
+    # words were chosen by replaying real calls (see docs/test-results.md).
     both, _ = ask("pickup", "Bluebird Stadium", dropoff_query="Pelican Pier")
     one, _ = ask("dropoff", "Pelican Pier", **NEAR_OBSERVATORY)
     nearest, _ = ask("dropoff", "auto repair shop", nearest=True, **NEAR_OBSERVATORY)

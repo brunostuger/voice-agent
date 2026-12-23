@@ -62,7 +62,7 @@ MOST_TRIES = 3
 """How many times a call's review may start. The last try goes ahead without the judge if
 the judge still doesn't answer, so a call never waits for OpenAI forever."""
 DOLLARS_A_MINUTE = Decimal("0.25")
-"""What a normal call costs at most for every started minute (the ten test calls in the README
+"""What a normal call costs at most for every started minute (the ten in docs/test-results.md
 cost 6 to 19 cents)."""
 PHONE_DOLLARS_A_MINUTE = Decimal("0.0085") + Decimal("0.0044")
 """What Twilio charges for every started minute: the call itself, and streaming its sound to

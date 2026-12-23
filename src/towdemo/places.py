@@ -527,7 +527,7 @@ async def _wait_until(moment: float) -> None:
 
 # ---------------------------------------------------------------- the dispatcher's next words
 
-# These words are tested on the live agent (see "Ten test calls" in the main README). Only
+# These words are tested on the live agent (see docs/test-results.md). Only
 # telling it "never ask again" wasn't enough: it still asked callers for a car they had
 # described in their first sentence. Sending it back to their words, with an example, was.
 NEXT_DETAIL = (

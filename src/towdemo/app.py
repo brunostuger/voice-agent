@@ -78,7 +78,7 @@ few thousand at most. Anything bigger gets a 413 before anything else in it is l
 /agent/quote takes more: ElevenLabs sends the whole conversation so far with it."""
 
 # FastAPI's own docs pages are off: they run scripts from another site on this address, and
-# nobody needs them here (README.md lists the routes).
+# nobody needs them here (docs/how-it-works.md lists the routes).
 app = FastAPI(
     title="BSV Towing demo backend",
     max_body_size=LONGEST_BODY,
