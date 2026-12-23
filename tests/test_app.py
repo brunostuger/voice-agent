@@ -21,7 +21,7 @@ from test_calls import FakeElevenLabs
 from test_visitors import FakeSiteverify
 from towdemo import budget, phone, places, quotes, visitors
 from towdemo.app import (
-    LONGEST_REPORT,
+    LONGEST_BODY,
     app,
     get_after_answering,
     get_board_limit,
@@ -37,6 +37,7 @@ from towdemo.calls import START_PROCEDURES, call_start_values, values_fingerprin
 from towdemo.database import D1Database
 from towdemo.google import GoogleMaps, HttpError, Picture
 from towdemo.models import PriceBreakdown, PriceLine
+from towdemo.request_size import LONGEST_REQUEST
 from towdemo.signatures import sign_elevenlabs_payload
 
 SECRET = "test-secret"
@@ -192,7 +193,34 @@ def test_other_reports_are_received_and_left_alone(
 
 
 def test_a_huge_report_is_turned_away_before_its_signature_is_checked(client: TestClient) -> None:
-    assert post_report(client, b"x" * (LONGEST_REPORT + 1), signature=None).status_code == 413
+    assert post_report(client, b"x" * (LONGEST_REQUEST + 1), signature=None).status_code == 413
+
+
+def test_a_real_sized_report_fits(client: TestClient) -> None:
+    # A 2-minute call's report is about 110,000 bytes, and a call lasts at most 5 minutes.
+    body = REPORT[:-1] + b', "padding": "' + b"x" * 300_000 + b'"}'
+    signature = sign_elevenlabs_payload(body, SECRET, timestamp=int(time.time()))
+    assert post_report(client, body, signature).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        *("/agent/find-place", "/agent/quote", "/agent/discount", "/agent/save-details"),
+        *("/agent/hold", "/api/session", "/api/token", "/api/code"),
+    ],
+)
+def test_a_huge_request_is_turned_away_before_anyone_asks_who_sent_it(
+    client: TestClient, path: str
+) -> None:
+    huge = b'{"query": "' + b"x" * LONGEST_BODY + b'"}'
+    response = client.post(path, content=huge, headers={"content-type": "application/json"})
+    assert response.status_code == 413
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/docs/oauth2-redirect", "/openapi.json"])
+def test_fastapis_own_pages_are_off(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 404
 
 
 def test_after_call_fails_loudly_when_the_secret_is_missing(client: TestClient) -> None:

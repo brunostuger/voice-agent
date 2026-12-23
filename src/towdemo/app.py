@@ -66,12 +66,25 @@ from towdemo.models import (
 )
 from towdemo.places import find_place
 from towdemo.quotes import apply_discount, get_quote
+from towdemo.request_size import LONGEST_REQUEST
 from towdemo.signatures import InvalidSignatureError, verify_elevenlabs_signature
 from towdemo.turnstile import CALL, VISIT, RobotCheckDownError, passed_robot_check
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="BSV Towing demo backend")
+LONGEST_BODY = 65_536
+"""The biggest request most routes take, in bytes. The page's and the agent's requests are a
+few thousand at most. Anything bigger gets a 413 before anything else in it is looked at."""
+
+# FastAPI's own docs pages are off: they run scripts from another site on this address, and
+# nobody needs them here (README.md lists the routes).
+app = FastAPI(
+    title="BSV Towing demo backend",
+    max_body_size=LONGEST_BODY,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 TOO_MANY_CODES = "Too many phone codes from your internet address. Try again in 10 minutes."
 """What /api/code says when one address holds too many working codes. The page shows these
@@ -79,9 +92,6 @@ exact words (web/logic.js has the same line)."""
 
 CALL_REPORT = "post_call_transcription"
 """The kind of ElevenLabs report that says a call is written up and ready to read."""
-LONGEST_REPORT = 5_000_000
-"""The biggest after-call report the server reads, in bytes. A 2-minute call's is about
-110,000."""
 
 
 class WorkerEnv(Protocol):
@@ -213,7 +223,7 @@ async def health(database: Db) -> Health:
     return Health(status="ok", python=platform.python_version(), database="ok")
 
 
-@app.post("/after-call")
+@app.post("/after-call", max_body_size=LONGEST_REQUEST)
 async def after_call(
     request: Request, env: Env, database: Db, http: ReviewWeb, afterwards: Afterwards
 ) -> Received:
@@ -229,7 +239,7 @@ async def after_call(
         logger.error("ELEVENLABS_WEBHOOK_SECRET is not set")
         raise HTTPException(status_code=500, detail="Server not configured")
 
-    raw_body = await _small_body(request, LONGEST_REPORT)
+    raw_body = await request.body()
     try:
         verify_elevenlabs_signature(
             raw_body, request.headers.get("elevenlabs-signature"), secret, now=time.time()
@@ -307,22 +317,6 @@ async def agent_save_details(request: SaveDetailsRequest, database: Db) -> SaveD
 async def agent_hold(request: HoldRequest) -> HoldAnswer:
     """The agent's caller_asked_to_wait tool: tells it to wait quietly while the caller is busy."""
     return await caller_asked_to_wait(request)
-
-
-async def _small_body(request: Request, longest: int) -> bytes:
-    """The request's body, or 413 when it's over `longest` bytes: first by the size the request
-    says, so a huge body is refused without being read, then by the size really read."""
-    too_big = HTTPException(status_code=413, detail="Too big")
-    try:
-        said = int(request.headers.get("content-length") or 0)
-    except ValueError:
-        said = 0
-    if said > longest:
-        raise too_big
-    body = await request.body()
-    if len(body) > longest:
-        raise too_big
-    return body
 
 
 def _visitor_address(request: Request, env: WorkerEnv) -> tuple[str, str]:
@@ -634,14 +628,14 @@ async def api_map(
 
 async def twilio_call(request: Request, env: Env) -> phone.PhoneCall:
     """The call Twilio is asking about, once its request checks out: the demo's Twilio
-    secrets are set (503 otherwise), the body is small (413), the signature is Twilio's
-    (403) and it's about the demo's own Twilio account (403)."""
+    secrets are set (503 otherwise), the signature is Twilio's (403) and it's about the
+    demo's own Twilio account (403)."""
     auth_token = getattr(env, "TWILIO_AUTH_TOKEN", "")
     account = getattr(env, "TWILIO_ACCOUNT_SID", "")
     if not (auth_token and account):
         logger.error("A Twilio secret is missing, so phone calls are locked")
         raise HTTPException(status_code=503, detail="Phone calls are not set up")
-    body = await _small_body(request, phone.LONGEST_BODY)
+    body = await request.body()
     params = parse_qsl(body.decode("utf-8", errors="replace"), keep_blank_values=True)
     query = request.scope.get("query_string", b"").decode("latin-1")
     url = phone.PUBLIC_ORIGIN + request.url.path + (f"?{query}" if query else "")
@@ -676,7 +670,7 @@ def _hash_secret(env: WorkerEnv) -> str:
     return str(secret)
 
 
-@app.post("/twilio/voice")
+@app.post("/twilio/voice", max_body_size=phone.LONGEST_BODY)
 async def twilio_voice(call: TwilioCall, env: Env, database: Db) -> Response:
     """Someone called the demo number: Twilio asks what to do. The answer is TwiML that asks
     for the code from the demo page, or says why this caller can't try it right now."""
@@ -688,7 +682,7 @@ async def twilio_voice(call: TwilioCall, env: Env, database: Db) -> Response:
         return _twiml(phone.hang_up(phone.NOT_ANSWERING))
 
 
-@app.post("/twilio/code")
+@app.post("/twilio/code", max_body_size=phone.LONGEST_BODY)
 async def twilio_code(
     request: Request, call: TwilioCall, env: Env, database: Db, elevenlabs: ElevenLabs
 ) -> Response:

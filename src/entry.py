@@ -9,12 +9,13 @@ import logging
 import sys
 from typing import Any
 
-from workers import asgi
+from workers import Request, Response, asgi
 
 from towdemo.after_call import setup_from, sweep
 from towdemo.app import app
 from towdemo.cleanup import clean_up
 from towdemo.database import D1Database
+from towdemo.request_size import RequestTooBigError, pieces_up_to
 from towdemo.workers_fetch import WorkersHttpClient
 
 # Logs go to normal output, so Cloudflare doesn't label every line as an error.
@@ -27,9 +28,25 @@ CLEAN_UP_TIME = "0 10 * * *"
 """The timer that runs the clean-up. Every other one in wrangler.jsonc runs the sweep."""
 
 
+class SizedRequest(Request):
+    """A request whose body stops coming in once it's too big (see request_size.py)."""
+
+    @property
+    def body(self) -> Any:
+        body = super().body
+        return pieces_up_to(body) if body else None
+
+
 # mypy can't follow a class that a function makes, so that one check is off here.
 class Default(asgi.entrypoint(app)):  # type: ignore[misc]
-    """asgi.entrypoint hands the requests to the app. This adds the jobs on a timer."""
+    """asgi.entrypoint hands the requests to the app. This adds the size limit and the jobs
+    on a timer."""
+
+    async def fetch(self, request: Request) -> Any:
+        try:
+            return await super().fetch(SizedRequest(request.js_object))
+        except RequestTooBigError:
+            return Response("Too big", status=413)
 
     async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
         """Cloudflare calls this at each time set in wrangler.jsonc, and says which one."""
