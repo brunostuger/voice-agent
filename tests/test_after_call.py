@@ -333,7 +333,7 @@ async def test_a_call_the_visitor_changed_gets_no_score_but_bruno_hears_of_it(de
 @pytest.mark.parametrize(
     ("minutes", "dollars", "counted"),
     [
-        (2, "0.43", 2),  # the priciest minutes of the ten test calls
+        (3, "0.58", 3),  # the most expensive of the ten test calls
         (1, "0.06", 1),
         (3, None, 3),
         (1, "3.00", 12),  # pages of typed text, sent to the AI again at every reply

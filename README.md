@@ -4,6 +4,8 @@
 
 A live demo of my AI phone dispatcher, for a made-up towing company in Los Angeles County: the demo page and its Python backend. It runs on Cloudflare Workers at [demo.brunostuger.com](https://demo.brunostuger.com).
 
+How it's protected, what it keeps and what the security review found: [SECURITY.md](SECURITY.md).
+
 ## What it does today
 
 | Route | What it does |
@@ -39,8 +41,8 @@ Open [demo.brunostuger.com](https://demo.brunostuger.com), pick two places in Lo
 - **The call goes straight from the browser to ElevenLabs** (WebRTC), with ElevenLabs' own browser library. The page only gets a pass for that one call from `/api/token`, never a key.
 - **The board is asked every 2 seconds** while a call is on and for 2 minutes after it ends (that's when the score arrives), then not at all until the next call (`web/watcher.js`, tested with a fake clock). After "too many requests" it waits at least a minute, and after a failure it waits longer each time, up to 30 seconds.
 - **A phone code is watched the same way.** While the code works (and a minute after, in case it was typed at the last second), the board is asked every 2 seconds. The board says which code started each phone call, so a new phone call with the page's code means that code was used: the page says "We got your call" and keeps asking until 8 minutes after the call started, since it never hears when a phone call ends (a call lasts at most 5). A page opened again (a reload, a second tab) watches any call that started in the last 8 minutes and has no score yet the same way. The number is a tap-to-call link on phones.
-- **The map shows what was priced.** The price tool saves the line of the route with the price, from the same Google request that measures the miles, thinned out to at most 200 points. The page asks for the map only when "Job details" opens, and the visitor's browser keeps the picture for a day, so the board's refresh every 2 seconds never asks Google again. If Google draws a map with an error on it, the card says "The map isn't loading right now." instead. Route lines are wiped after a week (see "What's kept, and for how long").
-- **Strict security headers** (`web/_headers`): the page only runs scripts from itself, Cloudflare's robot check and Cloudflare's visitor counter, only talks to itself, ElevenLabs and that counter, can't be shown inside another site, and only it may use the microphone. Everything on a job card is shown as plain text, never as HTML.
+- **The map shows what was priced.** The price tool saves the line of the route with the price, from the same Google request that measures the miles, thinned out to at most 200 points. The page asks for the map only when "Job details" opens, and the visitor's browser keeps the picture for a day, so the board's refresh every 2 seconds never asks Google again. If Google draws a map with an error on it, the card says "The map isn't loading right now." instead. The route line is deleted with the job, after about 2 days (see "What's kept, and for how long").
+- **Strict security headers** (`web/_headers`): the page only runs scripts from itself, Cloudflare's robot check and Cloudflare's visitor counter, only talks to itself, ElevenLabs and that counter, can't be shown inside another site, a site that opens it in a new window keeps no hold on it, and only it may use the microphone. Everything on a job card is shown as plain text, never as HTML.
 - **The libraries are copied in.** Preact and ElevenLabs' browser library sit in `web/vendor/`, unchanged except for a first line saying what they are, with their fingerprints and licenses, so the page loads nothing from other sites except Cloudflare's robot check and visitor counter.
 
 ## Try a price yourself
@@ -87,6 +89,7 @@ Call (424) 367-1421, type a visitor's 4-digit code (from `/api/code`), and talk 
 
 - **Twilio runs the number** and asks `/twilio/voice` what to do. The answer is TwiML, Twilio's small XML language: `<Say>` speaks a line, `<Gather>` waits for 4 keypad digits.
 - **Only Twilio's requests count.** Twilio signs every request (HMAC-SHA1 over the web address and every field) with the auth token of the Twilio account that holds the number. The demo number lives in its own Twilio sub-account, so that token can't reach anything else. A request without the right signature, or for another Twilio account, gets 403.
+- **Only so many calls are picked up.** Twilio charges for every call it answers, even one that never types a code. So the line answers at most 10 calls a day from one number and 100 in all. After that, callers get a busy signal, which is free. Like the 300 codes below, someone who uses up all 100 closes the phone line until midnight.
 - **Codes are hard to guess.** Every code typed is counted: 3 tries per call, 9 per phone number and 300 for all callers each day. A hidden number is asked to call without hiding it, because every hidden caller would share one count. The daily 300 has a price, chosen on purpose: someone who spends about a hundred calls typing wrong codes closes the phone line until midnight (the browser button keeps working), because a caller's number can be faked and a guessed code would start a call on a stranger's allowance.
 - **ElevenLabs' register-call starts the call** with the same 24 opening values as a browser call, with the caller's number filled in (so the agent can ask "Is the number you're calling from the best one?"), and the two booking procedures. Its answer is TwiML that connects the call to the agent, with the call's id inside, so the call is counted under that id for the visitor whose code it was, before Twilio gets the answer. That's also how the job reaches their board.
 - **The agent talks in phone sound.** Phone audio is μ-law at 8,000 samples a second, and ElevenLabs' register-call guide asks the agent to speak and listen in that same format. That's a setting on the agent in ElevenLabs, not in this code. Browser calls sound clear with it too.
@@ -104,7 +107,8 @@ When a call ends, the server reads it back from ElevenLabs, gives it a score fro
 - **Each call is scored once and posted once.** ElevenLabs can send the same report twice. Before anything paid runs, the server claims the call in the database with one SQL statement, and only one claim can win. A test sends the same report several times at the same moment and checks that the judge and Slack each hear about it once.
 - **Missed calls are picked up.** ElevenLabs gets its answer first, and the review runs after it. Every 5 minutes a sweep looks for calls with no finished review, in case a report never came or a review stopped halfway. If OpenAI doesn't answer on the third try either, the call is scored on the facts alone. The Slack message is sent once and never tried again, so a slow answer from Slack can't post it twice.
 - **A call that never connected is given back.** Calls are counted before anyone knows whether they connect. If ElevenLabs says one never did, the server deletes it after 20 minutes, when its pass can't start a call anymore, so it stops counting against the visitor.
-- **A changed call gets no score.** A browser call's opening values pass through the visitor's browser, so a visitor could change them. The server keeps a fingerprint (SHA-256) of the values it gave and compares it with what ElevenLabs recorded.
+- **Every finished call counts.** If a call with the demo's agent isn't on the server's list (one started from ElevenLabs' own dashboard, or one already given back), it's written down when its report arrives, so the day's and the month's limits always match the bill.
+- **A changed call gets no score.** A browser call's opening values pass through the visitor's browser, so a visitor could change them. The server keeps a fingerprint (SHA-256) of the values it gave and compares it with what ElevenLabs recorded. The Slack message says so, with the length and the cost, so I hear about it.
 - **Little leaves the server.** Numbers with 5 digits or more, like phone numbers, are hidden before OpenAI reads the call when they're said in one go, whether they come as digits or as English or Spanish words, and OpenAI is asked not to store the call. The Slack message has no names, no phone numbers and nothing anyone said: only how the call ended, the cities, the price, the score with its reasons, the length and the cost.
 
 ### Is the judge right?
@@ -156,15 +160,16 @@ A robot caller tries the real dispatcher over the internet. An AI plays the call
 
 ## What's kept, and for how long
 
-A demo shouldn't hold on to people's details, and Google allows keeping map points for at most 30 days. So a clean-up runs every night (`cleanup.py`, started by a Cloudflare cron trigger):
+A demo shouldn't hold on to people's details, and Google's rules only let its map points be kept, for at most 30 days, not its names, addresses or miles. So a clean-up runs every night (`cleanup.py`, started by a Cloudflare cron trigger):
 
-- **After a week,** the route lines for the maps are wiped.
-- **After 27 days,** the jobs, prices, looked-up places, scores with their quotes, phone codes and visitors are deleted. It's 27 and not 30 because the clean-up runs once a day and some rows only know their day: even if one night fails, the next one still comes before the 30 days are up.
+- **After 2 days,** the jobs, prices and looked-up places are deleted, with the route lines and the customer's name in them. The page only shows the last day's calls, so nobody needs them anymore.
+- **After 27 days,** the scores with their quotes, phone codes, visitors and counters are deleted. It's 27 and not 30 because the clean-up runs once a day and some rows only know their day: even if one night fails, the next one still comes before the 30 days are up.
 - **The calls turn into plain counts.** The month's limit is counted from them, so each one keeps its day, its minutes and whether it came from the browser or the phone. Who called, the time of day, the code and the call's ids are wiped.
 - **Each step runs on its own.** If one fails, the others still run, the log says which one, and Cloudflare marks the night as failed.
 - **A test counts the tables.** Adding a table without telling the clean-up about it fails the tests.
 - **ElevenLabs** deletes the recordings and transcripts after 30 days too. That's a setting on the agent.
 - **What the clean-up doesn't reach:** the short Slack message about each call stays in Slack (it never has names, phone numbers or anything someone said), Twilio keeps its own log of phone calls, and Cloudflare can restore the database to any minute of the last 30 days, so a deleted row leaves that backup 30 days later.
+- **Cloudflare's log of every request is off,** because it would keep each visitor's internet address for up to 7 days. Only the lines the code writes itself are logged, and none of them holds an address or a phone number.
 
 ## How the tools stay safe
 
@@ -180,14 +185,15 @@ A demo shouldn't hold on to people's details, and Google allows keeping map poin
 
 Every demo call costs real money (the voice AI is paid by the minute), so the demo has limits, counted in the database:
 
-- **2 calls per visitor and 20 in total each day**, starting over at midnight Los Angeles time, and **300 call minutes a month**. A call counts as 5 minutes, the longest one can last, until its real length is known (a few seconds after it ends).
-- **A visitor is recognized three ways, and each must still have room:** a random ticket in a browser cookie (2 calls a day), the number they call from on the phone (2 a day), and the internet address (4 a day). The address gets more because an office or a phone network can put many people behind one address. From one address, clearing cookies still gives no one more than 4. With IPv6, a whole /64 block (the least a home line gets) counts as one address.
+- **2 calls per visitor and 20 in total each day**, starting over at midnight Los Angeles time, and **300 call minutes a month**. A call counts as 5 minutes, the longest one can last, until its real length is known (a few seconds after it ends). One that cost more than its minutes should, for example because the visitor typed pages of text into it, counts as more minutes, so the month's limit follows the money too.
+- **A visitor is recognized three ways, and each must still have room:** a random ticket in a browser cookie (2 calls a day), the number they call from on the phone (2 a day), and the internet address (4 a day). The address gets more because an office or a phone network can put many people behind one address. From one address, clearing cookies still gives no one more than 4. With IPv6, a whole /56 block (what a home line often gets) counts as one address.
 - **The check and the count are one step.** A call is only written down if every limit still has room, in one SQL statement. So 30 calls starting at the same moment still get exactly 2 per visitor. A test proves it: a two-step version lets all 30 through. Another test makes a few hundred random calls and checks that the "calls left" the page shows always matches what the check allows.
 - **A robot check first, and again for every call.** A new visitor gets a ticket only after Cloudflare Turnstile says they're a person, and every call needs a fresh check too (a browser call's pass, or a phone code), so a copied cookie alone can't start calls. The server asks Cloudflare's Siteverify service itself and checks that the answer names this site and what the check was for ("visit" or "call"), so a check made for one can't be spent on the other.
 - **The call is counted under ElevenLabs' own name for it.** ElevenLabs' pass for the call comes with the call's id, and the call is written down under that id before the page gets the pass. The browser never names a call, so it can't reuse an old one to skip a limit. The demo agent only takes calls that bring a pass like this, so knowing its id isn't enough to call it directly, and the ElevenLabs key never leaves the server.
 - **A brake on floods.** Cloudflare's rate limiter turns away an internet address that sends more than about 10 requests a minute to `/api/session`, to `/api/token` or to `/api/code`, or 120 to `/api/board` or to `/api/map`, with a 429 that says "Try again in a minute." Cloudflare counts roughly and in each of its locations, so it's a brake, not an exact count. The exact limits above are counted in the database.
+- **Giant requests are cut off.** Cloudflare lets a request of up to 100 MB through, and its Python adapter reads all of it into memory before the app runs. So `src/entry.py` stops reading at 1 MB (`request_size.py`), and most routes take 64 KB at most.
 - **The database never keeps internet addresses or phone numbers.** Each one is scrambled with a server secret (HMAC-SHA256) before it's saved, so the database only holds a stand-in that can't be turned back into the real one without that secret. The cookie's ticket is kept only as its SHA-256 fingerprint, so the database can't be used to make tickets.
-- **Phone codes.** A visitor can get a 4-digit code that works once, for 10 minutes. No two working codes share digits, and using a code is one statement, so it can't be used twice. A code with less than 2 minutes left isn't shown again: the visitor gets a new one. One internet address holds at most 4 working codes at once, so clearing cookies can't fill up the 10,000 codes and make a mistyped code more likely to hit someone else's. Twilio's id for each phone call is saved, so one phone call is counted once.
+- **Phone codes.** A visitor can get a 4-digit code that works once, for 10 minutes. No two working codes share digits, a code's digits rest for an hour before anyone else can get them, and using a code is one statement, so it can't be used twice. A code with less than 2 minutes left isn't shown again: the visitor gets a new one. One internet address holds at most 4 working codes at once, so clearing cookies can't fill up the 10,000 codes and make a mistyped code more likely to hit someone else's. Twilio's id for each phone call is saved, so one phone call is counted once.
 
 ## How it's built
 
@@ -196,6 +202,7 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 - **Secrets, the database, Google, the web clients and the rate limiters come in from outside** (`get_env`, `get_database`, `get_google`, `get_http`, `get_elevenlabs`, `get_review_http`, `get_session_limit`, `get_board_limit` and `get_after_answering` in `app.py`), so the tests swap them for fakes and run without the internet. The fake Google (`tests/made_up_google.py`) answers in the same shape as the real one, but every place, map point and distance in it is made up: Google allows keeping its map points for 30 days at most, and a public repo keeps things forever.
 - **The demo page is plain files** in `web/` (no build step), served by Cloudflare before the Python code runs.
 - **Checks on every push:** ruff (style), mypy in strict mode (types), pytest (tests), and Node's test runner for the page's logic. The badge above shows the latest result.
+- **What goes live is what was tested.** The upload takes its packages from `pylock.toml`, and a test checks that each one is the same version and the same file as in `uv.lock`, which the tests use. New releases wait a week before uv takes them, so a bad one has time to be noticed.
 - **Limits:** each request gets at most 1 second of computing time.
 
 ## What's in this repo
@@ -212,6 +219,8 @@ Every demo call costs real money (the voice AI is paid by the minute), so the de
 | `wrangler.jsonc` | Cloudflare's settings: the Worker's name, web address, the demo page's folder, database, limits, the times of the sweep and the daily clean-up, and the names of its secrets. |
 | `pyproject.toml` | The project's settings: the packages it needs and how the checks are set up. |
 | `uv.lock` | The exact version of every package, so every computer installs the same thing. uv writes it. |
+| `pylock.toml` | The exact packages that go up to Cloudflare with the app. The upload tool writes it, and a test checks it against `uv.lock`. |
+| `SECURITY.md` | How the demo is protected, what it keeps, what the security review found, and how to report a problem. |
 | `.python-version` | The Python version to use: 3.14, the same one Cloudflare runs. |
 | `.env.example` | The names of the keys the backend needs, with no values. The real `.env` with the keys never goes to GitHub. |
 | `.gitignore` | Files git never saves, such as secrets and the files the tools make on each computer. |

@@ -63,7 +63,7 @@ MOST_TRIES = 3
 the judge still doesn't answer, so a call never waits for OpenAI forever."""
 DOLLARS_A_MINUTE = Decimal("0.25")
 """What a normal call costs at most for every started minute (the ten test calls in the README
-cost 6 to 22 cents)."""
+cost 6 to 19 cents)."""
 PHONE_DOLLARS_A_MINUTE = Decimal("0.0085") + Decimal("0.0044")
 """What Twilio charges for every started minute: the call itself, and streaming its sound to
 ElevenLabs. From the demo number's own bill, December 2026. Twilio's clock starts while the
