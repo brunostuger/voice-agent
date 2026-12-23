@@ -115,12 +115,12 @@ def scramble_address(address: str, secret: str) -> str:
     """The address key: the scrambled stand-in for a visitor's internet address.
     ValueError if it isn't an internet address.
 
-    A home internet line gets at least a whole block of IPv6 addresses (a /64) and can
-    switch between them at will, so a /64 block counts as one address.
+    A home internet line gets a whole block of IPv6 addresses, often a /56, and can switch
+    between them at will, so a /56 block counts as one address.
     """
     ip = ipaddress.ip_address(address.strip())
     if isinstance(ip, ipaddress.IPv6Address):
-        text = str(ip.ipv4_mapped or ipaddress.ip_network(f"{ip}/64", strict=False))
+        text = str(ip.ipv4_mapped or ipaddress.ip_network(f"{ip}/56", strict=False))
     else:
         text = str(ip)
     return _scrambled(secret, "address", text)

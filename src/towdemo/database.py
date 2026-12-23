@@ -326,7 +326,8 @@ class Database(Protocol):
         most_per_address: int,
     ) -> bool:
         """Keeps a new phone code for `minutes` minutes. False, with nothing kept, if a code
-        with the same digits still works, if this visitor already has a code with more
+        with the same digits was made in the last hour (so someone who types an old code late
+        never starts another visitor's call), if this visitor already has a code with more
         than `fresh_seconds` left, or if this internet address already has
         `most_per_address` codes that still work. Checked and written in one statement."""
         ...
@@ -343,7 +344,8 @@ class Database(Protocol):
     async def count_code_try(self, day: str, caller: str, limit: int) -> bool:
         """Counts one code typed on the phone, if `caller` (a scrambled phone number, or
         "all callers" for the whole day) typed fewer than `limit` on `day`. False, with
-        nothing counted, when it has. One statement, like spend_google."""
+        nothing counted, when it has. One statement, like spend_google. The calls the line
+        answers are counted the same way, with "answered " in front of the caller."""
         ...
 
     async def live_code(self, visitor_id: str, fresh_seconds: int) -> LiveCode | None:
@@ -376,7 +378,8 @@ class Database(Protocol):
         ...
 
     async def save_minutes(self, conversation_id: str, minutes: int) -> None:
-        """Writes down how long a call really lasted, for the month's minutes."""
+        """Writes down how many minutes a call counts for in the month's limit, once it's over
+        (see `minutes_to_count` in after_call.py)."""
         ...
 
     async def claim_review(
@@ -395,13 +398,9 @@ class Database(Protocol):
     async def calls_to_review(
         self, after_minutes: int, hours: int, retry_minutes: int, most_tries: int, most: int
     ) -> list[str]:
-        """The ids of up to `most` calls that still need a review, newest first: started more
-        than `after_minutes` minutes and less than `hours` hours ago, and free to claim."""
-        ...
-
-    async def forget_routes(self, days: int) -> int:
-        """Wipes the route line from every price and job saved more than `days` days ago, and
-        keeps the rest of them. Says how many it wiped."""
+        """The ids of up to `most` calls that still need a review, in any order, so one that
+        keeps failing can't hold up the others: started more than `after_minutes` minutes
+        and less than `hours` hours ago, and free to claim."""
         ...
 
     async def forget_callers(self, days: int) -> int:
@@ -723,23 +722,24 @@ class D1Database:
         fresh_seconds: int,
         most_per_address: int,
     ) -> bool:
-        # A code about to run out doesn't stop its visitor getting a new one, but its digits
-        # (and its place in the address's count) stay taken until it really runs out.
+        # A code about to run out doesn't stop its visitor getting a new one, but its place in
+        # the address's count stays taken until it really runs out.
         changed = await self._run(
             "INSERT INTO phone_codes (code, visitor_id, address_key, expires_at)"
             " SELECT ?, ?, ?, datetime('now', ?)"
             " WHERE NOT EXISTS (SELECT 1 FROM phone_codes WHERE used_at IS NULL"
-            "   AND ((code = ? AND expires_at > datetime('now'))"
-            "   OR (visitor_id = ? AND expires_at > datetime('now', ?))))"
+            "   AND visitor_id = ? AND expires_at > datetime('now', ?))"
+            " AND NOT EXISTS (SELECT 1 FROM phone_codes"
+            "   WHERE code = ? AND made_at > datetime('now', '-1 hour'))"
             " AND (SELECT count(*) FROM phone_codes WHERE address_key = ?"
             "   AND used_at IS NULL AND expires_at > datetime('now')) < ?",
             code,
             visitor_id,
             address_key,
             f"+{minutes} minutes",
-            code,
             visitor_id,
             f"+{fresh_seconds} seconds",
+            code,
             address_key,
             most_per_address,
         )
@@ -902,7 +902,7 @@ class D1Database:
             " AND c.started_at < datetime('now', ?) AND c.started_at > datetime('now', ?)"
             " AND (r.conversation_id IS NULL"
             "   OR (r.claimed_at < datetime('now', ?) AND r.tries < ?))"
-            " ORDER BY c.id DESC LIMIT ?",
+            " ORDER BY random() LIMIT ?",
             f"-{after_minutes} minutes",
             f"-{hours} hours",
             f"-{retry_minutes} minutes",
@@ -910,20 +910,6 @@ class D1Database:
             most,
         )
         return [row["conversation_id"] for row in rows]
-
-    async def forget_routes(self, days: int) -> int:
-        # A job's route comes from a price given in the same call, minutes before at most,
-        # so the job's own date is close enough. CASE keeps a breakdown that isn't JSON
-        # from stopping the whole statement.
-        wiped = 0
-        for table, saved in (("quotes", "quoted_at"), ("jobs", "saved_at")):
-            wiped += await self._run(
-                f"UPDATE {table} SET breakdown = json_remove(breakdown, '$.route')"
-                f" WHERE {saved} < datetime('now', ?) AND CASE WHEN json_valid(breakdown)"
-                " THEN json_type(breakdown, '$.route') END IS NOT NULL",
-                f"-{days} days",
-            )
-        return wiped
 
     async def forget_callers(self, days: int) -> int:
         # An empty visitor_id marks a call already wiped, so each one is written once.

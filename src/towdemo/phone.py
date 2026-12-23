@@ -3,9 +3,11 @@
 How a phone call to (424) 367-1421 goes:
 
 1. Twilio, the company that runs the number, asks /twilio/voice what to do with the call.
-   We check that the request really comes from Twilio (its signature), that the caller's
-   number isn't hidden, and that the number has a demo call and code tries left today
-   (and the line isn't resting after too many wrong codes). Then the caller
+   We check that the request really comes from Twilio (its signature) and that the line
+   hasn't been answered too often today: every answered call costs money, even one that
+   never types a code. After that, callers get a busy signal, which is free. Then we check
+   that the caller's number isn't hidden, and that it has a demo call and code tries left
+   today (and the line isn't resting after too many wrong codes). Then the caller
    hears "Please type the 4-digit code" (a <Gather> that waits for 4 keypad digits).
 2. Twilio sends the digits to /twilio/code. Every code typed is counted: 3 tries per call,
    9 per phone number and 300 for all callers each day, so nobody can guess codes by
@@ -18,7 +20,8 @@ How a phone call to (424) 367-1421 goes:
    (so someone who mistyped can hang up) and Twilio connects them to the agent.
 
 Twilio's instructions are a small XML language, TwiML: <Say> speaks, <Gather> collects
-keypad digits, <Hangup> ends the call, <Connect> joins the call to ElevenLabs.
+keypad digits, <Hangup> ends the call, <Reject> never picks it up, <Connect> joins the call
+to ElevenLabs.
 
 Twilio signs every request with the auth token of the Twilio account that holds the
 number. The demo number lives in its own Twilio sub-account, so that token can't reach
@@ -63,9 +66,9 @@ TRIES_PER_CALL = 3
 TRIES_PER_CALLER = 9
 """Codes one phone number may type each day: three calls' worth of tries."""
 TRIES_PER_DAY = 300
-"""Codes all callers together may type each day. With at most a few dozen codes working
-at once out of 10,000, this keeps a lucky guess very unlikely, even from callers who hide
-behind many different numbers (a caller's number can be faked).
+"""Codes all callers together may type each day. Few codes work at once out of 10,000 (4 for
+each internet address, for 10 minutes), so this keeps a lucky guess unlikely, even from
+callers who hide behind many different numbers (a caller's number can be faked).
 
 The price, chosen on purpose: someone who types 300 wrong codes in a day (about 34
 numbers at 9 each) closes the phone line until midnight. They'd still have spent a hundred
@@ -73,6 +76,16 @@ calls on it, the browser button keeps working, and a guessed code would start a 
 stranger's allowance and put the guesser's job and score (which can quote them) on that
 stranger's board."""
 ALL_CALLERS = "all callers"
+
+ANSWERS_PER_CALLER = 10
+"""Calls from one phone number the line answers each day. Hidden numbers count as one."""
+ANSWERS_PER_DAY = 100
+"""Calls the line answers each day, from everyone together: about $1.50 at most, at 1.5 cents
+for a call that never reaches the agent. Like the 300 codes, someone who uses them all up
+closes the phone line until midnight, and the browser button keeps working."""
+BUSY = '<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="busy"/></Response>'
+"""A busy signal. Twilio only charges for calls that are picked up, and this one isn't
+(https://www.twilio.com/docs/voice/twiml/reject)."""
 
 VOICE = "Polly.Matthew-Neural"
 """The voice Twilio speaks our lines in (Amazon Polly, through Twilio)."""
@@ -293,11 +306,18 @@ async def register_call(
 async def answer(database: Database, call: PhoneCall, hash_secret: str) -> str:
     """A call comes in: ask for the code, or say plainly why this call can't try the demo."""
     number = caller_number(call.caller)
+    phone_key = visitors.scramble_phone(number, hash_secret) if number else "hidden callers"
+    day = budget.los_angeles_day()
+    # The caller first: someone who keeps calling never uses up the day for the others.
+    if not (
+        await database.count_code_try(day, f"answered {phone_key}", ANSWERS_PER_CALLER)
+        and await database.count_code_try(day, f"answered {ALL_CALLERS}", ANSWERS_PER_DAY)
+    ):
+        logger.warning("Phone call %s: not picked up, too many calls today", call.call_sid)
+        return BUSY
     if number is None:
         return hang_up(HIDDEN)
-    phone_key = visitors.scramble_phone(number, hash_secret)
-    # Only looked at here, not counted: a code is counted when it's typed (take_code).
-    day = budget.los_angeles_day()
+    # Codes are only looked at here, not counted: that happens when one is typed (take_code).
     if await database.code_tries(day, phone_key) >= TRIES_PER_CALLER:
         return hang_up(TOO_MANY_TRIES)
     if await database.code_tries(day, ALL_CALLERS) >= TRIES_PER_DAY:

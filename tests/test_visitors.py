@@ -132,9 +132,10 @@ def test_another_secret_scrambles_an_address_differently() -> None:
 
 
 def test_one_home_line_counts_as_one_address_with_ipv6() -> None:
-    # A home line gets a whole /64 block and can switch addresses inside it at will.
-    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff:abcd:1234:5678")
-    assert key("2001:db8:1:2::1") != key("2001:db8:1:3::1")
+    # A home line often gets a whole /56 block and can switch addresses inside it at will.
+    assert key("2001:db8:1:200::1") == key("2001:db8:1:200:ffff:abcd:1234:5678")
+    assert key("2001:db8:1:200::1") == key("2001:db8:1:2ff::1")
+    assert key("2001:db8:1:200::1") != key("2001:db8:1:300::1")
 
 
 def test_an_ipv4_address_written_as_ipv6_is_the_same_address() -> None:
@@ -494,6 +495,26 @@ async def test_two_working_codes_never_share_digits(monkeypatch: pytest.MonkeyPa
     second = await get_code(front.database, await front.visitor(CAFE), key(CAFE))
     assert first is not None and second is not None
     assert (first.code, second.code) == ("1234", "5678")
+
+
+@pytest.mark.parametrize("how", ["used", "ran out"])
+async def test_a_codes_digits_rest_for_an_hour(monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    """Someone who types an old code late must never start another visitor's call."""
+    front = Front()
+    draws = itertools.chain([1234, 1234, 5678, 1234], itertools.repeat(9999))
+    monkeypatch.setattr(secrets, "randbelow", lambda _: next(draws))
+    first = await get_code(front.database, await front.visitor(HOME), key(HOME))
+    assert first is not None and first.code == "1234"
+    if how == "used":
+        assert await use_code(front.database, "1234") is not None
+    else:
+        front.sql("UPDATE phone_codes SET expires_at = datetime('now', '-1 seconds')")
+    second = await get_code(front.database, await front.visitor(CAFE), key(CAFE))
+    assert second is not None and second.code == "5678"
+    front.sql("UPDATE phone_codes SET made_at = datetime('now', '-61 minutes')")
+    front.sql("UPDATE phone_codes SET expires_at = datetime('now', '-51 minutes')")
+    third = await get_code(front.database, await front.visitor(CAFE), key(CAFE))
+    assert third is not None and third.code == "1234"
 
 
 async def test_giving_up_after_several_taken_codes(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -293,6 +293,39 @@ async def test_a_number_out_of_tries_for_today_isnt_asked_for_a_code() -> None:
     assert await line.database.code_tries("2026-12-21", key) == 0
 
 
+async def test_a_number_that_keeps_calling_gets_a_busy_signal() -> None:
+    line = Line()
+    for _ in range(phone.ANSWERS_PER_CALLER):
+        assert "<Gather" in await answer(line.database, line.call(), SECRET)
+    for _ in range(5):
+        assert await answer(line.database, line.call(), SECRET) == phone.BUSY
+    # Another number is still answered, and the refused calls took nothing from the day.
+    assert "<Gather" in await answer(line.database, line.call(caller="+13105550147"), SECRET)
+    used = await line.database.code_tries("2026-12-21", "answered all callers")
+    assert used == phone.ANSWERS_PER_CALLER + 1
+
+
+async def test_the_line_stops_picking_up_after_enough_calls_in_a_day() -> None:
+    line = Line()
+    for n in range(phone.ANSWERS_PER_DAY):
+        caller = f"+1310555{n:04d}"
+        assert "<Gather" in await answer(line.database, line.call(caller=caller), SECRET)
+    assert await answer(line.database, line.call(), SECRET) == phone.BUSY
+
+
+async def test_hidden_numbers_share_one_count() -> None:
+    line = Line()
+    for _ in range(phone.ANSWERS_PER_CALLER):
+        twiml = await answer(line.database, line.call(caller="+266696687"), SECRET)
+        assert spoken(twiml) == [phone.HIDDEN]
+    assert await answer(line.database, line.call(caller="+7378742833"), SECRET) == phone.BUSY
+
+
+def test_a_busy_signal_is_never_picked_up() -> None:
+    # Twilio charges for any call it answers. Only <Reject> as the first word isn't one.
+    assert phone.BUSY.split("<Response>")[1].startswith("<Reject")
+
+
 async def test_when_the_line_is_resting_for_the_day_callers_hear_so_first() -> None:
     line = Line()
     line.sql(
