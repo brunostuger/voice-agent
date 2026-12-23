@@ -85,9 +85,9 @@ hundred"."""
 _SPANISH_WORD = re.compile(rf"\b(?:{_SPANISH}|mil)\b", re.IGNORECASE)
 LONG = 5
 """A number with this many digits is hidden. Prices, years and most house numbers are shorter."""
-LONG_WITH_QUESTIONS = 7
-"""The same for short numbers with a "?" or a "!" between them: "310? 555? 0147" is a phone
-number, and "165? 145 and I'll take it" is two prices the judge needs to see."""
+LONG_IN_PIECES = 7
+"""The same for short numbers in separate sentences: "310? 555? 0147" is a phone number, and
+"165? 145 and I'll take it" is two prices the judge needs to see."""
 
 
 def hide_long_numbers(text: str) -> str:
@@ -97,8 +97,10 @@ def hide_long_numbers(text: str) -> str:
 
     def hide(found: re.Match[str]) -> str:
         row = found.group()
-        parts = [_how_many_digits(part) for part in re.split("[?!]", row)]
-        is_long = max(parts) >= LONG or sum(parts) >= LONG_WITH_QUESTIONS
+        # In Spanish, "o" is the "or" between two prices, never a zero.
+        ends = r"[?!]|\.\s" + (r"|\bo\b" if _SPANISH_WORD.search(row) else "")
+        parts = [_how_many_digits(part) for part in re.split(ends, row, flags=re.IGNORECASE)]
+        is_long = max(parts) >= LONG or sum(parts) >= LONG_IN_PIECES
         return "[long number]" if is_long else row
 
     return PIECES_IN_A_ROW.sub(hide, text)
@@ -109,13 +111,10 @@ def _how_many_digits(row: str) -> int:
     "forty" counts as one. "Hundred" adds its zeros only when the number stops there: "six
     hundred" has 3 digits, and "one hundred sixty" doesn't have 5."""
     digits = 0
-    in_spanish = _SPANISH_WORD.search(row)
     for piece in re.finditer(_PIECE, row, re.IGNORECASE):
         word = piece.group().lower()
         if word.isdigit():
             digits += len(word)
-            continue
-        if word == "o" and in_spanish:  # "ciento sesenta o ciento cuarenta": it means "or"
             continue
         zeros = _ROUND.get(word, 2 if "cien" in word or word.startswith("quinien") else 0)
         digits += word not in _ROUND

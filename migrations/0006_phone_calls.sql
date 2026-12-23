@@ -12,7 +12,7 @@ CREATE UNIQUE INDEX demo_calls_by_call_sid ON demo_calls (call_sid);
 CREATE TABLE code_tries (
     day    TEXT    NOT NULL,  -- the date in Los Angeles, like 2026-12-21
     caller TEXT    NOT NULL,  -- the scrambled phone number, or "all callers" for the whole day
-    tries  INTEGER NOT NULL,  -- codes typed so far
+    tries  INTEGER NOT NULL,  -- codes typed so far (or calls picked up, with "answered " before the caller)
     PRIMARY KEY (day, caller)
 );
 

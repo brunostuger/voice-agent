@@ -1,12 +1,13 @@
-"""The daily clean-up: nothing the demo saves about a call stays more than 30 days, and what
-came from Google goes after about 2.
+"""The daily clean-up: nothing the demo saves about a call stays more than 30 days, and the
+job itself goes after about 2.
 
 Cloudflare runs it once a day (the "crons" setting in wrangler.jsonc, through src/entry.py):
 
 - After 2 days, the jobs, prices and looked-up places go, with the route lines and the
   customer's name in them. The live board only shows the last day's calls, so nobody needs
   them anymore, and Google's rules limit how long its map data may be kept.
-- After 27 days, everything else goes: the scores, phone codes, visitors and counters.
+- After 27 days, everything else goes: the scores (their reasons can quote a line from the
+  call, with a name or an address in it), phone codes, visitors and counters.
 - The calls themselves turn into plain counts (the day, browser or phone, the minutes) with
   nothing left about who called or when that day, because the month's minutes are counted
   from them.

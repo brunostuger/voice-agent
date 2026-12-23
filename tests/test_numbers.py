@@ -115,6 +115,9 @@ def test_a_phone_number_said_in_one_go_is_hidden(number: str) -> None:
         "It's a 2015 F150, and someone hit it.",
         "165? 145 and I'll take it.",
         "Ciento sesenta o ciento cuarenta.",
+        "¿Ciento sesenta y cinco o ciento cuarenta y cinco?",
+        "Two hundred. One eighty and I'll take it.",
+        "One hundred sixty. One hundred forty-five and you've got a deal.",
         "One sixty-five? One forty-five and I'll take it!",
     ],
 )

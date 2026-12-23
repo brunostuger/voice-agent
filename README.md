@@ -163,13 +163,13 @@ A robot caller tries the real dispatcher over the internet. An AI plays the call
 A demo shouldn't hold on to people's details, and Google's rules limit how long its map data may be kept. So a clean-up runs every night (`cleanup.py`, started by a Cloudflare cron trigger):
 
 - **After 2 days,** the jobs, prices and looked-up places are deleted, with the route lines and the customer's name in them. The page only shows the last day's calls, so nobody needs them anymore.
-- **After 27 days,** the scores with their quotes, phone codes, visitors and counters are deleted. It's 27 and not 30 because the clean-up runs once a day and some rows only know their day: even if one night fails, the next one still comes before the 30 days are up.
+- **After 27 days,** the scores, phone codes, visitors and counters are deleted. A score's reasons can quote a line from the call, sometimes with a name or an address in it. It's 27 and not 30 because the clean-up runs once a day and some rows only know their day: even if one night fails, the next one still comes before the 30 days are up.
 - **The calls turn into plain counts.** The month's limit is counted from them, so each one keeps its day, its minutes and whether it came from the browser or the phone. Who called, the time of day, the code and the call's ids are wiped.
 - **Each step runs on its own.** If one fails, the others still run, the log says which one, and Cloudflare marks the night as failed.
 - **A test counts the tables.** Adding a table without telling the clean-up about it fails the tests.
 - **ElevenLabs** deletes the recordings and transcripts after 30 days too. That's a setting on the agent.
 - **What the clean-up doesn't reach:** the short Slack message about each call stays in Slack (it never has names, phone numbers or anything someone said), Twilio keeps its own log of phone calls, and Cloudflare can restore the database to any minute of the last 30 days, so a deleted row leaves that backup 30 days later.
-- **Cloudflare's log of every request is off,** because it would keep each visitor's internet address for up to 7 days. Only the lines the code writes itself are logged, and none of them holds an internet address or a phone number.
+- **Cloudflare's log of every request is off,** because it would keep each visitor's internet address for up to 7 days. Only the lines the code and its libraries write are logged, and none of them holds an internet address or a phone number.
 
 ## How the tools stay safe
 

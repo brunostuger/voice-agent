@@ -53,14 +53,14 @@ This page says how, what stays risky on purpose, and what the security review fo
 | What | How long |
 |---|---|
 | The job, the price, the places, the customer's name and the last 4 digits of their number | About 2 days |
-| The score and its reasons, which can quote the caller | 27 days |
+| The score and its reasons, which can quote a line from the call, sometimes with a name or an address in it | 27 days |
 | Phone codes, visitors' ticket fingerprints, counters | 27 days |
 | That a call happened: the day, browser or phone, how many minutes | Kept, with nothing about who called |
 | Internet addresses and phone numbers | Never saved. The database only holds a scrambled stand-in, for 27 days, to count calls |
 | The recording and the transcript, at ElevenLabs. For phone calls, also the caller's number | 30 days, a setting on the agent |
 | The short Slack message about each call: no names, no phone numbers, nothing anyone said | Stays in Slack |
 
-Three things outside the server's reach: Twilio keeps its own log of phone calls, Cloudflare can restore the database to any minute of the last 30 days, and OpenAI reads the text of the call to grade it, with long numbers hidden and a request not to store it.
+Three things outside the server's reach: Twilio keeps its own log of phone calls, Cloudflare can restore the database to any minute of the last 30 days, and OpenAI reads the text of the call to grade it, with long numbers hidden when they're said in one of the usual ways, and with a request not to store it.
 
 ## Risks I accept
 
@@ -75,7 +75,7 @@ On December 22, 2026, before linking this demo from my site, I had the whole rep
 
 They read the code and never attacked the live site, so the review can miss what only shows up when someone really tries. A review like this isn't a certificate.
 
-**It found no way to see another visitor's calls or to get a key.** It did find 12 weak spots. One turned out to be harmless, one is a risk I accept (someone keeping both lines busy, see above), and these 10 are fixed:
+**It found no way to look up another visitor's calls or to get a key.** It did find 12 weak spots. One turned out to be harmless, one is a risk I accept (someone keeping both lines busy, see above), and these 10 are fixed:
 
 | What was weak | What happens now |
 |---|---|
