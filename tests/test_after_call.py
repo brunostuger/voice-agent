@@ -197,6 +197,16 @@ async def test_a_call_that_wasnt_on_our_list_counts_too(desk: Desk) -> None:
     assert desk.saved()["score"] is not None and len(desk.messages) == 1
 
 
+async def test_unlisted_calls_use_up_nobodys_own_calls(desk: Desk) -> None:
+    caller = visitors.scramble_phone("+14245550100", "a-test-secret-of-twenty-plus-characters")
+    for number in range(visitors.LIMITS.per_address):
+        desk.over(*BOOKED_CALL, call=f"conv_unlisted{number}")
+        await desk.review(f"conv_unlisted{number}")
+    left = await visitors.phone_calls_left(desk.database, caller)
+    assert left.yours == visitors.LIMITS.per_visitor
+    assert left.demo == visitors.LIMITS.per_day - visitors.LIMITS.per_address
+
+
 async def test_a_call_given_back_that_starts_later_counts_again(desk: Desk) -> None:
     await desk.start(minutes_ago=21)
     desk.over(status="initiated", seconds=0, dollars=0)

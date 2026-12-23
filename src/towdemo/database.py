@@ -372,7 +372,7 @@ class Database(Protocol):
 
     async def add_unlisted_call(self, conversation_id: str, day: str, month: str) -> None:
         """Writes down a call that wasn't started through start_call, so it counts too. It's
-        nobody's: no visitor sees it on their board."""
+        nobody's: no visitor sees it on their board, and it only counts for the whole demo."""
         ...
 
     async def forget_call(self, conversation_id: str, minutes: int) -> bool:
@@ -849,7 +849,7 @@ class D1Database:
     async def add_unlisted_call(self, conversation_id: str, day: str, month: str) -> None:
         await self._run(
             "INSERT INTO demo_calls (conversation_id, visitor_id, address_key, way, day, month)"
-            " VALUES (?, 'not listed', '', 'browser', ?, ?) ON CONFLICT DO NOTHING",
+            " VALUES (?, 'not listed', 'not listed', 'browser', ?, ?) ON CONFLICT DO NOTHING",
             conversation_id,
             day,
             month,

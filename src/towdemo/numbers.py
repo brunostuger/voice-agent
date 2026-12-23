@@ -80,8 +80,8 @@ _GOES_ON = re.compile(rf"[\s-]+(?:(?:and|y)\s+)?{_PIECE}", re.IGNORECASE)
 LONG = 5
 """A number with this many digits is hidden. Prices, years and most house numbers are shorter."""
 LONG_WITH_QUESTIONS = 7
-"""The same for a number with a "?" or a "!" inside: "310? 555? 0147" is a phone number, and
-"165? 145 and I'll take it" is two prices the judge needs to see."""
+"""The same for short numbers with a "?" or a "!" between them: "310? 555? 0147" is a phone
+number, and "165? 145 and I'll take it" is two prices the judge needs to see."""
 
 
 def hide_long_numbers(text: str) -> str:
@@ -91,8 +91,9 @@ def hide_long_numbers(text: str) -> str:
 
     def hide(found: re.Match[str]) -> str:
         row = found.group()
-        long = LONG_WITH_QUESTIONS if re.search("[?!]", row) else LONG
-        return "[long number]" if _how_many_digits(row) >= long else row
+        parts = [_how_many_digits(part) for part in re.split("[?!]", row)]
+        is_long = max(parts) >= LONG or sum(parts) >= LONG_WITH_QUESTIONS
+        return "[long number]" if is_long else row
 
     return PIECES_IN_A_ROW.sub(hide, text)
 

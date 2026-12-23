@@ -87,6 +87,7 @@ def test_only_the_number_right_before_dollars_is_money() -> None:
         "tres uno cero guion cinco cinco cinco guion cero uno cuatro siete",
         "310? 555? 0147",
         "¿310? ¡555! 0147",
+        "48213? 4",
         "three ten, six hundred, twelve hundred",
         "three ten six hundred twelve hundred",
         "trescientos diez, seiscientos, mil doscientos",
