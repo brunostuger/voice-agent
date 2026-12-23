@@ -28,6 +28,10 @@ dev = [
     "websockets>=17.4",
 ]
 
+# uv never takes a package release younger than a week, so a bad one has time to be noticed.
+[tool.uv]
+exclude-newer = "7 days"
+
 # ruff: style and common mistakes
 [tool.ruff]
 line-length = 100

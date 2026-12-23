@@ -22,6 +22,3 @@ __pycache__/
 
 # Mac
 .DS_Store
-
-# Made by pywrangler for the Worker's packages
-pylock.toml
