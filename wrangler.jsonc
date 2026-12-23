@@ -52,8 +52,12 @@
   "workers_dev": false,
   "preview_urls": false,
 
-  // Keep the Worker's logs, so we can see each request in the Cloudflare dashboard.
-  "observability": { "enabled": true }
+  // Keep the lines our code logs, for up to 7 days, so we can see what went wrong. Cloudflare's
+  // own log of every request stays off, because it would keep each visitor's internet address.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  }
 
   // Secrets (set with `wrangler secret put`, never written here; .env.example lists them):
   //   ELEVENLABS_WEBHOOK_SECRET  checks that after-call reports really come from ElevenLabs

@@ -7,9 +7,11 @@
 # ElevenLabs (the call itself) and that counter, and refuses to show the page inside another
 # site's frame.
 # Permissions-Policy: only this page may use the microphone; no camera, no location.
+# Cross-Origin-Opener-Policy: a site that opens this page in a new window keeps no hold on it.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://*.elevenlabs.io wss://*.elevenlabs.io https://cloudflareinsights.com; img-src 'self'; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000

@@ -186,10 +186,17 @@ def test_cloudflare_serves_the_folder() -> None:
     assert settings["assets"] == {"directory": "./web"}
 
 
+def test_cloudflare_keeps_no_visitors_address_in_its_logs() -> None:
+    # Its log of each request holds the visitor's internet address. Our own lines never do.
+    text = (ROOT / "wrangler.jsonc").read_text()
+    settings = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
+    assert settings["observability"]["logs"] == {"enabled": True, "invocation_logs": False}
+
+
 def test_no_file_in_the_folder_could_hide_a_server_route() -> None:
     # Cloudflare serves health.html at /health too, so a name counts without ".html".
     names = {path.relative_to(WEB).parts[0].removesuffix(".html") for path in WEB.rglob("*")}
-    for route in ("api", "agent", "after-call", "health"):
+    for route in ("api", "agent", "after-call", "health", "twilio"):
         assert route not in names
 
 
@@ -237,6 +244,7 @@ def test_the_security_headers_are_strict() -> None:
     assert "*" not in everything.replace("*.elevenlabs.io", "")
     assert headers()["Permissions-Policy"] == "microphone=(self), camera=(), geolocation=()"
     assert headers()["X-Content-Type-Options"] == "nosniff"
+    assert headers()["Cross-Origin-Opener-Policy"] == "same-origin"
 
 
 def test_the_page_never_puts_text_in_as_html() -> None:
