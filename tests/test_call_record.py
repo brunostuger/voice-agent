@@ -23,6 +23,7 @@ from test_places import ask
 from towdemo import call_record
 from towdemo.call_record import (
     LONGEST_LINE,
+    MOST_LETTERS,
     CallRecordError,
     Line,
     ToolUse,
@@ -77,6 +78,12 @@ def test_a_caller_who_said_nothing_has_no_lines() -> None:
 def test_a_giant_typed_line_is_cut() -> None:
     [line] = parse_record(elevenlabs_call(caller("9" * 50_000))).caller_lines
     assert len(line.text) == LONGEST_LINE
+
+
+def test_pages_of_typed_text_are_cut() -> None:
+    typed = [caller("9 " * 2_000) for _ in range(50)]
+    lines = parse_record(elevenlabs_call(*typed, agent("Hello?"))).caller_lines
+    assert MOST_LETTERS - LONGEST_LINE <= sum(len(line.text) for line in lines) <= MOST_LETTERS
 
 
 def test_a_tool_that_never_answered_is_still_in_the_call() -> None:

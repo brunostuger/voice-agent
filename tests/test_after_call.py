@@ -5,6 +5,7 @@ OpenAI and Slack are one fake."""
 import asyncio
 import json
 import logging
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -27,7 +28,9 @@ from towdemo import budget, visitors
 from towdemo.after_call import (
     GIVE_BACK_MINUTES,
     MOST_TRIES,
+    SWEEP_CALLS,
     ReviewSetup,
+    minutes_to_count,
     review_call,
     sweep,
 )
@@ -285,13 +288,41 @@ async def test_a_silent_caller_costs_no_judge(desk: Desk) -> None:
     assert "the caller never spoke" in desk.messages[0]
 
 
-async def test_a_call_the_visitor_changed_gets_no_score_and_no_message(desk: Desk) -> None:
+async def test_a_call_the_visitor_changed_gets_no_score_but_bruno_hears_of_it(desk: Desk) -> None:
     await desk.start()
-    desk.over(*BOOKED_CALL, values=call_start_values() | {"company_name": "Evil Towing"})
+    changed = call_start_values() | {"company_name": "Evil Towing"}
+    desk.over(*BOOKED_CALL, values=changed, dollars=0.2)
     await desk.review()
     assert (desk.saved()["outcome"], desk.saved()["score"]) == ("changed", None)
-    assert desk.web.asked == [] and desk.messages == []
+    assert desk.web.asked == []
     assert desk.sql("SELECT minutes FROM demo_calls") == [{"minutes": 1}]  # it still cost money
+    [text] = desk.messages
+    assert "the visitor changed its settings" in text and "/10" not in text
+    assert "Evil" not in text
+
+
+@pytest.mark.parametrize(
+    ("minutes", "dollars", "counted"),
+    [
+        (2, "0.43", 2),  # the priciest minutes of the ten test calls
+        (1, "0.06", 1),
+        (3, None, 3),
+        (1, "3.00", 12),  # pages of typed text, sent to the AI again at every reply
+        (5, "1.26", 6),
+    ],
+)
+def test_an_expensive_call_uses_up_more_of_the_months_minutes(
+    minutes: int, dollars: str | None, counted: int
+) -> None:
+    assert minutes_to_count(minutes, None if dollars is None else Decimal(dollars)) == counted
+
+
+async def test_the_months_limit_follows_the_money(desk: Desk) -> None:
+    await desk.start()
+    desk.over(*BOOKED_CALL, seconds=61, dollars=3.0)
+    await desk.review()
+    assert desk.sql("SELECT minutes FROM demo_calls") == [{"minutes": 12}]
+    assert desk.saved()["seconds"] == 61  # the page still shows the real length
 
 
 # How the call ended
@@ -435,15 +466,29 @@ async def test_the_sweep_takes_only_calls_that_need_it(desk: Desk) -> None:
     assert [row["conversation_id"] for row in done] == ["conv_ready1", "conv_ready2"]
 
 
-async def test_a_sweep_takes_a_few_calls_newest_first(desk: Desk) -> None:
+async def test_a_sweep_takes_a_few_calls_at_a_time(desk: Desk) -> None:
     for number in range(7):
         await desk.start(f"conv_call{number}")
         desk.over(*BOOKED_CALL, call=f"conv_call{number}")
     await desk.sweep()
-    done = desk.sql("SELECT conversation_id FROM call_reviews ORDER BY rowid")
-    assert [row["conversation_id"][-1] for row in done] == ["6", "5", "4", "3", "2"]
+    assert len(desk.sql("SELECT * FROM call_reviews")) == SWEEP_CALLS
     await desk.sweep()
     assert len(desk.sql("SELECT * FROM call_reviews")) == 7
+
+
+async def test_calls_that_cant_be_read_dont_hold_up_the_others(desk: Desk) -> None:
+    await desk.start("conv_older", minutes_ago=60)
+    desk.over(*BOOKED_CALL, call="conv_older")
+    for number in range(SWEEP_CALLS):  # newer, and enough to fill every sweep
+        await desk.start(f"conv_broken{number}")
+        desk.web.calls[f"conv_broken{number}"] = {"odd": "shape"}
+    for _ in range(200):  # each sweep picks 5 of the 6, so missing it 200 times can't happen
+        await desk.sweep()
+        if desk.sql("SELECT * FROM call_reviews"):
+            break
+    assert [row["conversation_id"] for row in desk.sql("SELECT * FROM call_reviews")] == [
+        "conv_older"
+    ]
 
 
 async def test_the_months_minutes_count_what_calls_really_lasted(desk: Desk) -> None:

@@ -1,5 +1,7 @@
 """Tests for reading numbers people say out loud."""
 
+import time
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -9,6 +11,7 @@ from towdemo.numbers import (
     TENS,
     dollars_in,
     hide_long_numbers,
+    hide_numbers,
     numbers_in,
     spelled_out,
 )
@@ -82,6 +85,12 @@ def test_only_the_number_right_before_dollars_is_money() -> None:
         "310. Then 555. Then 0147",
         "310 dash 555 dash 0147",
         "tres uno cero guion cinco cinco cinco guion cero uno cuatro siete",
+        "310? 555? 0147",
+        "¿310? ¡555! 0147",
+        "three ten, six hundred, twelve hundred",
+        "three ten six hundred twelve hundred",
+        "trescientos diez, seiscientos, mil doscientos",
+        "tres diez, quinientos, cero uno cuarenta y siete",
     ],
 )
 def test_a_phone_number_said_in_one_go_is_hidden(number: str) -> None:
@@ -96,10 +105,36 @@ def test_a_phone_number_said_in_one_go_is_hidden(number: str) -> None:
         "A 2015 Honda at 1700 East Starlight Road.",
         "Tengo dos carros, uno o dos kilómetros.",
         "I only called once. Oh, no one came.",
+        "One hundred sixty-five dollars? That's a lot. One hundred forty?",
+        "It's twelve hundred, or one thousand two hundred fifty dollars.",
+        "Son ciento sesenta y cinco dólares, o mil doscientos.",
+        "It's a 2015 F150, and someone hit it.",
     ],
 )
 def test_prices_years_and_house_numbers_stay(text: str) -> None:
     assert hide_long_numbers(text) == text
+
+
+@pytest.mark.parametrize("mark", ["(", "+", "(+", "¿", " ", "? ", "um ", "1 (", "cient"])
+def test_a_long_run_of_marks_is_read_quickly(mark: str) -> None:
+    """The review reads up to 40,000 letters a visitor may have typed, in 1 second of computing.
+    A pattern that starts over at every bracket would take many seconds for this."""
+    text = (mark * 40_000)[:40_000]
+    started = time.perf_counter()
+    hide_long_numbers(text)
+    hide_numbers(text)
+    assert time.perf_counter() - started < 0.5
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("My policy is AB1234567.", "My policy is AB[long number]."),
+        ("Claim CLM-0012-3456, please.", "Claim CLM-[long number], please."),
+    ],
+)
+def test_digits_stuck_to_letters_are_hidden_too(said: str, shown: str) -> None:
+    assert hide_long_numbers(said) == shown
 
 
 @pytest.mark.parametrize(

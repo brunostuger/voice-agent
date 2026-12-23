@@ -59,15 +59,24 @@ DIGITS |= {"zero": "0", "oh": "0", "o": "0"}
 _SPANISH = (
     r"cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince"
     r"|dieci\w+|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa"
+    r"|cien(?:to)?|(?:dos|tres|cuatro|seis|sete|ocho|nove)cient[oa]s|quinient[oa]s"
 )
-_PIECE = rf"(?:\d+|(?:zero|oh|o|double|triple|doble|{'|'.join(VALUES)}|{_SPANISH})\b)"
-_MARKS = r"[\s,.;:*…()/_\u2010-\u2015-]"
+_ROUND = {"hundred": 2, "thousand": 3, "mil": 3}
+"""Number words that only add zeros: "six hundred" is 6 with 2 zeros."""
+_PIECE = rf"(?:\d+|(?:zero|oh|o|double|triple|doble|{'|'.join([*VALUES, *_ROUND])}|{_SPANISH})\b)"
+_MARKS = r"[\s,.;:*…()/_?!¿¡\u2010-\u2015-]"
 _BETWEEN = (
     rf"{_MARKS}+(?:(?:and|then|y|um+|uh+|eh|er|hmm+|dash|hyphen|dot|gui[oó]n|punto)\b{_MARKS}*)*"
 )
-PIECES_IN_A_ROW = re.compile(rf"[(+]*\b{_PIECE}(?:{_BETWEEN}{_PIECE})*", re.IGNORECASE)
+_OPENING = r"(?<![(+¿¡])[(+¿¡]*"
+"""The marks before a number. The search starts at the first one only, so a long run of
+brackets with no number after it is read once, not once for each bracket."""
+PIECES_IN_A_ROW = re.compile(rf"{_OPENING}(?:\b{_PIECE}|\d+)(?:{_BETWEEN}{_PIECE})*", re.IGNORECASE)
 """Digits and number words with only marks and words like "um" between them: "310, um, 555,
-0147", "three one zero… triple five" or "tres uno cero"."""
+0147", "three one zero… triple five" or "tres uno cero". Digits count even when they're stuck
+to letters, like a policy number ("AB1234567")."""
+_GOES_ON = re.compile(rf"[\s-]+(?:(?:and|y)\s+)?{_PIECE}", re.IGNORECASE)
+"""The rest of the same number, right after a word like "hundred": "one hundred sixty"."""
 LONG = 5
 """A number with this many digits is hidden. Prices, years and most house numbers are shorter."""
 
@@ -78,15 +87,29 @@ def hide_long_numbers(text: str) -> str:
     who gives it in three separate turns says three short ones."""
 
     def hide(found: re.Match[str]) -> str:
-        pieces = re.findall(_PIECE, found.group(), re.IGNORECASE)
-        # "0147" is 4 digits. A word like "seven" or "forty" counts as one.
-        digits = sum(len(piece) if piece.isdigit() else 1 for piece in pieces)
-        return "[long number]" if digits >= LONG else found.group()
+        return "[long number]" if _how_many_digits(found.group()) >= LONG else found.group()
 
     return PIECES_IN_A_ROW.sub(hide, text)
 
 
-LONG_NUMBER = re.compile(r"[+(]*\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
+def _how_many_digits(row: str) -> int:
+    """About how many digits a row of pieces has. "0147" is 4, and a word like "seven" or
+    "forty" counts as one. "Hundred" adds its zeros only when the number stops there: "six
+    hundred" has 3 digits, and "one hundred sixty" doesn't have 5."""
+    digits = 0
+    for piece in re.finditer(_PIECE, row, re.IGNORECASE):
+        word = piece.group().lower()
+        if word.isdigit():
+            digits += len(word)
+            continue
+        zeros = _ROUND.get(word, 2 if "cien" in word or word.startswith("quinien") else 0)
+        digits += word not in _ROUND
+        if zeros and not _GOES_ON.match(row, piece.end()):
+            digits += zeros
+    return digits
+
+
+LONG_NUMBER = re.compile(_OPENING + r"\d(?:[\s().\-/_\u2010-\u2015]*\d){6,}\)?")
 """7 digits or more in a row (spaces, dashes of any length, dots, slashes, underscores and
 brackets between them allowed): a phone or claim number a caller said inside free text.
 Not commas: "gate 1234, 1000 Main St" would lose the gate code the driver needs."""

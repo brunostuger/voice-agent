@@ -52,14 +52,17 @@ seconds later."""
 SWEEP_HOURS = 24
 """How far back the sweep looks."""
 SWEEP_CALLS = 5
-"""The most calls one sweep handles, newest first, so a sweep stays well inside the
-Worker's 1 second of computing. The next one is only 5 minutes away."""
+"""The most calls one sweep handles, so a sweep stays well inside the Worker's 1 second of
+computing. The next one is only 5 minutes away."""
 RETRY_MINUTES = 3
 """A review that hasn't finished after this long has stopped (it takes at most half a
 minute), so the call can be claimed again."""
 MOST_TRIES = 3
 """How many times a call's review may start. The last try goes ahead without the judge if
 the judge still doesn't answer, so a call never waits for OpenAI forever."""
+DOLLARS_A_MINUTE = Decimal("0.25")
+"""What a normal call costs at most for every started minute (the ten test calls in the README
+cost 6 to 22 cents)."""
 PHONE_DOLLARS_A_MINUTE = Decimal("0.0085") + Decimal("0.0044")
 """What Twilio charges for every started minute: the call itself, and streaming its sound to
 ElevenLabs. From the demo number's own bill, December 2026. Twilio's clock starts while the
@@ -139,7 +142,7 @@ async def _review(
         return  # still talking, or ElevenLabs is still writing it up: the sweep comes back
 
     minutes = max(1, math.ceil(record.seconds / 60))
-    await database.save_minutes(conversation_id, minutes)
+    await database.save_minutes(conversation_id, minutes_to_count(minutes, record.dollars))
     this_try = await database.claim_review(conversation_id, RETRY_MINUTES, MOST_TRIES)
     if this_try is None:
         logger.info("%s is already being reviewed", conversation_id)
@@ -172,8 +175,6 @@ async def _review(
     if not await database.finish_review(conversation_id, review):
         return
     logger.info("Reviewed %s: %s, score %s", conversation_id, outcome, points)
-    if outcome == "changed":
-        return
     news = CallNews(
         conversation_id=conversation_id,
         way=started.way,
@@ -188,6 +189,13 @@ async def _review(
         pays_cents=facts.pays_cents,
     )
     await post(http, setup.slack_url, message(news))
+
+
+def minutes_to_count(minutes: int, dollars: Decimal | None) -> int:
+    """How many of the month's minutes a call uses up: the ones it lasted, or more when it cost
+    more than those should. A visitor can make a minute expensive, for example by typing
+    pages of text into their own call, so the month's limit follows the money too."""
+    return max(minutes, math.ceil((dollars or 0) / DOLLARS_A_MINUTE))
 
 
 async def _judgment(

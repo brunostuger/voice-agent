@@ -39,6 +39,9 @@ REPLY_WAIT = "convai_ttf_audio_since_silence"
 LONGEST_LINE = 4_000
 """The most letters kept of one line. Nobody says that much in one go, but a visitor can type
 into their own browser call, and a giant line would make the checks slow."""
+MOST_LETTERS = 40_000
+"""The most letters kept of a whole call, for the same reason. A 5-minute call has about
+6,000."""
 
 CITY = re.compile(r"([^,]+), CA(?: \d{5}(?:-\d{4})?)?(?:, USA)?$")
 """The city at the end of a Google address, like "..., Santa Monica, CA 90401, USA"."""
@@ -261,8 +264,10 @@ def _events(turns: list[_Turn]) -> list[Line | ToolUse]:
     procedure) are left out."""
     results = {result.request_id: result for turn in turns for result in turn.tool_results or []}
     events: list[Line | ToolUse] = []
+    letters_left = MOST_LETTERS
     for turn in turns:
-        text = (turn.message or "").strip()[:LONGEST_LINE]
+        text = (turn.message or "").strip()[: min(LONGEST_LINE, letters_left)]
+        letters_left -= len(text)
         # A caller who says nothing for a while comes through as "...".
         if text.strip(". …"):
             metrics = turn.conversation_turn_metrics

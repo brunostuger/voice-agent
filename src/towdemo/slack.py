@@ -28,6 +28,7 @@ HEADLINES = {
     "quoted": "price given, not booked",
     "no_price": "no price given",
     "silent": "the caller never spoke",
+    "changed": "the visitor changed its settings, so it gets no score",
 }
 
 
